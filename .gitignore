@@ -1,0 +1,32 @@
+# 构建产物
+.gradle/
+build/
+app/build/
+
+# 临时文件
+tmp/
+
+# 参考资源文件夹
+references/
+
+# 正式签名
+.keystores/
+keystore.properties
+*.jks
+*.keystore
+
+# 本机 SDK 路径
+local.properties
+
+# 交接文档
+HANDOFF.md
+
+# pi Agent
+.pi/
+
+#备份
+backups/
+# Kotlin 编译会话目录
+.kotlin/
+# 工作树
+.worktrees/
