@@ -151,9 +151,6 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback, PlayerActions
         PlayerScreenAccess(
             surfaceCallback = this,
             levelControls = PlayerLevelControls(volume = MediaVolumeControl(this)),
-            onVideoContainerSizeChanged = { width, height ->
-                playback?.controller?.onVideoContainerSizeChanged(width, height)
-            },
         )
     }
 
@@ -223,8 +220,11 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback, PlayerActions
                 if (playback != null) surfaceRecovery.attach(surface)
             },
             detach = { surfaceRecovery.detach() },
-            // 视图重排后的尺寸走挂载恢复下发；暂停态切换视口那一跳由控制层请求同一条出口。
-            resize = { width, height -> surfaceRecovery.setSurfaceSize(width, height) },
+            resize = { width, height ->
+                surfaceRecovery.setSurfaceSize(width, height)
+                // 尺寸已下发：暂停态是否需要按新视口重解当前帧由控制层判定。
+                playback?.controller?.onSurfaceSizeChanged()
+            },
         )
     }
 
@@ -302,10 +302,6 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback, PlayerActions
                 discardByteSources = ::discardByteSourcesForSwitch,
                 retain = { locations -> streams?.retain(locations) },
             )
-            // 视口尺寸只经挂载恢复下发：队列与「挂载 → 尺寸 → 开输出」顺序都留在恢复模块。
-            binder.controller.attachSurfaceViewport { width, height ->
-                surfaceRecovery.setSurfaceSize(width, height)
-            }
             // 播放页事实由播放页 ViewModel 收集；界面只把设置变化写回控制层。
             playerScreen.attach(binder.controller)
             settingsCollection = lifecycleScope.launch {

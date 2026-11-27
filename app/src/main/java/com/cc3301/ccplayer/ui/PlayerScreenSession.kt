@@ -4,7 +4,6 @@ import com.cc3301.ccplayer.library.MediaFile
 import com.cc3301.ccplayer.playback.DecodeMode
 import com.cc3301.ccplayer.playback.LoopMode
 import com.cc3301.ccplayer.playback.PlaybackProgress
-import com.cc3301.ccplayer.playback.PictureViewSize
 import com.cc3301.ccplayer.playback.PlaybackState
 import com.cc3301.ccplayer.playback.SeekSettlement
 import com.cc3301.ccplayer.playback.SleepTimerOption
@@ -35,8 +34,6 @@ data class PlayerProgressFacts(
     /** 当前播放列表位置；没有条目时为 -1。 */
     val currentIndex: Int = -1,
     val surfacePresentation: SurfacePresentation = SurfacePresentation(),
-    /** 画面视图几何：由控制层的单一事实给出，空表示按容器铺满。 */
-    val pictureViewSize: PictureViewSize? = null,
     /** 当前目标是纯音频：只有这类目标使用封面层。 */
     val audioTarget: Boolean = false,
 )
