@@ -90,6 +90,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -108,7 +109,7 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.PointerType
-import androidx.compose.ui.input.pointer.isPrimaryPressed
+import androidx.compose.ui.input.pointer.areAnyPressed
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -154,6 +155,7 @@ import com.cc3301.ccplayer.ui.theme.AppRadius
 import com.cc3301.ccplayer.ui.theme.AppSpacing
 import java.io.File
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -535,6 +537,7 @@ fun PlayerScreen(
         firstBuffering = firstBuffering,
     )
     val barsShown = bars.shown
+    val barsPresent = bars.present
     // 面板可见性统一由此判定；不可见的面板不能拦截手势，打开期间切集不关闭面板。
     val panelVisible = panelVisible(
         anyOpen = panels.anyOpen,
@@ -617,87 +620,41 @@ fun PlayerScreen(
         if (seekPreviewMillis == null) seekHint = null
     }
 
-    // 指针不参与淡入淡出：播放 UI 完全可见时跟随鼠标，都不可见或已开始淡出时立刻隐藏。
+    // 指针跟随顶/底栏的实际可见性：栏在场时直接跟随鼠标，栏隐藏时一并隐藏、鼠标一移动就恢复。其它界面不处理指针。
     val context = LocalContext.current
-    // 系统「无图标」指针：挂上后系统不再绘制指针，鼠标移动也不使其重现。
     val hiddenPointerIcon = remember(context) {
         PointerIcon(android.view.PointerIcon.getSystemIcon(context, android.view.PointerIcon.TYPE_NULL))
     }
-    val bufferingVisible = bufferingHint(
-        kind = bufferingKind,
-        buffering = buffering,
-        showsPicture = surfacePresentation.showsPicture,
-        quietBlack = surfacePresentation.quietBlack,
-    )
-    val playbackUiVisible = playerPointerUiVisible(
-        normalControlsVisible = barsShown,
-        lockUiVisible = locked && lock.unlockVisible && !lock.unlockFading,
-        playlistVisible = playlistVisible && panelVisible,
-        bufferingVisible = bufferingVisible,
-    )
     val pointer = remember { PlayerPointerVisibility() }
-    LaunchedEffect(playbackUiVisible) {
-        pointer.onUiVisibleChanged(playbackUiVisible)
+    LaunchedEffect(barsPresent) {
+        pointerFollowsBars(barsPresent, pointer)
     }
-    // 静止计时：指针出现后按剩余时间等待，到点隐藏；每次重新出现都重启等待。
-    LaunchedEffect(pointer.visible) {
-        while (true) {
-            val remaining = pointer.millisUntilHide() ?: break
-            delay(remaining)
-            pointer.hideIfExpired()
-        }
+    // 指针静止满 3 秒隐藏：常驻循环在指针可见时按剩余时间计时，移动与显示都从当前时刻重新起算。
+    LaunchedEffect(pointer) {
+        runPointerAutoHide(
+            pointer = pointer,
+            awaitVisible = { snapshotFlow { pointer.visible }.first { it } },
+            delayMillis = { delay(it) },
+        )
     }
-    val pointerVisible = pointer.visible
-    // 指针隐藏条件：在播放页且指针不可见；离开播放页恢复系统指针。
-    val pointerHidden = visible && !pointerVisible
-    val pointerWake = remember { PlayerPointerWake() }
-    val latestPlaybackUiVisible = rememberUpdatedState(playbackUiVisible)
 
     BoxWithConstraints(modifier = modifier
         .fillMaxSize()
         .background(Color.Black)
-        // 离开播放页后这一层仍留在组合里：指针图标与指针事件都随页面可见性一并关闭。
-        .then(
-            if (visible) {
-                Modifier.pointerInput(locked) {
-                    awaitPointerEventScope {
-                        while (true) {
-                            val event = awaitPointerEvent(PointerEventPass.Initial)
-                            val mouse = event.changes.firstOrNull { it.type == PointerType.Mouse } ?: continue
-                            when (event.type) {
-                                // 播放 UI 完全不可见时的左键只用于唤醒；右键与中键不唤醒。
-                                PointerEventType.Press -> {
-                                    if (
-                                        pointerWake.press(
-                                            playbackUiVisible = latestPlaybackUiVisible.value,
-                                            primaryPressed = event.buttons.isPrimaryPressed,
-                                        )
-                                    ) {
-                                        if (locked) lock.tapScreen() else controls.showByUserAction()
-                                    }
-                                    // 左键按下让指针立刻出现：收起时随唤醒出现，完全可见时抹掉静止隐藏。
-                                    if (event.buttons.isPrimaryPressed) pointer.show()
-                                }
-
-                                PointerEventType.Release -> pointerWake.onRelease(mouse.uptimeMillis)
-
-                                // 鼠标移动让指针重新出现并重新计时，悬停与按住拖动都算；滚轮不算。
-                                else -> if (pointerMoveResetsHideTimer(event.type)) pointer.onPointerMove()
-                            }
-                        }
+        .pointerHoverIcon(
+            icon = if (pointer.visible) PointerIcon.Default else hiddenPointerIcon,
+            overrideDescendants = true,
+        )
+        .pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent()
+                    if (event.type == PointerEventType.Enter || event.type == PointerEventType.Move) {
+                        pointer.onPointerMove(pressed = event.buttons.areAnyPressed)
                     }
                 }
-            } else {
-                Modifier
-            },
-        )
-        // 根容器始终覆盖后代：隐藏时为系统「无图标」，悬停到视频区的指针一并由这一层覆盖；
-        // 可见时为系统箭头。
-        .pointerHoverIcon(
-            icon = if (pointerHidden) hiddenPointerIcon else PointerIcon.Default,
-            overrideDescendants = true,
-        ),
-    ) {
+            }
+        }) {
         val density = LocalDensity.current
         val containerWidthPx = with(density) { maxWidth.toPx() }
         val containerHeightPx = with(density) { maxHeight.toPx() }
@@ -757,14 +714,20 @@ fun PlayerScreen(
             PlayerCoverLayer(coverFile = coverFile, modifier = Modifier.fillMaxSize())
         }
         // 提示规则：打开与恢复原片显示转圈和「正在缓冲」；切集与片尾自动切集不显示。
-        if (bufferingVisible) {
+        if (
+            bufferingHint(
+                kind = bufferingKind,
+                buffering = buffering,
+                showsPicture = surfacePresentation.showsPicture,
+                quietBlack = surfacePresentation.quietBlack,
+            )
+        ) {
             BufferingIndicator(modifier = Modifier.align(Alignment.Center))
         }
         PlayerGestureLayer(
             locked = locked,
             panelOpen = panelVisible,
             controlsPresent = controlsPresent,
-            pointerWake = pointerWake,
             phase = phase,
             positionMillis = progress.positionMillis,
             durationMillis = progress.durationMillis,
@@ -1106,7 +1069,6 @@ private fun PlayerGestureLayer(
     locked: Boolean,
     panelOpen: Boolean,
     controlsPresent: Boolean,
-    pointerWake: PlayerPointerWake,
     phase: PlayerScreenPhase,
     positionMillis: Long,
     durationMillis: Long,
@@ -1202,7 +1164,7 @@ private fun PlayerGestureLayer(
             .pointerInput(gesturesEnabled, playPauseAllowed, seekAllowed) {
                 tapGesture.cancel()
                 if (!gesturesEnabled) return@pointerInput
-                detectPlayerTaps(tapGesture, pointerWake, dispatchTap)
+                detectPlayerTaps(tapGesture, dispatchTap)
             }
             // 按下即上报一次操作：按住不动同样不隐藏，双指按到最后一指抬起才结束。
             .pointerInput(gesturesEnabled) {
@@ -1232,10 +1194,6 @@ private fun PlayerGestureLayer(
                 val seekDeadZonePx = PlayerSeekDragDeadZone.toPx()
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
-                    // 唤醒手势整次吞掉：不调音量、不跳转、不显示跳转提示。
-                    if (down.type == PointerType.Mouse && pointerWake.swallows(down.uptimeMillis)) {
-                        return@awaitEachGesture
-                    }
                     val pointerId = down.id
                     val drag = PlayerDragGesture(threshold, touchSlop)
                     drag.start(gestureZone(down.position.x, size.width))
@@ -1333,15 +1291,10 @@ private fun PlayerGestureLayer(
 /** 单击/双击统一交给 [PlayerTapGesture]：单击延迟到双击窗口结束，第二次按下转为拖动时明确取消。 */
 private suspend fun PointerInputScope.detectPlayerTaps(
     gesture: PlayerTapGesture,
-    pointerWake: PlayerPointerWake,
     onAction: (TapGestureAction) -> Unit,
 ) {
     awaitEachGesture {
         val firstDown = awaitFirstDown()
-        // 指针隐藏后的第一次左键及其双击窗口只用于唤醒：这一次手势不产生单击或双击。
-        if (firstDown.type == PointerType.Mouse && pointerWake.swallows(firstDown.uptimeMillis)) {
-            return@awaitEachGesture
-        }
         gesture.press(firstDown.uptimeMillis, firstDown.position)?.let(onAction)
         val firstUp = waitForUpOrCancellation()
         if (firstUp == null) {
