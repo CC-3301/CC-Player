@@ -34,6 +34,8 @@ data class PlayerProgressFacts(
     /** 当前播放列表位置；没有条目时为 -1。 */
     val currentIndex: Int = -1,
     val surfacePresentation: SurfacePresentation = SurfacePresentation(),
+    /** 画面视口版本：暂停态容器尺寸变化按新视口出帧后推进，界面据此切换画面视图。 */
+    val pictureViewportRevision: Int = 0,
     /** 当前目标是纯音频：只有这类目标使用封面层。 */
     val audioTarget: Boolean = false,
 )

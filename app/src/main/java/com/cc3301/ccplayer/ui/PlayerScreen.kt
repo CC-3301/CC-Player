@@ -128,6 +128,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -438,6 +439,7 @@ fun PlayerScreen(
     val seekPreviewMillis = progressFacts.seekPreviewMillis
     val seekSettlement = progressFacts.seekSettlement
     val surfacePresentation = progressFacts.surfacePresentation
+    val pictureViewportRevision = progressFacts.pictureViewportRevision
     val audioTarget = progressFacts.audioTarget
     val currentIndex = progressFacts.currentIndex
     val buffering = session.loading.buffering
@@ -697,10 +699,34 @@ fun PlayerScreen(
         ),
     ) {
         val density = LocalDensity.current
-        // 视频区始终铺满容器，比例与黑边交给 mpv 在 Surface 内处理。
+        val containerWidthPx = with(density) { maxWidth.toPx() }
+        val containerHeightPx = with(density) { maxHeight.toPx() }
+        val containerSize = IntSize(containerWidthPx.roundToInt(), containerHeightPx.roundToInt())
+        // 暂停态容器尺寸变化：画面视图冻结在变化前的尺寸与位置，
+        // 播放核心按新视口重解出帧（版本推进）后同一次切到新尺寸。
+        // 停住帧只有暂停态且屏上有画面时才有：这时画面不会自己按新尺寸重画。
+        val holdsFrame = state == PlaybackState.Paused && surfacePresentation.showsPicture
+        var pictureView by remember {
+            mutableStateOf(PictureViewFreeze(containerWidthPx, containerHeightPx))
+        }
+        // 容器尺寸只在真的变化时上报：暂停态是否按新视口重解由控制层判定。
+        var reportedContainerSize by remember { mutableStateOf(containerSize) }
+        SideEffect {
+            pictureView = pictureView.withFrame(
+                containerWidth = containerWidthPx,
+                containerHeight = containerHeightPx,
+                holdsFrame = holdsFrame,
+                viewportRevision = pictureViewportRevision,
+            )
+            if (containerSize != reportedContainerSize) {
+                reportedContainerSize = containerSize
+                access.onVideoContainerSizeChanged(containerSize.width, containerSize.height)
+            }
+        }
+        // 视频区的尺寸与位置取自冻结结果，比例与黑边交给 mpv 在 Surface 内处理。
         val viewport = videoViewport(
-            containerWidth = with(density) { maxWidth.toPx() },
-            containerHeight = with(density) { maxHeight.toPx() },
+            containerWidth = pictureView.width,
+            containerHeight = pictureView.height,
         )
         val morePanelWidth = (maxWidth - 72.dp).coerceIn(1.dp, 320.dp)
         val morePanelMaxHeight = (maxHeight - PlayerTopBarHeight - PlayerControlBarReserve)
