@@ -39,6 +39,7 @@ class PlayerScreenViewModel : ViewModel() {
     private var seekSettlementValue by mutableStateOf<SeekSettlement?>(null)
     private var currentIndexValue by mutableStateOf(-1)
     private var surfacePresentationValue by mutableStateOf(SurfacePresentation())
+    private var pictureViewportRevisionValue by mutableStateOf(0)
     private var menuFacts by mutableStateOf(PlayerMenuFacts())
     private var contentState by mutableStateOf(PlayerScreenContent())
     private var switchingValue by mutableStateOf(false)
@@ -109,6 +110,9 @@ class PlayerScreenViewModel : ViewModel() {
             launch { controller.playbackFailures.collect { value -> _failures.tryEmit(value) } }
             launch { controller.surfacePresentation.collect { value -> surfacePresentationValue = value } }
             launch {
+                controller.pictureViewportRevision.collect { value -> pictureViewportRevisionValue = value }
+            }
+            launch {
                 controller.subtitleTracks.collect { value ->
                     contentState = contentState.copy(subtitleTracks = value)
                 }
@@ -132,6 +136,7 @@ class PlayerScreenViewModel : ViewModel() {
         seekSettlementValue = null
         currentIndexValue = -1
         surfacePresentationValue = SurfacePresentation()
+        pictureViewportRevisionValue = 0
         menuFacts = PlayerMenuFacts()
         contentState = PlayerScreenContent()
         switchingValue = false
@@ -179,6 +184,7 @@ class PlayerScreenViewModel : ViewModel() {
                 seekSettlement = seekSettlementValue,
                 currentIndex = currentIndexValue,
                 surfacePresentation = surfacePresentationValue,
+                pictureViewportRevision = pictureViewportRevisionValue,
                 audioTarget = media != null && mediaKindOf(media.name) == MediaKind.Audio,
             ),
             loading = loading(entryPhase = entryPhase, preparesInPage = preparesInPage),
@@ -206,6 +212,7 @@ class PlayerScreenViewModel : ViewModel() {
         seekSettlementValue = controller.seekSettlement.value
         currentIndexValue = controller.currentIndex.value
         surfacePresentationValue = controller.surfacePresentation.value
+        pictureViewportRevisionValue = controller.pictureViewportRevision.value
         menuFacts = PlayerMenuFacts(
             decodeMode = controller.decodeMode.value,
             loopMode = controller.loopMode.value,

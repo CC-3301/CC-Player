@@ -151,6 +151,9 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback, PlayerActions
         PlayerScreenAccess(
             surfaceCallback = this,
             levelControls = PlayerLevelControls(volume = MediaVolumeControl(this)),
+            onVideoContainerSizeChanged = { width, height ->
+                playback?.controller?.onVideoContainerSizeChanged(width, height)
+            },
         )
     }
 
@@ -220,11 +223,8 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback, PlayerActions
                 if (playback != null) surfaceRecovery.attach(surface)
             },
             detach = { surfaceRecovery.detach() },
-            resize = { width, height ->
-                surfaceRecovery.setSurfaceSize(width, height)
-                // 尺寸已下发：暂停态是否需要按新视口重解当前帧由控制层判定。
-                playback?.controller?.onSurfaceSizeChanged()
-            },
+            // 尺寸只下发到播放核心；暂停态要不要按新视口重解由控制层按画面容器的尺寸判定。
+            resize = { width, height -> surfaceRecovery.setSurfaceSize(width, height) },
         )
     }
 

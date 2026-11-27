@@ -542,17 +542,19 @@ class PlaybackControllerBackgroundTest {
     }
 
     @Test
-    fun `暂停态画面容器尺寸变化重解当前帧`() = runTest {
+    fun `暂停态画面容器尺寸变化先下发新视口尺寸再重解当前帧`() = runTest {
         val controller = pausedController()
         engine.reportPositionChanged(42_000, 600_000)
 
-        controller.onSurfaceSizeChanged()
-        // 静默窗口内不发：等最后一次尺寸落定后再重解。
+        controller.onVideoContainerSizeChanged(2560, 1600)
+        // 静默窗口内不下发也不重解：等最后一次尺寸落定。
+        assertEquals(emptyList<Pair<Int, Int>>(), engine.surfaceSizes)
         assertEquals(0, engine.refreshFrameCalls)
         advanceTimeBy(PlaybackController.SURFACE_SIZE_SETTLE_MILLIS)
         runCurrent()
 
-        // 位置中性刷新：不 seek、不改播放位置、不自动继续。
+        // 视口尺寸先下发，位置中性刷新随后：画面按新视口重解，不 seek、不改播放位置、不自动继续。
+        assertEquals(listOf(2560 to 1600), engine.surfaceSizes)
         assertEquals(1, engine.refreshFrameCalls)
         assertTrue(engine.seekPositions.isEmpty())
         assertEquals(42_000L, controller.progress.value.positionMillis)
@@ -561,42 +563,95 @@ class PlaybackControllerBackgroundTest {
     }
 
     @Test
-    fun `播放态画面容器尺寸变化不刷新`() = runTest {
+    fun `新视口帧上屏后才放行画面视图`() = runTest {
+        engine.dropRefreshReceipt = true
+        val controller = pausedController()
+        engine.reportPositionChanged(42_000, 600_000)
+
+        controller.onVideoContainerSizeChanged(2560, 1600)
+        advanceTimeBy(PlaybackController.SURFACE_SIZE_SETTLE_MILLIS)
+        runCurrent()
+        // 尺寸已下发、刷新已发出，但新视口帧还没上屏：画面视图继续冻结在变化前的尺寸。
+        assertEquals(listOf(2560 to 1600), engine.surfaceSizes)
+        assertEquals(0, controller.pictureViewportRevision.value)
+
+        // 回执始终没来：3 秒无新帧翻转视频输出后放行，不无限冻结。
+        advanceTimeBy(PlaybackController.SURFACE_RESTORE_WAIT_MILLIS)
+        runCurrent()
+        assertEquals(1, engine.flipVideoOutputCalls)
+        assertEquals(1, controller.pictureViewportRevision.value)
+    }
+
+    @Test
+    fun `同一次恢复还在等新帧时尺寸变化并到那一帧上屏`() = runTest {
+        engine.dropRefreshReceipt = true
+        val controller = pausedController()
+        engine.reportPositionChanged(42_000, 600_000)
+        // 重挂已经发出一次刷新并在等新帧。
+        reattach(controller)
+        runCurrent()
+        assertEquals(1, engine.refreshFrameCalls)
+
+        controller.onVideoContainerSizeChanged(2560, 1600)
+        advanceTimeBy(PlaybackController.SURFACE_SIZE_SETTLE_MILLIS)
+        runCurrent()
+
+        // 尺寸改由已经在等的那一帧出图：不补刷新，画面视图继续冻结。
+        assertEquals(listOf(2560 to 1600), engine.surfaceSizes)
+        assertEquals(1, engine.refreshFrameCalls)
+        assertEquals(0, controller.pictureViewportRevision.value)
+
+        // 那一帧始终没来：3 秒翻转视频输出后放行，不无限冻结。
+        advanceTimeBy(PlaybackController.SURFACE_RESTORE_WAIT_MILLIS)
+        runCurrent()
+        assertEquals(1, engine.flipVideoOutputCalls)
+        assertEquals(1, controller.pictureViewportRevision.value)
+    }
+
+    @Test
+    fun `播放态画面容器尺寸变化不切换画面视图`() = runTest {
         val controller = playingController()
         engine.reportPositionChanged(30_000, 600_000)
 
-        controller.onSurfaceSizeChanged()
+        controller.onVideoContainerSizeChanged(2560, 1600)
         runCurrent()
 
-        // 新帧自然按新尺寸出图：不插刷新，也不进入等新帧。
+        // 新帧自然按新尺寸出图：不下发尺寸、不插刷新，也不进入等新帧。
+        assertEquals(emptyList<Pair<Int, Int>>(), engine.surfaceSizes)
         assertEquals(0, engine.refreshFrameCalls)
         assertEquals(0, engine.awaitFramePresentationCalls)
+        assertEquals(0, controller.pictureViewportRevision.value)
         assertTrue(controller.surfacePresentation.value.showsPicture)
     }
 
     @Test
-    fun `暂停态连续尺寸变化只按最后一次发一次刷新`() = runTest {
+    fun `暂停态连续尺寸变化按最后一次尺寸切换一次`() = runTest {
         val controller = pausedController()
         engine.reportPositionChanged(42_000, 600_000)
 
-        // 一批连续变化：每次只重置计时，静默前一次都不发。
-        controller.onSurfaceSizeChanged()
+        // 一批连续变化：每次只重置计时，静默前一次都不下发。
+        controller.onVideoContainerSizeChanged(1700, 2560)
         advanceTimeBy(PlaybackController.SURFACE_SIZE_SETTLE_MILLIS / 2)
-        controller.onSurfaceSizeChanged()
+        controller.onVideoContainerSizeChanged(1800, 2560)
         advanceTimeBy(PlaybackController.SURFACE_SIZE_SETTLE_MILLIS / 2)
-        controller.onSurfaceSizeChanged()
+        controller.onVideoContainerSizeChanged(2560, 1600)
         runCurrent()
+        assertEquals(emptyList<Pair<Int, Int>>(), engine.surfaceSizes)
         assertEquals(0, engine.refreshFrameCalls)
 
-        // 静默后按最后一次尺寸只发一次。
+        // 静默后按最后一次尺寸只切一次。
         advanceTimeBy(PlaybackController.SURFACE_SIZE_SETTLE_MILLIS)
         runCurrent()
+        assertEquals(listOf(2560 to 1600), engine.surfaceSizes)
         assertEquals(1, engine.refreshFrameCalls)
+        assertEquals(1, controller.pictureViewportRevision.value)
 
         // 之后不再补刷，也不翻转视频输出。
         advanceTimeBy(PlaybackController.SURFACE_RESTORE_WAIT_MILLIS)
         runCurrent()
+        assertEquals(listOf(2560 to 1600), engine.surfaceSizes)
         assertEquals(1, engine.refreshFrameCalls)
+        assertEquals(1, controller.pictureViewportRevision.value)
         assertEquals(0, engine.flipVideoOutputCalls)
         assertTrue(engine.seekPositions.isEmpty())
         assertEquals(42_000L, controller.progress.value.positionMillis)
@@ -605,32 +660,40 @@ class PlaybackControllerBackgroundTest {
     }
 
     @Test
-    fun `静默窗口内恢复播放后尺寸变化不刷新`() = runTest {
+    fun `静默窗口内恢复播放后尺寸变化不切换画面视图`() = runTest {
         val controller = pausedController()
         engine.reportPositionChanged(30_000, 600_000)
 
-        controller.onSurfaceSizeChanged()
+        controller.onVideoContainerSizeChanged(2560, 1600)
         // 计时还没到就恢复播放：播放态不因尺寸变化刷新。
         controller.resume()
         advanceTimeBy(PlaybackController.SURFACE_SIZE_SETTLE_MILLIS * 2)
         runCurrent()
 
+        assertEquals(emptyList<Pair<Int, Int>>(), engine.surfaceSizes)
         assertEquals(0, engine.refreshFrameCalls)
+        assertEquals(0, controller.pictureViewportRevision.value)
     }
 
     @Test
-    fun `暂停态切集等目标帧时尺寸变化不刷新`() = runTest {
+    fun `切集中暂停时尺寸变化不重解但放行画面视图`() = runTest {
         val controller = pausedController()
         controller.next()
+        // 切集缓冲期间按暂停：加载阶段还在等目标帧，没有可重解的当前帧。
+        controller.pause()
+        engine.reportPauseChanged(true)
 
-        controller.onSurfaceSizeChanged()
+        controller.onVideoContainerSizeChanged(2560, 1600)
+        advanceTimeBy(PlaybackController.SURFACE_SIZE_SETTLE_MILLIS)
         runCurrent()
 
+        // 切集等目标帧时不插刷新，但画面视图不能停在旧尺寸：当场放行。
+        assertEquals(1, controller.pictureViewportRevision.value)
         assertEquals(0, engine.refreshFrameCalls)
     }
 
     @Test
-    fun `暂停在片尾时尺寸变化不刷新也不翻转视频输出`() = runTest {
+    fun `暂停在片尾时尺寸变化不切换画面视图`() = runTest {
         val controller = pausedController()
         // 睡定时等到片尾：暂停在片尾，会话还在。
         controller.startSleepTimer(SleepTimerOption.EndOfEpisode)
@@ -639,14 +702,30 @@ class PlaybackControllerBackgroundTest {
         runCurrent()
         assertTrue(controller.atEpisodeEnd)
 
-        controller.onSurfaceSizeChanged()
+        controller.onVideoContainerSizeChanged(2560, 1600)
         advanceTimeBy(PlaybackController.SURFACE_RESTORE_WAIT_MILLIS * 2)
         runCurrent()
 
-        // 片尾暂停没有可重解的当前帧：不刷新，也不进恢复等 3 秒翻转视频输出。
+        // 片尾暂停没有可重解的当前帧：不下发尺寸、不刷新，也不进恢复等 3 秒翻转视频输出。
+        assertEquals(emptyList<Pair<Int, Int>>(), engine.surfaceSizes)
         assertEquals(0, engine.refreshFrameCalls)
         assertEquals(0, engine.flipVideoOutputCalls)
+        assertEquals(0, controller.pictureViewportRevision.value)
         assertTrue(engine.seekPositions.isEmpty())
+    }
+
+    @Test
+    fun `回前台暂停态刷新不切换画面视图`() = runTest {
+        val controller = pausedController()
+        engine.reportPositionChanged(42_000, 600_000)
+
+        reattach(controller)
+        runCurrent()
+
+        // 既有恢复路径：重挂值得一次重解，但不属于尺寸切换，画面视图几何不动。
+        assertEquals(1, engine.refreshFrameCalls)
+        assertEquals(emptyList<Pair<Int, Int>>(), engine.surfaceSizes)
+        assertEquals(0, controller.pictureViewportRevision.value)
     }
 
     private fun TestScope.controller(): PlaybackController {

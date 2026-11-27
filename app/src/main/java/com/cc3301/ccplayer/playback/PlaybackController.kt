@@ -192,6 +192,13 @@ class PlaybackController(
     private val _renderSurfaceAvailable = MutableStateFlow(true)
     val renderSurfaceAvailable: StateFlow<Boolean> = _renderSurfaceAvailable.asStateFlow()
 
+    /**
+     * 画面视口版本：暂停态容器尺寸变化按新视口重解出帧时加一。
+     * 界面据此把画面视图从变化前的尺寸同一次切到新尺寸。
+     */
+    private val _pictureViewportRevision = MutableStateFlow(0)
+    val pictureViewportRevision: StateFlow<Int> = _pictureViewportRevision.asStateFlow()
+
     /** 视频轨是否选中；关闭时只保留音频，Surface 与视频输出都保持原样。 */
     private var videoTrackEnabled = true
 
@@ -460,8 +467,15 @@ class PlaybackController(
     /** 本次恢复已经请求过刷新；退后台只收计时，不清它，回前台重进时不再补一次。 */
     private var refreshRequested = false
 
-    /** 画面容器尺寸变化的静默计时：连续变化只重置它，静默后才按当前尺寸刷新一次。 */
+    /** 画面容器尺寸变化的静默计时：连续变化只重置它，静默后才按最后一次尺寸切换一次。 */
     private var sizeChangeSettleJob: Job? = null
+
+    /** 本次尺寸变化的切换在等新视口帧上屏；界面在此期间冻结画面视图。 */
+    private var viewportSwitchPending = false
+
+    /** 本次尺寸变化要切到的视口尺寸；连续变化只保留最后一次。 */
+    private var pendingViewportWidth = 0
+    private var pendingViewportHeight = 0
 
     /** 挂载后等首个新帧的计时；3 秒仍无帧只翻转一次视频输出。 */
     private var surfaceRestoreJob: Job? = null
@@ -844,6 +858,8 @@ class PlaybackController(
             generation?.dropFrame()
             settlePresentation()
             cancelSurfaceRestore()
+            // 画面载体没了：冻结的尺寸没有意义，放行视图。
+            finishViewportSwitch()
         }
         updateLoadTimers()
         finishLoadWithoutSurface()
@@ -865,22 +881,45 @@ class PlaybackController(
 
     /**
      * 画面容器尺寸变了（转屏、窗口尺寸变化）：暂停态按新视口重解当前帧。
-     * 一批连续变化只在静默后按最后一次尺寸刷新一次；片尾暂停与已到结尾没有可重解的当前帧，不进入恢复。
+     * 画面视图冻结在变化前的尺寸，一批连续变化只在静默后按最后一次尺寸下发视口并切换一次；
+     * 片尾暂停与已到结尾没有可重解的当前帧，不进入切换。
      */
-    fun onSurfaceSizeChanged() {
+    fun onVideoContainerSizeChanged(width: Int, height: Int) {
         // 播放态由新帧自然按新尺寸出图，不插刷新。
         if (!active || !paused) return
         if (!rendersPicture) return
         if (pausedAtEpisodeEnd || reachedEnd()) return
-        // 只重置计时：静默后按当前尺寸刷新一次，逐帧到达的连续尺寸不会各刷一次。
+        pendingViewportWidth = width
+        pendingViewportHeight = height
+        // 只重置计时：静默后按最后一次尺寸切换一次，逐帧到达的连续尺寸不会各切一次。
         sizeChangeSettleJob?.cancel()
         sizeChangeSettleJob = scope.launch {
             delay(SURFACE_SIZE_SETTLE_MILLIS)
             sizeChangeSettleJob = null
             // 静默窗口内可能已经恢复播放：播放态不因尺寸变化刷新，由新帧按新尺寸出图。
             if (!paused) return@launch
-            beginSurfaceRestore(reason = "画面容器尺寸变化")
+            switchPictureViewport()
         }
+    }
+
+    /**
+     * 一次尺寸变化的切换：先按新视口下发尺寸，再重解当前帧。
+     * 画面视图不动，等这一帧上屏后才由界面同一次切到新尺寸，旧帧因此不会被拉伸到新视口。
+     */
+    private fun switchPictureViewport() {
+        engine.setSurfaceSize(pendingViewportWidth, pendingViewportHeight)
+        viewportSwitchPending = true
+        // 同一次恢复已经在等新帧：那一帧上屏时一起放行，不重复刷新。
+        if (awaitingSurfaceFrame && surfaceRestoreJob != null) return
+        // 没有可等的新帧（切集等目标帧、片尾黑底、加载中）：当场放行，画面视图跟随容器。
+        if (!beginSurfaceRestore(reason = "画面容器尺寸变化")) finishViewportSwitch()
+    }
+
+    /** 尺寸变化的切换收尾：界面把画面视图切到新尺寸。 */
+    private fun finishViewportSwitch() {
+        if (!viewportSwitchPending) return
+        viewportSwitchPending = false
+        _pictureViewportRevision.value += 1
     }
 
     /**
@@ -934,6 +973,8 @@ class PlaybackController(
                 awaitingSurfaceFrame = false
                 // 本次恢复到此收尾：下一次恢复重新允许一次刷新。
                 refreshRequested = false
+                // 新视口帧等不到：不再无限冻结画面视图，跟随容器。
+                finishViewportSwitch()
                 engine.flipVideoOutput()
                 diagnostics.log {
                     "Surface 恢复: ${SURFACE_RESTORE_WAIT_MILLIS / 1_000} 秒无新帧，翻转视频输出 | " +
@@ -1779,6 +1820,8 @@ class PlaybackController(
             cancelSurfaceRestore()
             diagnostics.log("Surface 恢复: 新帧已上屏")
         }
+        // 屏幕上有新帧了：尺寸变化的切换到此收尾，画面视图可以切到新尺寸。
+        finishViewportSwitch()
         // 首个新帧上屏也是一条进展：切集已经开始出画面，不再重试或判失败。
         noteLoadProgress(LoadProgress.FirstFrame)
         confirmTargetFrame()
@@ -3042,9 +3085,9 @@ class PlaybackController(
         const val SURFACE_RESTORE_WAIT_MILLIS = 3_000L
 
         /**
-         * 画面容器尺寸变化的静默窗口：静默这么久才按当前尺寸刷新一次。
-         * 取两帧，连续尺寸回调的间隔小于它，计时被重置，一批变化只发一次刷新；
-         * 窗口越长，暂停态下旧画面被拉成新视口的时间越长。
+         * 画面容器尺寸变化的静默窗口：静默这么久才按最后一次尺寸切换一次。
+         * 取两帧，连续尺寸变化的间隔小于它，计时被重置，一批变化只切换一次；
+         * 窗口越长，切到新视口越晚，但画面在旧尺寸上停得更稳。
          */
         const val SURFACE_SIZE_SETTLE_MILLIS = 32L
 
