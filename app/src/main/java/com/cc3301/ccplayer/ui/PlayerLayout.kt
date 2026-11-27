@@ -7,16 +7,20 @@ import androidx.compose.ui.unit.sp
 import com.cc3301.ccplayer.ui.theme.AppColors
 import kotlin.math.roundToLong
 
-/** 视频区矩形：坐标与尺寸相对容器左上角，单位像素。 */
+/** 画面视图矩形：坐标与尺寸相对容器左上角，单位像素。 */
 data class VideoViewport(val left: Float, val top: Float, val width: Float, val height: Float)
+
+/** 可用比例：合法时原样返回，否则 null；公开谓词与画面视图几何共用这一处判据。 */
+private fun usableAspectRatio(videoAspectRatio: Double?): Double? =
+    videoAspectRatio?.takeIf { it.isFinite() && it > 0.0 }
 
 /**
  * 视频比例是否可用：非空、有限且大于 0。
  *
- * 这是唯一判据，方向与「比例未知期间铺黑」都引用它。
+ * 这是唯一判据，方向、画面视图几何与「比例未知期间铺黑」都引用它。
  */
 fun hasKnownVideoAspectRatio(videoAspectRatio: Double?): Boolean =
-    videoAspectRatio != null && videoAspectRatio.isFinite() && videoAspectRatio > 0.0
+    usableAspectRatio(videoAspectRatio) != null
 
 /**
  * 画面视图矩形：视频比例在容器内的最大内接矩形并居中，黑边由页面背景提供。
@@ -31,8 +35,7 @@ fun videoViewport(
     val width = containerWidth.coerceAtLeast(0f)
     val height = containerHeight.coerceAtLeast(0f)
     if (width <= 0f || height <= 0f) return VideoViewport(0f, 0f, 0f, 0f)
-    if (!hasKnownVideoAspectRatio(videoAspectRatio)) return VideoViewport(0f, 0f, width, height)
-    val ratio = videoAspectRatio!!
+    val ratio = usableAspectRatio(videoAspectRatio) ?: return VideoViewport(0f, 0f, width, height)
     return if (width.toDouble() / height > ratio) {
         val pictureWidth = (height * ratio).toFloat()
         VideoViewport(
