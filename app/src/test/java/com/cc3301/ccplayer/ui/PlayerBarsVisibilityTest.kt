@@ -1,5 +1,6 @@
 package com.cc3301.ccplayer.ui
 
+import androidx.compose.ui.geometry.Offset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -9,8 +10,9 @@ class PlayerBarsVisibilityTest {
 
     private var now = 0L
     private val controls = PlayerControlsVisibility(elapsedMillis = { now })
+    private val pointer = PlayerPointerVisibility(elapsedMillis = { now })
 
-    /** 生产判据：未锁定、抽屉关闭时的顶/底栏完全可见。 */
+    /** 生产判据：未锁定、抽屉关闭时的顶/底栏动画目标与在场。 */
     private fun presence(firstBuffering: Boolean = false): PlayerBarsPresence = playerBarsPresence(
         locked = false,
         phase = controls.phase,
@@ -23,6 +25,7 @@ class PlayerBarsVisibilityTest {
         controls.toggle()
 
         assertFalse(presence().shown)
+        assertFalse(presence().present)
     }
 
     @Test
@@ -84,6 +87,7 @@ class PlayerBarsVisibilityTest {
         )
 
         assertFalse(locked.shown)
+        assertFalse(locked.present)
     }
 
     @Test
@@ -96,6 +100,7 @@ class PlayerBarsVisibilityTest {
         )
 
         assertFalse(drawerOpen.shown)
+        assertFalse(drawerOpen.present)
     }
 
     @Test
@@ -205,21 +210,36 @@ class PlayerBarsVisibilityTest {
         controls.beginFadeOutIfExpired()
         assertEquals(true, controls.fading)
 
-        // 手势提示按控制层是否在场判定（可见或淡出中），与界面的 controlsPresent 同一口径。
         now = 4_999L
         controls.completeFadeOut()
-        val present = !controls.hidden
+        val present = presence().present
         assertTrue(present)
         assertTrue(GestureHint.VolumePercent in shownGestureHints(present, GestureHintSource.Volume))
         assertTrue(GestureHint.DoubleTapRipple in shownGestureHints(present, GestureHintSource.DoubleTapSeek))
 
         now = 5_000L
         controls.completeFadeOut()
-        val gone = !controls.hidden
-        assertFalse(gone)
+        val hidden = presence().present
+        assertFalse(hidden)
 
-        assertFalse(GestureHint.VolumePercent in shownGestureHints(gone, GestureHintSource.Volume))
-        assertFalse(GestureHint.DoubleTapRipple in shownGestureHints(gone, GestureHintSource.DoubleTapSeek))
+        assertFalse(GestureHint.VolumePercent in shownGestureHints(hidden, GestureHintSource.Volume))
+        assertFalse(GestureHint.DoubleTapRipple in shownGestureHints(hidden, GestureHintSource.DoubleTapSeek))
+    }
+
+    @Test
+    fun `淡出中指针保持可见第五秒完全隐藏时才消失`() {
+        pointer.onPointerMove(pressed = false)
+
+        now = 4_000L
+        controls.beginFadeOutIfExpired()
+        pointerFollowsBars(presence().present, pointer)
+        assertTrue(pointer.visible)
+
+        now = 5_000L
+        controls.completeFadeOut()
+        pointerFollowsBars(presence().present, pointer)
+
+        assertFalse(pointer.visible)
     }
 
     @Test
@@ -228,16 +248,58 @@ class PlayerBarsVisibilityTest {
         feedback.onDoubleTap(DoubleTapSide.Left, 10_000L)
         assertEquals(1, feedback.ripples.size)
 
-        // 涟漪按控制层是否在场清理，与界面的 controlsPresent 同一口径。
         now = 4_000L
         controls.beginFadeOutIfExpired()
-        feedback.syncRipples(!controls.hidden)
+        feedback.syncRipples(presence().present)
         assertEquals(1, feedback.ripples.size)
 
         now = 5_000L
         controls.completeFadeOut()
-        feedback.syncRipples(!controls.hidden)
+        feedback.syncRipples(presence().present)
         assertEquals(0, feedback.ripples.size)
+    }
+
+    @Test
+    fun `指针跟随栏的在场状态`() {
+        pointer.onPointerMove(pressed = false)
+
+        now = 4_000L
+        controls.beginFadeOutIfExpired()
+        assertTrue(presence().present)
+        pointerFollowsBars(presence().present, pointer)
+        assertTrue(pointer.visible)
+
+        now = 5_000L
+        controls.completeFadeOut()
+        pointerFollowsBars(presence().present, pointer)
+        assertFalse(pointer.visible)
+    }
+
+    @Test
+    fun `锁定或抽屉打开时指针随栏一起隐藏`() {
+        pointer.onPointerMove(pressed = false)
+        pointerFollowsBars(
+            barsPresent = playerBarsPresence(
+                locked = true,
+                phase = controls.phase,
+                panelBarsVisible = true,
+                firstBuffering = false,
+            ).present,
+            pointer = pointer,
+        )
+        assertFalse(pointer.visible)
+
+        pointer.onPointerMove(pressed = false)
+        pointerFollowsBars(
+            barsPresent = playerBarsPresence(
+                locked = false,
+                phase = controls.phase,
+                panelBarsVisible = false,
+                firstBuffering = false,
+            ).present,
+            pointer = pointer,
+        )
+        assertFalse(pointer.visible)
     }
 
     @Test
