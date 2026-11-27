@@ -42,6 +42,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -128,6 +129,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -438,6 +440,7 @@ fun PlayerScreen(
     val seekPreviewMillis = progressFacts.seekPreviewMillis
     val seekSettlement = progressFacts.seekSettlement
     val surfacePresentation = progressFacts.surfacePresentation
+    val pictureViewSize = progressFacts.pictureViewSize
     val audioTarget = progressFacts.audioTarget
     val currentIndex = progressFacts.currentIndex
     val buffering = session.loading.buffering
@@ -697,10 +700,19 @@ fun PlayerScreen(
         ),
     ) {
         val density = LocalDensity.current
-        // 视频区始终铺满容器，比例与黑边交给 mpv 在 Surface 内处理。
-        val viewport = videoViewport(
-            containerWidth = with(density) { maxWidth.toPx() },
-            containerHeight = with(density) { maxHeight.toPx() },
+        val containerWidthPx = with(density) { maxWidth.toPx() }
+        val containerHeightPx = with(density) { maxHeight.toPx() }
+        val containerSize = IntSize(containerWidthPx.roundToInt(), containerHeightPx.roundToInt())
+        // 画面容器尺寸交给控制层：画面停住一帧时由它决定几何，界面不自己拼播放状态与屏幕呈现。
+        LaunchedEffect(containerSize) {
+            access.onVideoContainerSizeChanged(containerSize.width, containerSize.height)
+        }
+        // 屏上停住的一帧在切换完成前保持变化前的尺寸：这时它可能大于容器，超出部分由容器裁掉。
+        val viewport = pictureViewport(
+            containerWidth = containerWidthPx,
+            containerHeight = containerHeightPx,
+            pictureWidth = pictureViewSize?.width?.toFloat() ?: containerWidthPx,
+            pictureHeight = pictureViewSize?.height?.toFloat() ?: containerHeightPx,
         )
         val morePanelWidth = (maxWidth - 72.dp).coerceIn(1.dp, 320.dp)
         val morePanelMaxHeight = (maxHeight - PlayerTopBarHeight - PlayerControlBarReserve)
@@ -716,7 +728,8 @@ fun PlayerScreen(
             },
             modifier = Modifier
                 .offset { IntOffset(viewport.left.roundToInt(), viewport.top.roundToInt()) }
-                .size(
+                // 冻结的旧视口可能大于容器：requiredSize 不被父约束夹住，超出部分由容器裁掉。
+                .requiredSize(
                     width = with(density) { viewport.width.toDp() },
                     height = with(density) { viewport.height.toDp() },
                 ),
