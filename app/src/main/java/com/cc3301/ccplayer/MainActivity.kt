@@ -300,10 +300,6 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback, PlayerActions
             )
             // 播放页事实由播放页 ViewModel 收集；界面只把设置变化写回控制层。
             playerScreen.attach(binder.controller)
-            // 暂停态尺寸变化的实际下发出口：走挂载恢复，控制层不直接碰原生属性。
-            binder.controller.attachSurfaceSize { width, height ->
-                surfaceRecovery.setSurfaceSize(width, height)
-            }
             settingsCollection = lifecycleScope.launch {
                 launch { settings.autoPlayNext.collect { binder.controller.setAutoPlayNext(it) } }
                 launch { settings.resumeMode.collect { binder.controller.setResumeMode(it) } }
@@ -997,12 +993,6 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback, PlayerActions
     }
 
     override fun onSurfaceResized(width: Int, height: Int) {
-        // 暂停态停着一帧：尺寸变化不在过程中下发，等停下后由控制层统一下发并重解一帧。
-        val controller = playback?.controller
-        if (controller != null && controller.holdsPausedPictureForResize()) {
-            controller.onPausedSurfaceResized(width, height)
-            return
-        }
         surfaceSession.onSurfaceChanged(width, height)
     }
 
