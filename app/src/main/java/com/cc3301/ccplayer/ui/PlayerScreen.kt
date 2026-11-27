@@ -653,10 +653,11 @@ fun PlayerScreen(
             }
         }) {
         val density = LocalDensity.current
-        // 视频区始终铺满容器，比例与黑边交给 mpv 在 Surface 内处理。
+        // 画面视图取视频比例在容器内的最大内接矩形，黑边由页面背景提供；比例未知期间铺满容器。
         val viewport = videoViewport(
             containerWidth = with(density) { maxWidth.toPx() },
             containerHeight = with(density) { maxHeight.toPx() },
+            videoAspectRatio = surfacePresentation.aspectRatio,
         )
         val morePanelWidth = (maxWidth - 72.dp).coerceIn(1.dp, 320.dp)
         val morePanelMaxHeight = (maxHeight - PlayerTopBarHeight - PlayerControlBarReserve)
