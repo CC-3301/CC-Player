@@ -189,8 +189,20 @@ class PlayerLayoutTest {
             videoAspectRatio = 0.0,
         )
 
+        val notFinite = videoViewport(
+            containerWidth = 1600f,
+            containerHeight = 900f,
+            videoAspectRatio = Double.NaN,
+        )
+        val infinite = videoViewport(
+            containerWidth = 1600f,
+            containerHeight = 900f,
+            videoAspectRatio = Double.POSITIVE_INFINITY,
+        )
         assertViewport(0f, 0f, 1600f, 900f, unknown)
         assertViewport(0f, 0f, 1600f, 900f, nonPositive)
+        assertViewport(0f, 0f, 1600f, 900f, notFinite)
+        assertViewport(0f, 0f, 1600f, 900f, infinite)
     }
 
     @Test
