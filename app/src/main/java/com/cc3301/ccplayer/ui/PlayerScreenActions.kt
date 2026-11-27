@@ -52,6 +52,4 @@ interface PlayerActions {
 class PlayerScreenAccess(
     val surfaceCallback: MpvTextureView.Callback,
     val levelControls: PlayerLevelControls,
-    /** 画面容器尺寸变化（像素）：暂停态是否按新视口重解当前帧由控制层判定。 */
-    val onVideoContainerSizeChanged: (Int, Int) -> Unit,
 )

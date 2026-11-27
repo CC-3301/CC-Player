@@ -316,12 +316,7 @@ class FakePlaybackEngine : PlaybackEngine {
         attachedSurface = null
     }
 
-    /** 已下发的 Surface 尺寸，按调用顺序。 */
-    val surfaceSizes = mutableListOf<Pair<Int, Int>>()
-
-    override fun setSurfaceSize(width: Int, height: Int) {
-        surfaceSizes += width to height
-    }
+    override fun setSurfaceSize(width: Int, height: Int) = Unit
 
     override fun release() = Unit
 

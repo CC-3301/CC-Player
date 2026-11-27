@@ -144,37 +144,10 @@ class PlayerLayoutTest {
     }
 
     @Test
-    fun `画面与容器同尺寸时铺满容器`() {
-        val viewport = pictureViewport(
-            containerWidth = 1600f,
-            containerHeight = 2560f,
-            pictureWidth = 1600f,
-            pictureHeight = 2560f,
-        )
-
-        assertViewport(0f, 0f, 1600f, 2560f, viewport)
-    }
-
-    @Test
-    fun `冻结的旧视口大于新容器时保留原尺寸并居中`() {
-        // 竖 1600×2560 冻结后容器转成横 2560×1600：视口尺寸不被容器夹住，超出部分由容器裁掉。
-        val viewport = pictureViewport(
-            containerWidth = 2560f,
-            containerHeight = 1600f,
-            pictureWidth = 1600f,
-            pictureHeight = 2560f,
-        )
-
-        assertViewport(480f, -480f, 1600f, 2560f, viewport)
-    }
-
-    @Test
-    fun `画面尺寸非正时给出零尺寸矩形`() {
-        val viewport = pictureViewport(
-            containerWidth = 1600f,
-            containerHeight = 2560f,
-            pictureWidth = 0f,
-            pictureHeight = -100f,
+    fun `容器尺寸非正时给出零尺寸矩形`() {
+        val viewport = videoViewport(
+            containerWidth = 0f,
+            containerHeight = -100f,
         )
 
         assertViewport(0f, 0f, 0f, 0f, viewport)
