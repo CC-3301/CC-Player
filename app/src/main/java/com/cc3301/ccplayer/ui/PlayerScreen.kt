@@ -620,10 +620,9 @@ fun PlayerScreen(
     // 指针不参与淡入淡出：播放 UI 完全可见时跟随鼠标，都不可见或已开始淡出时立刻隐藏。
     val context = LocalContext.current
     // 系统「无图标」指针：挂上后系统不再绘制指针，鼠标移动也不使其重现。
-    val platformNullPointerIcon = remember(context) {
-        android.view.PointerIcon.getSystemIcon(context, android.view.PointerIcon.TYPE_NULL)
+    val hiddenPointerIcon = remember(context) {
+        PointerIcon(android.view.PointerIcon.getSystemIcon(context, android.view.PointerIcon.TYPE_NULL))
     }
-    val composeNullPointerIcon = remember { PointerIcon(platformNullPointerIcon) }
     val bufferingVisible = bufferingHint(
         kind = bufferingKind,
         buffering = buffering,
@@ -692,11 +691,11 @@ fun PlayerScreen(
                 Modifier
             },
         )
-        // 指针图标二选一：隐藏时整层换成系统「无图标」并压过后代，覆盖 Compose 侧整个可见区域；
-        // 可见时回落到系统箭头、不压后代。视频视图另由下面的 AndroidView 单独切换。
+        // 根容器始终覆盖后代：隐藏时为系统「无图标」，悬停到视频区的指针一并由这一层覆盖；
+        // 可见时为系统箭头。
         .pointerHoverIcon(
-            icon = if (pointerHidden) composeNullPointerIcon else PointerIcon.Default,
-            overrideDescendants = pointerHidden,
+            icon = if (pointerHidden) hiddenPointerIcon else PointerIcon.Default,
+            overrideDescendants = true,
         ),
     ) {
         val density = LocalDensity.current
@@ -735,8 +734,6 @@ fun PlayerScreen(
                 ),
             update = { view ->
                 view.visibility = if (visible) View.VISIBLE else View.INVISIBLE
-                // 视频视图自己解析指针图标：悬停到画面上的指针也要一起换成「无图标」。
-                view.pointerIcon = if (pointerHidden) platformNullPointerIcon else null
             },
         )
         // 黑底画在视频视图之后：屏幕上没有可显示的画面时铺黑底（首次打开、片尾恢复、切集无画面、无视频轨）。
