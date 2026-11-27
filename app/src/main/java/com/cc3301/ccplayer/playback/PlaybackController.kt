@@ -193,11 +193,18 @@ class PlaybackController(
     val renderSurfaceAvailable: StateFlow<Boolean> = _renderSurfaceAvailable.asStateFlow()
 
     /**
-     * 画面视口版本：暂停态容器尺寸变化按新视口重解出帧时加一。
-     * 界面据此把画面视图从变化前的尺寸同一次切到新尺寸。
+     * 画面视图几何：屏上停住的一帧在容器尺寸变化期间保持变化前的尺寸，
+     * 视口尺寸切到新尺寸、新视口帧上屏后画面视图再切到同一尺寸；其余情况跟随容器的最新尺寸。
+     * 空表示界面还没报告过容器尺寸。界面只读它，不自行组合播放状态与屏幕呈现。
      */
-    private val _pictureViewportRevision = MutableStateFlow(0)
-    val pictureViewportRevision: StateFlow<Int> = _pictureViewportRevision.asStateFlow()
+    private val _pictureViewSize = MutableStateFlow<PictureViewSize?>(null)
+    val pictureViewSize: StateFlow<PictureViewSize?> = _pictureViewSize.asStateFlow()
+
+    /**
+     * 视口尺寸出口：尺寸只经挂载恢复下发，视频输出队列与「挂载 → 尺寸 → 开输出」顺序仍归它。
+     * 服务先构造控制层，界面绑定后再注入。
+     */
+    private var applySurfaceViewport: (Int, Int) -> Unit = { _, _ -> }
 
     /** 视频轨是否选中；关闭时只保留音频，Surface 与视频输出都保持原样。 */
     private var videoTrackEnabled = true
@@ -470,12 +477,11 @@ class PlaybackController(
     /** 画面容器尺寸变化的静默计时：连续变化只重置它，静默后才按最后一次尺寸切换一次。 */
     private var sizeChangeSettleJob: Job? = null
 
-    /** 本次尺寸变化的切换在等新视口帧上屏；界面在此期间冻结画面视图。 */
-    private var viewportSwitchPending = false
+    /** 待切视口：已按新视口请求下发、在等屏上的下一帧；空表示没有待切的尺寸。 */
+    private var pendingViewportSize: PictureViewSize? = null
 
-    /** 本次尺寸变化要切到的视口尺寸；连续变化只保留最后一次。 */
-    private var pendingViewportWidth = 0
-    private var pendingViewportHeight = 0
+    /** 待切视口等新帧的上限：到点放行视图几何，不受前后台与加载阶段影响。 */
+    private var viewportSwitchJob: Job? = null
 
     /** 挂载后等首个新帧的计时；3 秒仍无帧只翻转一次视频输出。 */
     private var surfaceRestoreJob: Job? = null
@@ -880,46 +886,93 @@ class PlaybackController(
     }
 
     /**
-     * 画面容器尺寸变了（转屏、窗口尺寸变化）：暂停态按新视口重解当前帧。
-     * 画面视图冻结在变化前的尺寸，一批连续变化只在静默后按最后一次尺寸下发视口并切换一次；
-     * 片尾暂停与已到结尾没有可重解的当前帧，不进入切换。
+     * 绑定界面后注入视口尺寸出口：尺寸只经挂载恢复下发，控制层不直接碰原生属性。
+     */
+    fun attachSurfaceViewport(setViewport: (Int, Int) -> Unit) {
+        applySurfaceViewport = setViewport
+    }
+
+    /**
+     * 画面容器尺寸变了（转屏、窗口尺寸变化）：屏上停住一帧时按新视口重解当前帧。
+     * 那一帧在切换完成前保持变化前的尺寸；一批连续变化只在静默后按最后一次尺寸切换一次。
+     * 播放态与没有可沿用的画面时不冻结：画面视图直接跟随容器，新帧自然按新尺寸出图。
      */
     fun onVideoContainerSizeChanged(width: Int, height: Int) {
-        // 播放态由新帧自然按新尺寸出图，不插刷新。
-        if (!active || !paused) return
-        if (!rendersPicture) return
-        if (pausedAtEpisodeEnd || reachedEnd()) return
-        pendingViewportWidth = width
-        pendingViewportHeight = height
+        val container = PictureViewSize(width, height)
+        val current = _pictureViewSize.value
+        // 首次报告只记下容器尺寸：画面还没按任何视口铺过，没有要冻的旧几何。
+        if (current == null) {
+            settlePictureView(container)
+            return
+        }
+        if (current == container) return
+        if (!holdsPictureForViewport()) {
+            sizeChangeSettleJob?.cancel()
+            settlePictureView(container)
+            return
+        }
         // 只重置计时：静默后按最后一次尺寸切换一次，逐帧到达的连续尺寸不会各切一次。
         sizeChangeSettleJob?.cancel()
         sizeChangeSettleJob = scope.launch {
             delay(SURFACE_SIZE_SETTLE_MILLIS)
             sizeChangeSettleJob = null
-            // 静默窗口内可能已经恢复播放：播放态不因尺寸变化刷新，由新帧按新尺寸出图。
-            if (!paused) return@launch
-            switchPictureViewport()
+            // 静默窗口内可能已经恢复播放：播放态由新帧按新尺寸出图，画面视图跟随容器。
+            if (!holdsPictureForViewport()) {
+                settlePictureView(container)
+                return@launch
+            }
+            switchPictureViewport(container)
         }
     }
 
     /**
-     * 一次尺寸变化的切换：先按新视口下发尺寸，再重解当前帧。
-     * 画面视图不动，等这一帧上屏后才由界面同一次切到新尺寸，旧帧因此不会被拉伸到新视口。
+     * 屏上停着一帧、画面不会自己按新尺寸重画：暂停态，或还有加载在等目标帧。
+     * 这两种情况容器一变就停在旧几何；播放态由新帧自然按新尺寸出图。
+     * 片尾与已到结尾按规格不重解，没有可等的新帧，不进入冻结。
      */
-    private fun switchPictureViewport() {
-        engine.setSurfaceSize(pendingViewportWidth, pendingViewportHeight)
-        viewportSwitchPending = true
-        // 同一次恢复已经在等新帧：那一帧上屏时一起放行，不重复刷新。
-        if (awaitingSurfaceFrame && surfaceRestoreJob != null) return
-        // 没有可等的新帧（切集等目标帧、片尾黑底、加载中）：当场放行，画面视图跟随容器。
-        if (!beginSurfaceRestore(reason = "画面容器尺寸变化")) finishViewportSwitch()
+    private fun holdsPictureForViewport(): Boolean =
+        active &&
+            (paused || loadPhase != LoadPhase.None) &&
+            !pausedAtEpisodeEnd &&
+            !reachedEnd() &&
+            _surfacePresentation.value.showsPicture
+
+    /**
+     * 一次尺寸变化的切换：经挂载恢复按新视口下发尺寸，再请求重解当前帧。
+     * 画面视图不动，等屏上的下一帧上屏后才切到新尺寸，旧帧因此不会被拉伸到新视口。
+     */
+    private fun switchPictureViewport(viewport: PictureViewSize) {
+        pendingViewportSize = viewport
+        applySurfaceViewport(viewport.width, viewport.height)
+        // 暂停态没有新解码帧：位置中性刷新按新视口重解一帧；切集等目标帧不插刷新，等目标帧上屏。
+        beginSurfaceRestore(reason = "画面容器尺寸变化")
+        armViewportSwitchWait()
     }
 
-    /** 尺寸变化的切换收尾：界面把画面视图切到新尺寸。 */
+    /**
+     * 待切视口等新帧的上限：等不到就放行视图几何，不把画面永久停在旧尺寸。
+     * 这个计时只改界面几何，不碰视频输出，因此前后台与加载阶段都不影响它。
+     */
+    private fun armViewportSwitchWait() {
+        viewportSwitchJob?.cancel()
+        viewportSwitchJob = scope.launch {
+            delay(SURFACE_RESTORE_WAIT_MILLIS)
+            viewportSwitchJob = null
+            finishViewportSwitch()
+        }
+    }
+
+    /** 屏上的下一帧已经按新视口上屏：画面视图切到与播放核心相同的尺寸。 */
     private fun finishViewportSwitch() {
-        if (!viewportSwitchPending) return
-        viewportSwitchPending = false
-        _pictureViewportRevision.value += 1
+        settlePictureView(pendingViewportSize ?: return)
+    }
+
+    /** 画面视图切到 [size] 并收掉等新帧的计时：跟随容器与切到待切视口共用这一处。 */
+    private fun settlePictureView(size: PictureViewSize) {
+        pendingViewportSize = null
+        viewportSwitchJob?.cancel()
+        viewportSwitchJob = null
+        _pictureViewSize.value = size
     }
 
     /**
@@ -973,8 +1026,6 @@ class PlaybackController(
                 awaitingSurfaceFrame = false
                 // 本次恢复到此收尾：下一次恢复重新允许一次刷新。
                 refreshRequested = false
-                // 新视口帧等不到：不再无限冻结画面视图，跟随容器。
-                finishViewportSwitch()
                 engine.flipVideoOutput()
                 diagnostics.log {
                     "Surface 恢复: ${SURFACE_RESTORE_WAIT_MILLIS / 1_000} 秒无新帧，翻转视频输出 | " +
@@ -1820,8 +1871,6 @@ class PlaybackController(
             cancelSurfaceRestore()
             diagnostics.log("Surface 恢复: 新帧已上屏")
         }
-        // 屏幕上有新帧了：尺寸变化的切换到此收尾，画面视图可以切到新尺寸。
-        finishViewportSwitch()
         // 首个新帧上屏也是一条进展：切集已经开始出画面，不再重试或判失败。
         noteLoadProgress(LoadProgress.FirstFrame)
         confirmTargetFrame()
@@ -1845,6 +1894,8 @@ class PlaybackController(
         generation?.showTargetFrame()
         releaseOpeningAudio()
         settlePresentation()
+        // 屏上换成了当前加载的画面：尺寸变化的切换到此收尾，画面视图切到新尺寸。
+        finishViewportSwitch()
     }
 
     override fun onPauseChanged(paused: Boolean) {
@@ -2835,6 +2886,8 @@ class PlaybackController(
         syncAudioMute()
         endBufferingIndicator()
         cancelSurfaceRestore()
+        // 代际作废：这次加载不会再有新帧上屏，冻结的尺寸到此放行。
+        finishViewportSwitch()
         switchPlaybackStarted = false
         switchFramePending = false
         cancelLoadGuard()

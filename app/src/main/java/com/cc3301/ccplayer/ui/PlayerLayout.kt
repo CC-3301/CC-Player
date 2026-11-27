@@ -19,20 +19,24 @@ fun hasKnownVideoAspectRatio(videoAspectRatio: Double?): Boolean =
     videoAspectRatio != null && videoAspectRatio.isFinite() && videoAspectRatio > 0.0
 
 /**
- * 视频区矩形：始终铺满容器，视频比例与黑边由 mpv 在 Surface 内处理。
- * 容器尺寸非正时给出零尺寸矩形。
+ * 画面视图矩形：画面按中心放进容器，比例与黑边由 mpv 在 Surface 内处理。
+ *
+ * 画面与容器同尺寸时铺满容器；暂停态冻结的旧视口大于新容器时保留原尺寸并居中，
+ * 超出容器的部分由容器裁掉，画面本体仍完整可见。画面尺寸非正时给出零尺寸矩形。
  */
-fun videoViewport(
+fun pictureViewport(
     containerWidth: Float,
     containerHeight: Float,
+    pictureWidth: Float,
+    pictureHeight: Float,
 ): VideoViewport {
-    val width = containerWidth.coerceAtLeast(0f)
-    val height = containerHeight.coerceAtLeast(0f)
-    return if (width <= 0f || height <= 0f) {
-        VideoViewport(0f, 0f, 0f, 0f)
-    } else {
-        VideoViewport(0f, 0f, width, height)
-    }
+    if (pictureWidth <= 0f || pictureHeight <= 0f) return VideoViewport(0f, 0f, 0f, 0f)
+    return VideoViewport(
+        left = (containerWidth - pictureWidth) / 2f,
+        top = (containerHeight - pictureHeight) / 2f,
+        width = pictureWidth,
+        height = pictureHeight,
+    )
 }
 
 /**
