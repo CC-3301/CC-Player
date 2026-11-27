@@ -9,6 +9,7 @@ import com.cc3301.ccplayer.library.MediaFile
 import com.cc3301.ccplayer.library.MediaKind
 import com.cc3301.ccplayer.library.mediaKindOf
 import com.cc3301.ccplayer.playback.PlaybackController
+import com.cc3301.ccplayer.playback.PictureViewSize
 import com.cc3301.ccplayer.playback.PlaybackFailure
 import com.cc3301.ccplayer.playback.PlaybackProgress
 import com.cc3301.ccplayer.playback.PlaybackState
@@ -39,6 +40,7 @@ class PlayerScreenViewModel : ViewModel() {
     private var seekSettlementValue by mutableStateOf<SeekSettlement?>(null)
     private var currentIndexValue by mutableStateOf(-1)
     private var surfacePresentationValue by mutableStateOf(SurfacePresentation())
+    private var pictureViewSizeValue by mutableStateOf<PictureViewSize?>(null)
     private var menuFacts by mutableStateOf(PlayerMenuFacts())
     private var contentState by mutableStateOf(PlayerScreenContent())
     private var switchingValue by mutableStateOf(false)
@@ -109,6 +111,9 @@ class PlayerScreenViewModel : ViewModel() {
             launch { controller.playbackFailures.collect { value -> _failures.tryEmit(value) } }
             launch { controller.surfacePresentation.collect { value -> surfacePresentationValue = value } }
             launch {
+                controller.pictureViewSize.collect { value -> pictureViewSizeValue = value }
+            }
+            launch {
                 controller.subtitleTracks.collect { value ->
                     contentState = contentState.copy(subtitleTracks = value)
                 }
@@ -132,6 +137,7 @@ class PlayerScreenViewModel : ViewModel() {
         seekSettlementValue = null
         currentIndexValue = -1
         surfacePresentationValue = SurfacePresentation()
+        pictureViewSizeValue = null
         menuFacts = PlayerMenuFacts()
         contentState = PlayerScreenContent()
         switchingValue = false
@@ -179,6 +185,7 @@ class PlayerScreenViewModel : ViewModel() {
                 seekSettlement = seekSettlementValue,
                 currentIndex = currentIndexValue,
                 surfacePresentation = surfacePresentationValue,
+                pictureViewSize = pictureViewSizeValue,
                 audioTarget = media != null && mediaKindOf(media.name) == MediaKind.Audio,
             ),
             loading = loading(entryPhase = entryPhase, preparesInPage = preparesInPage),
@@ -206,6 +213,7 @@ class PlayerScreenViewModel : ViewModel() {
         seekSettlementValue = controller.seekSettlement.value
         currentIndexValue = controller.currentIndex.value
         surfacePresentationValue = controller.surfacePresentation.value
+        pictureViewSizeValue = controller.pictureViewSize.value
         menuFacts = PlayerMenuFacts(
             decodeMode = controller.decodeMode.value,
             loopMode = controller.loopMode.value,
