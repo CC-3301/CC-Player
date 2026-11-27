@@ -459,12 +459,6 @@ class PlaybackController(
 
     /** 本次恢复已经请求过刷新；退后台只收计时，不清它，回前台重进时不再补一次。 */
     private var refreshRequested = false
-    /** 暂停态画面容器尺寸变化的静默计时：连续变化只在停下后统一下发一次。 */
-    private var sizeChangeSettleJob: Job? = null
-    /** 暂停态待下发的容器尺寸；播放态与其它情况不经过这里。 */
-    private var pendingSizeChange: Pair<Int, Int>? = null
-    /** 视口尺寸下发出口：由接线处注入，暂停态停帧时由控制层决定何时下发。 */
-    private var applySurfaceSize: (Int, Int) -> Unit = { _, _ -> }
 
     /** 挂载后等首个新帧的计时；3 秒仍无帧只翻转一次视频输出。 */
     private var surfaceRestoreJob: Job? = null
@@ -834,37 +828,6 @@ class PlaybackController(
      * 界面在 Surface 挂上或分离时上报；没有画面时加载不再等出帧。
      * Surface 重新可用时补一次就绪检查，确保后台完成的加载不会被重新拉回等待。
      */
-    /** 注入视口尺寸下发出口：与挂载恢复同一条队列，控制层不直接碰原生属性。 */
-    fun attachSurfaceSize(setter: (Int, Int) -> Unit) {
-        applySurfaceSize = setter
-    }
-
-    /**
-     * 暂停态停着一帧：画面容器尺寸变化不在过程中下发视口，等停下后统一下发一次并重解当前帧。
-     * 播放态由新帧自然按新尺寸出图；片尾与已到结尾没有可重解的画面，按原路径直接下发。
-     */
-    fun holdsPausedPictureForResize(): Boolean =
-        active && paused && rendersPicture && !pausedAtEpisodeEnd && !reachedEnd()
-
-    /** 暂停态上报的容器尺寸：只记最新值，静默后按最后一次下发并重解一帧。 */
-    fun onPausedSurfaceResized(width: Int, height: Int) {
-        pendingSizeChange = width to height
-        sizeChangeSettleJob?.cancel()
-        sizeChangeSettleJob = scope.launch {
-            delay(SURFACE_SIZE_SETTLE_MILLIS)
-            sizeChangeSettleJob = null
-            flushPendingSizeChange()
-        }
-    }
-
-    /** 把待下发的容器尺寸交给播放核心：暂停态下发后重解当前帧，其它情况只下发。 */
-    private fun flushPendingSizeChange() {
-        val size = pendingSizeChange ?: return
-        pendingSizeChange = null
-        applySurfaceSize(size.first, size.second)
-        if (holdsPausedPictureForResize()) beginSurfaceRestore(reason = "画面容器尺寸变化")
-    }
-
     fun setRenderSurfaceAvailable(available: Boolean) {
         val wasAvailable = _renderSurfaceAvailable.value
         _renderSurfaceAvailable.value = available
@@ -1819,12 +1782,6 @@ class PlaybackController(
 
     override fun onPauseChanged(paused: Boolean) {
         if (!active) return
-        // 恢复播放：把暂停态攒下的容器尺寸立刻下发，播放态由新帧自然按新尺寸出图。
-        if (!paused) {
-            sizeChangeSettleJob?.cancel()
-            sizeChangeSettleJob = null
-            flushPendingSizeChange()
-        }
         when (loadPhase) {
             // 首次加载中的暂停只记意图，正式状态等首帧就绪后再定。
             LoadPhase.Initial -> this.paused = paused
@@ -3059,9 +3016,6 @@ class PlaybackController(
 
         /** 挂载后等播放核心首个新帧的时长；仍无新帧只翻转一次视频输出。 */
         const val SURFACE_RESTORE_WAIT_MILLIS = 3_000L
-
-        /** 暂停态尺寸变化的静默窗口：转屏期间容器尺寸会连续变几次，按最后一次下发。 */
-        const val SURFACE_SIZE_SETTLE_MILLIS = 250L
 
         /** 切集结束、状态已就绪却还没上屏时，等新帧的总窗口。 */
         const val NO_FRAME_WINDOW_MILLIS = 60_000L
