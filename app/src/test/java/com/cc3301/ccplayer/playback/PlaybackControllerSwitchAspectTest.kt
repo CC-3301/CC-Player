@@ -11,6 +11,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -111,13 +112,14 @@ class PlaybackControllerSwitchAspectTest {
     }
 
     @Test
-    fun `切集失败回退仍按原比例显示旧画面`() = runTest {
+    fun `目标帧已上屏后失败回退不把原片比例套到目标帧`() = runTest {
         val controller = playingController()
         progress.holdFinds()
 
         controller.next()
         engine.reportFileLoaded()
         engine.reportVideoSizeChanged(1080, 1920)
+        // 目标首帧已上屏：屏上这一帧属于目标，不是切集起点的旧画面。
         engine.reportFirstFrameReady()
         assertEquals(1080.0 / 1920.0, controller.surfacePresentation.value.aspectRatio!!, TOLERANCE)
 
@@ -126,10 +128,79 @@ class PlaybackControllerSwitchAspectTest {
         engine.reportPlaybackFailed()
         runCurrent()
 
-        // 回退摆回切集起点的旧画面：屏上还是那一帧，比例也还是原片的。
+        // 旧画面已不在屏上：回退不把原片比例亮在目标帧上，撤帧铺黑等原片重新出帧。
+        assertTrue(controller.restoring.value)
+        assertFalse(controller.surfacePresentation.value.showsPicture)
+        assertNull(controller.surfacePresentation.value.aspectRatio)
+
+        // 原片重新出帧：按原片比例显示。
+        engine.reportFileLoaded()
+        engine.reportVideoSizeChanged(1920, 1080)
+        engine.reportFirstFrameReady()
+        assertTrue(controller.surfacePresentation.value.showsPicture)
+        assertEquals(1920.0 / 1080.0, controller.surfacePresentation.value.aspectRatio!!, TOLERANCE)
+    }
+
+    @Test
+    fun `目标未接管时失败回退保持屏上旧画面与旧比例`() = runTest {
+        val controller = playingController()
+        controller.next()
+        engine.reportFileLoaded()
+        engine.reportVideoSizeChanged(1080, 1920)
+        // 目标还没出帧：屏上仍是切集起点的旧画面。
+        engine.reportPlaybackFailed()
+        runCurrent()
+        engine.reportPlaybackFailed()
+        runCurrent()
+
         assertTrue(controller.restoring.value)
         assertTrue(controller.surfacePresentation.value.showsPicture)
         assertEquals(1920.0 / 1080.0, controller.surfacePresentation.value.aspectRatio!!, TOLERANCE)
+    }
+
+    @Test
+    fun `续播未落定前不重绘，落定后恰好重绘一次`() = runTest {
+        val controller = playingController()
+        progress.records["root/ep2.mkv"] = MediaProgress("root/ep2.mkv", 20_000, 600_000, 0)
+        progress.holdFinds()
+        controller.next()
+        engine.reportFileLoaded()
+        engine.reportVideoSizeChanged(1080, 1920)
+        // 采纳比例时续播位置还没查明：这一刻不重绘，刷新的帧回执会把就绪提前到续播 seek 之前。
+        engine.reportFirstFrameReady()
+        assertEquals(0, engine.refreshFrameCalls)
+
+        // 续播 seek 落定后的那次采纳补上这一步：比例与切集起点的矩形不同，重绘恰好一次。
+        progress.releaseFinds()
+        runCurrent()
+        assertEquals(20_000L, engine.seekPositions.last())
+        engine.reportFirstFrameReady()
+        assertFalse(controller.switching.value)
+        assertEquals(1, engine.refreshFrameCalls)
+
+        // 同一目标再出一帧不再重绘。
+        engine.reportFramePresented()
+        assertEquals(1, engine.refreshFrameCalls)
+    }
+
+    @Test
+    fun `黑底期间切集没有起点比例也按目标矩形重绘一次`() = runTest {
+        val controller = playingController("ep1.mkv", "ep2.mkv", "ep3.mkv")
+        engine.reportPositionChanged(600_000, 600_000)
+        // 片尾自动切集取消：按黑底等原片重新出帧，屏上没有可沿用的画面。
+        engine.reportPlaybackEnded()
+        assertTrue(controller.cancelSwitch())
+        assertFalse(controller.surfacePresentation.value.showsPicture)
+        assertEquals(0, engine.refreshFrameCalls)
+
+        // 黑底期间切到下一集：切集起点没有比例，视图铺满容器。
+        controller.next()
+        assertNull(controller.surfacePresentation.value.aspectRatio)
+        // 目标首帧上屏：矩形从铺满容器换成目标内接矩形，按新矩形重绘一次。
+        engine.reportFileLoaded()
+        engine.reportVideoSizeChanged(1080, 1920)
+        engine.reportFirstFrameReady()
+        assertEquals(1, engine.refreshFrameCalls)
     }
 
     /** 控制层用即时调度，对齐生产的主线程 immediate。 */
