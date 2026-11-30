@@ -6,7 +6,10 @@ import com.cc3301.ccplayer.network.FakeBookmarkStore
 import com.cc3301.ccplayer.network.FakeCredentialStore
 import com.cc3301.ccplayer.network.NetworkBookmark
 import com.cc3301.ccplayer.network.NetworkSourceRepository
+import com.hierynomus.protocol.transport.TransportException
 import java.io.IOException
+import java.net.ConnectException
+import java.util.concurrent.TimeoutException
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -62,6 +65,30 @@ class SmbPlaybackFailuresTest {
     fun `播放读打开连不上记成网络服务器终态`() = runTest {
         addSource()
         connector.failure = MediaSourceException(MediaFailure.Unreachable, "连不上")
+
+        runCatching { sessions.openPlaybackRead(target()) }
+
+        assertEquals(SmbPlaybackFailure.Unreachable, sessions.playbackFailure(movie))
+    }
+
+    @Test
+    fun `播放读打开遇本地传输失效记成换传输可恢复的分类`() = runTest {
+        addSource()
+        connector.openReadFailure = MediaSourceException(
+            MediaFailure.Unreachable,
+            "打不开共享内文件：电影.mkv",
+            TransportException(TimeoutException("读超时")),
+        )
+
+        runCatching { sessions.openPlaybackRead(target()) }
+
+        assertEquals(SmbPlaybackFailure.Transport, sessions.playbackFailure(movie))
+    }
+
+    @Test
+    fun `播放读打开连不上服务器记成网络服务器终态`() = runTest {
+        addSource()
+        connector.failure = MediaSourceException(MediaFailure.Unreachable, "连不上", ConnectException("连不上"))
 
         runCatching { sessions.openPlaybackRead(target()) }
 

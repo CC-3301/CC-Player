@@ -9,8 +9,10 @@ import com.hierynomus.mserref.NtStatus
 import com.hierynomus.msfscc.FileAttributes
 import com.hierynomus.msfscc.fileinformation.FileIdBothDirectoryInformation
 import com.hierynomus.mssmb2.SMB2CreateDisposition
+import com.hierynomus.mssmb2.SMBApiException
 import com.hierynomus.mssmb2.SMB2Dialect
 import com.hierynomus.mssmb2.SMB2ImpersonationLevel
+import com.hierynomus.mssmb2.SMB2MessageCommandCode
 import com.hierynomus.mssmb2.SMB2Packet
 import com.hierynomus.mssmb2.SMB2ShareAccess
 import com.hierynomus.mssmb2.messages.SMB2Echo
@@ -160,6 +162,9 @@ private class SmbJTransport(
     /** 协商出的单次读上限：随传输协商一次，这条传输上的各条会话共用。 */
     private val maxReadSize: Int = runCatching { connection.negotiatedProtocol.maxReadSize }.getOrDefault(0)
 
+    /** 连接是否还能收发：读线程见到底层断开后为假。 */
+    override val writable: Boolean get() = connection.isConnected
+
     override suspend fun connectShare(share: String, username: String, password: String?): SmbConnection {
         val session = try {
             withContext(Dispatchers.IO) { connection.authenticate(authenticationOf(username, password)) }
@@ -228,13 +233,16 @@ private class SmbJConnection(
         }
     }
 
-    /** 走会话级发送：签名与加密随会话走；回包非成功或超时都算会话已失效。 */
+    /**
+     * 走会话级发送：签名与加密随会话走。
+     * 写不出去或连接已断由发送抛出的传输异常带出；回包非成功按状态码报，两者由调用方按形态分类。
+     */
     override suspend fun ping(timeoutMillis: Long) {
         withContext(Dispatchers.IO) {
             val echo: Future<SMB2Packet> = session.send(SMB2Echo(dialect))
             val status = echo.get(timeoutMillis, TimeUnit.MILLISECONDS).header.statusCode
             if (status != NtStatus.STATUS_SUCCESS.value) {
-                throw MediaSourceException(MediaFailure.Unreachable, "SMB 会话存活确认失败：0x${status.toString(16)}")
+                throw SMBApiException(status, SMB2MessageCommandCode.SMB2_ECHO, null)
             }
         }
     }

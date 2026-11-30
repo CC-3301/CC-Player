@@ -5,6 +5,7 @@ import com.cc3301.ccplayer.library.MediaFailure
 import com.cc3301.ccplayer.library.MediaSourceException
 import com.cc3301.ccplayer.streaming.ByteSource
 import com.hierynomus.protocol.transport.TransportException
+import java.io.IOException
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -64,15 +65,16 @@ class SmbSessionsTest {
     }
 
     @Test
-    fun `存活确认失败时作废并按新会话重建一次`() = runTest {
+    fun `存活确认判出非成功状态码时作废并按新会话重建一次`() = runTest {
         val sessions = SmbSessions(connector)
         sessions.probe(target)
-        connector.pingFailure = MediaSourceException(MediaFailure.Unreachable, "会话已被服务器回收")
+        connector.pingFailure = aliveCheckStatusFailure()
 
         sessions.probe(target)
 
         assertEquals("作废后重连一次", 2, connector.shares.size)
-        assertEquals(listOf("media"), connector.closedShares)
+        assertEquals("只作废这一条会话", listOf("media"), connector.closedShares)
+        assertEquals("共享传输沿用", 1, connector.transports.size)
     }
 
     @Test
@@ -322,7 +324,7 @@ class SmbSessionsTest {
     }
 
     @Test
-    fun `封面取用遇存活确认失败只重建会话，不作废共享传输`() = runTest {
+    fun `封面取用遇存活确认判出读超时只重建会话，不作废共享传输`() = runTest {
         connector.addFile("media", "电影.mkv", payload)
         val diagnostics = RecordingDiagnostics()
         val sessions = SmbSessions(connector, diagnostics)
@@ -345,6 +347,33 @@ class SmbSessionsTest {
     }
 
     @Test
+    fun `封面取用遇存活确认判出连接已断时淘汰共享传输并换传输重建`() = runTest {
+        connector.addFile("media", "电影.mkv", payload)
+        val sessions = SmbSessions(connector)
+        sessions.probe(target)
+        connector.pingFailure = TransportException(IOException("连接已断"))
+
+        sessions.openRead(target).close()
+
+        assertEquals("本次取用在新传输上重建会话", 2, connector.shares.size)
+        assertEquals("换了一条传输", 2, connector.transports.size)
+        assertEquals("旧传输作废并断开", listOf("nas:445"), connector.closedTransports)
+    }
+
+    @Test
+    fun `存活确认判出连接已断时淘汰共享传输并换传输重建`() = runTest {
+        val sessions = SmbSessions(connector)
+        sessions.probe(target)
+        connector.pingFailure = TransportException(IOException("连接已断"))
+
+        sessions.probe(target)
+
+        assertEquals("换了一条传输", 2, connector.transports.size)
+        assertEquals("旧传输作废并断开", listOf("nas:445"), connector.closedTransports)
+        assertEquals("会话建在新传输上", 2, connector.shares.size)
+    }
+
+    @Test
     fun `存活确认失败后同一传输上的真实读写失败仍然换传输`() = runTest {
         val sessions = SmbSessions(connector)
         sessions.probe(target)
@@ -361,7 +390,7 @@ class SmbSessionsTest {
     }
 
     @Test
-    fun `存活确认失败后重建传输建不起来，会话与作废传输照样关得掉`() = runTest {
+    fun `作废的传输建连建不起来时，会话与作废传输照样关得掉`() = runTest {
         connector.addFile("剧集", "第一集.mkv", payload)
         val sessions = SmbSessions(connector, scope = this, idleMillis = 1_000)
         sessions.probe(target)
@@ -370,14 +399,11 @@ class SmbSessionsTest {
         connector.readFailure = TransportException(TimeoutException("读超时"))
         runCatching { cover.readAt(0, ByteArray(16), 0, 16) }
 
-        // 下一次取用复用留下的会话：存活确认失败要重建，而传输建不起来。
-        connector.readFailure = null
-        connector.pingFailure = TransportException(TimeoutException("读超时"))
+        // 下一次取用要新建传输：旧传输已作废，新建连不上。
         connector.failure = MediaSourceException(MediaFailure.Unreachable, "连不上")
         runCatching { sessions.probe(target) }
 
         connector.failure = null
-        connector.pingFailure = null
         advanceTimeBy(60_000)
         runCurrent()
 
@@ -427,6 +453,38 @@ class SmbSessionsTest {
 
         assertEquals("下一次取用建在新传输上", 2, connector.transports.size)
         assertEquals("旧传输作废", listOf("nas:445"), connector.closedTransports)
+    }
+
+    @Test
+    fun `表里已有的传输连接已断时取用淘汰它并新建`() = runTest {
+        val sessions = SmbSessions(connector, scope = this)
+        sessions.probe(target)
+        connector.transports[0].writable = false
+
+        sessions.probe(target.copy(share = "剧集"))
+
+        assertEquals("已断的传输不再复用", 2, connector.transports.size)
+        assertEquals("会话建在新传输上", 2, connector.shares.size)
+        advanceTimeBy(120_000)
+        runCurrent()
+        assertTrue("旧传输在最后一条会话关掉后断开", connector.transports[0].closed)
+    }
+
+    @Test
+    fun `播放持有读取租约时连接已断的传输仍被淘汰`() = runTest {
+        connector.addFile("media", "电影.mkv", payload)
+        val sessions = SmbSessions(connector, scope = this)
+        val playback = sessions.openPlaybackRead(target)
+        connector.transports[0].writable = false
+
+        sessions.probe(target)
+
+        assertEquals("已断的传输不因播放租约继续复用", 2, connector.transports.size)
+        assertTrue("新传输接着用", !connector.transports[1].closed)
+        playback.close()
+        advanceTimeBy(120_000)
+        runCurrent()
+        assertTrue("播放交还后旧传输断开", connector.transports[0].closed)
     }
 
     @Test
@@ -524,18 +582,32 @@ class SmbSessionsTest {
     }
 
     @Test
-    fun `播放持有读取租约时探测遇传输失效不换共享传输`() = runTest {
-        connector.addFile("media", "电影.mkv", payload)
+    fun `播放持有读取租约时探测遇存活确认读超时不换共享传输`() = runTest {
+        connector.addFile("剧集", "第一集.mkv", payload)
         val sessions = SmbSessions(connector)
-        val playback = sessions.openPlaybackRead(target)
+        val playback = sessions.openPlaybackRead(target.copy(share = "剧集", path = "第一集.mkv"))
+        sessions.probe(target)
+
         connector.pingFailure = TransportException(TimeoutException("读超时"))
+        sessions.probe(target)
 
-        val failure = runCatching { sessions.probe(target) }.exceptionOrNull()
-
-        // 播放持有读取租约：不换也不关共享传输，只重建自己的会话；会话建成即说明传输可用。
-        assertTrue("重建自己的会话后可用", failure == null)
         assertEquals("不换传输", 1, connector.transports.size)
         assertTrue("不关传输", connector.closedTransports.isEmpty())
+
+        playback.close()
+    }
+
+    @Test
+    fun `播放持有读取租约时探测遇存活确认判出连接已断仍淘汰共享传输`() = runTest {
+        connector.addFile("剧集", "第一集.mkv", payload)
+        val sessions = SmbSessions(connector)
+        val playback = sessions.openPlaybackRead(target.copy(share = "剧集", path = "第一集.mkv"))
+        sessions.probe(target)
+
+        connector.pingFailure = TransportException(IOException("连接已断"))
+        sessions.probe(target)
+
+        assertEquals("已断的传输照样淘汰", 2, connector.transports.size)
 
         playback.close()
     }
@@ -602,6 +674,22 @@ class SmbSessionsTest {
         assertEquals("只关第一次的传输", listOf("nas:445"), connector.closedTransports)
         assertEquals("播放用的那条不关", false, connector.transports[1].closed)
         playback?.close()
+    }
+
+    @Test
+    fun `认证遇连接已断时淘汰这条传输，下一次取用重新建连`() = runTest {
+        val sessions = SmbSessions(connector)
+        sessions.probe(target)
+        connector.shareFailure = TransportException(IOException("连接已断"))
+
+        runCatching { sessions.probe(target.copy(share = "剧集")) }
+
+        assertEquals("这次失败不重发", 1, connector.transports.size)
+
+        connector.shareFailure = null
+        sessions.probe(target.copy(share = "剧集"))
+
+        assertEquals("故障传输已淘汰，下一次取用重新建连", 2, connector.transports.size)
     }
 
     @Test

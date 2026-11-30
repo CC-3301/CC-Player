@@ -10,6 +10,7 @@ import java.net.ConnectException
 import java.net.NoRouteToHostException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
+import java.util.concurrent.TimeoutException
 
 /** 把 SMBJ 抛出的异常归到界面可读的来源失败原因。 */
 fun smbFailureOf(failure: Throwable): MediaFailure = when (failure) {
@@ -30,6 +31,49 @@ enum class SmbFailureScope {
 
     /** 本地传输失效：这条服务器＋端口的传输不再复用，换掉它才能恢复。 */
     Transport,
+}
+
+/**
+ * 这次失败是否说明已连上的共享传输不可用（写不出去或连接已断）。
+ *
+ * 只看失败发生的位置：连不上服务器没有可换的旧传输，不算；认证、路径与业务失败也不算。
+ */
+fun smbLocalTransportLost(failure: Throwable): Boolean {
+    // 来源失败异常自己也是 IO 异常：跳过外层包装，只看它包着的原因。
+    var current: Throwable? = if (failure is MediaSourceException) failure.cause else failure
+    val seen = HashSet<Throwable>()
+    while (current != null && seen.add(current)) {
+        when (current) {
+            // 连不上服务器：网络／服务器不可达，换传输解决不了。
+            is UnknownHostException, is ConnectException, is NoRouteToHostException, is SocketTimeoutException -> return false
+            is SMBApiException -> return statusScope(current.status) != SmbFailureScope.None
+            is IOException, is SMBRuntimeException -> return true
+        }
+        current = current.cause
+    }
+    return false
+}
+
+/**
+ * 存活确认失败是否说明共享传输不可用。
+ *
+ * 只有写不出去或连接已断算传输级。返回非成功状态码与等不到回包（ECHO 读超时）都只是这条会话
+ * 不能复用，仍按会话级处理，避免误杀健康传输。
+ */
+fun smbAliveCheckTransportLost(failure: Throwable): Boolean {
+    var current: Throwable? = failure
+    val seen = HashSet<Throwable>()
+    var lost = false
+    while (current != null && seen.add(current)) {
+        when (current) {
+            // 等回包的超时可能被包进传输异常：它只说会话不能复用，遇到就按会话级。
+            is TimeoutException -> return false
+            is SMBApiException -> lost = statusScope(current.status) == SmbFailureScope.Transport
+            is IOException, is SMBRuntimeException -> lost = true
+        }
+        current = current.cause
+    }
+    return lost
 }
 
 /**
