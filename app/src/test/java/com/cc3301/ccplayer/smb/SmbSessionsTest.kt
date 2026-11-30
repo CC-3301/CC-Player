@@ -4,6 +4,9 @@ import com.cc3301.ccplayer.diagnostics.DiagnosticsLog
 import com.cc3301.ccplayer.library.MediaFailure
 import com.cc3301.ccplayer.library.MediaSourceException
 import com.cc3301.ccplayer.streaming.ByteSource
+import com.hierynomus.mserref.NtStatus
+import com.hierynomus.mssmb2.SMB2MessageCommandCode
+import com.hierynomus.mssmb2.SMBApiException
 import com.hierynomus.protocol.transport.TransportException
 import java.io.IOException
 import java.util.concurrent.TimeoutException
@@ -380,7 +383,7 @@ class SmbSessionsTest {
         connector.pingFailure = TransportException(TimeoutException("读超时"))
         sessions.probe(target)
         connector.pingFailure = null
-        connector.listFailure = TransportException(TimeoutException("读超时"))
+        connector.listFailure = TransportException(IOException("写不出去"))
         connector.listFailureTimes = 1
 
         runCatching { sessions.use(target) { connection -> connection.list("") } }
@@ -413,7 +416,7 @@ class SmbSessionsTest {
 
     @Test
     fun `本地传输失效换掉故障服务器端口的传输`() = runTest {
-        connector.listFailure = TransportException(TimeoutException("读超时"))
+        connector.listFailure = TransportException(IOException("写不出去"))
         val sessions = SmbSessions(connector)
 
         runCatching { sessions.use(target) { connection -> connection.list("") } }
@@ -430,7 +433,7 @@ class SmbSessionsTest {
         val sessions = SmbSessions(connector)
         sessions.probe(target)
         sessions.probe(other)
-        connector.listFailure = TransportException(TimeoutException("读超时"))
+        connector.listFailure = TransportException(IOException("写不出去"))
         runCatching { sessions.use(target) { connection -> connection.list("") } }
 
         connector.listFailure = null
@@ -445,7 +448,7 @@ class SmbSessionsTest {
         connector.addFile("media", "电影.mkv", payload)
         val sessions = SmbSessions(connector)
         val source = sessions.openRead(target)
-        connector.readFailure = TransportException(TimeoutException("读超时"))
+        connector.readFailure = TransportException(IOException("写不出去"))
         runCatching { source.readAt(0, ByteArray(16), 0, 16) }
 
         connector.readFailure = null
@@ -522,7 +525,7 @@ class SmbSessionsTest {
         connector.addDirectory("media", "", fileEntry("电影.mkv"))
         val sessions = SmbSessions(connector)
         sessions.probe(target)
-        connector.listFailure = TransportException(TimeoutException("读超时"))
+        connector.listFailure = TransportException(IOException("写不出去"))
 
         runCatching { sessions.use(target) { connection -> connection.list("") } }
 
@@ -535,7 +538,7 @@ class SmbSessionsTest {
         connector.addFile("media", "电影.mkv", payload)
         val sessions = SmbSessions(connector)
         val playback = sessions.openPlaybackRead(target)
-        connector.readFailure = TransportException(TimeoutException("读超时"))
+        connector.readFailure = TransportException(IOException("写不出去"))
 
         runCatching { playback.readAt(0, ByteArray(16), 0, 16) }
 
@@ -573,7 +576,7 @@ class SmbSessionsTest {
             connector.duringList = null
             sessionsWhileBrowsing = connector.liveSessions
         }
-        connector.listFailure = TransportException(TimeoutException("读超时"))
+        connector.listFailure = TransportException(IOException("写不出去"))
 
         runCatching { sessions.use(target) { connection -> connection.list("") } }
 
@@ -615,7 +618,7 @@ class SmbSessionsTest {
     @Test
     fun `重发再次遇本地传输失效时淘汰新传输`() = runTest {
         connector.addFile("media", "电影.mkv", payload)
-        connector.listFailure = TransportException(TimeoutException("读超时"))
+        connector.listFailure = TransportException(IOException("写不出去"))
         val sessions = SmbSessions(connector)
         var preview: ByteSource? = null
         var lists = 0
@@ -659,7 +662,7 @@ class SmbSessionsTest {
     @Test
     fun `重发第二次失败时播放已持有读取租约则不关共享传输`() = runTest {
         connector.addFile("media", "电影.mkv", payload)
-        connector.listFailure = TransportException(TimeoutException("读超时"))
+        connector.listFailure = TransportException(IOException("写不出去"))
         val sessions = SmbSessions(connector)
         var playback: ByteSource? = null
         var lists = 0
@@ -808,6 +811,41 @@ class SmbSessionsTest {
 
         assertEquals(listOf("nas:445"), connector.closedTransports)
     }
+
+    @Test
+    fun `播放读打开遇会话级状态码不记换传输分类，共享传输留着`() = runTest {
+        connector.addFile("media", "电影.mkv", payload)
+        val sessions = SmbSessions(connector)
+        connector.openReadFailure = MediaSourceException(
+            MediaFailure.Unknown,
+            "打不开共享内文件：电影.mkv",
+            apiException(NtStatus.STATUS_NETWORK_SESSION_EXPIRED),
+        )
+
+        runCatching { sessions.openPlaybackRead(target) }
+
+        assertTrue(
+            "会话失效不等于换传输",
+            sessions.playbackFailure(target.url) != SmbPlaybackFailure.Transport,
+        )
+        assertTrue("共享传输没被作废", connector.closedTransports.isEmpty())
+    }
+
+    @Test
+    fun `播放读遇读超时不作废共享传输`() = runTest {
+        connector.addFile("media", "电影.mkv", payload)
+        val diagnostics = RecordingDiagnostics()
+        val sessions = SmbSessions(connector, diagnostics)
+        val source = sessions.openPlaybackRead(target)
+        connector.readFailure = TransportException(TimeoutException("读超时"))
+
+        runCatching { source.readAt(0, ByteArray(16), 0, 16) }
+
+        assertTrue("不出现传输作废", diagnostics.messages.none { "传输作废" in it })
+    }
+
+    private fun apiException(status: NtStatus): SMBApiException =
+        SMBApiException(status.value, SMB2MessageCommandCode.SMB2_CREATE, null)
 
     /** 记下诊断日志的出口：重建路径按日志内容断言。 */
     private class RecordingDiagnostics : DiagnosticsLog {

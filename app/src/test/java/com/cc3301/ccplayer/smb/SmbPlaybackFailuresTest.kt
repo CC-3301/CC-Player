@@ -6,6 +6,9 @@ import com.cc3301.ccplayer.network.FakeBookmarkStore
 import com.cc3301.ccplayer.network.FakeCredentialStore
 import com.cc3301.ccplayer.network.NetworkBookmark
 import com.cc3301.ccplayer.network.NetworkSourceRepository
+import com.hierynomus.mserref.NtStatus
+import com.hierynomus.mssmb2.SMB2MessageCommandCode
+import com.hierynomus.mssmb2.SMBApiException
 import com.hierynomus.protocol.transport.TransportException
 import java.io.IOException
 import java.net.ConnectException
@@ -13,6 +16,7 @@ import java.util.concurrent.TimeoutException
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -77,12 +81,46 @@ class SmbPlaybackFailuresTest {
         connector.openReadFailure = MediaSourceException(
             MediaFailure.Unreachable,
             "打不开共享内文件：电影.mkv",
-            TransportException(TimeoutException("读超时")),
+            IOException("写不出去"),
         )
 
         runCatching { sessions.openPlaybackRead(target()) }
 
         assertEquals(SmbPlaybackFailure.Transport, sessions.playbackFailure(movie))
+    }
+
+    @Test
+    fun `播放读打开遇会话级状态码不记成换传输`() = runTest {
+        addSource()
+        connector.openReadFailure = MediaSourceException(
+            MediaFailure.Unknown,
+            "打不开共享内文件：电影.mkv",
+            apiException(NtStatus.STATUS_NETWORK_SESSION_EXPIRED),
+        )
+
+        runCatching { sessions.openPlaybackRead(target()) }
+
+        assertTrue(
+            "会话失效不等于换传输",
+            sessions.playbackFailure(movie) != SmbPlaybackFailure.Transport,
+        )
+    }
+
+    @Test
+    fun `播放读打开遇读超时不记成换传输`() = runTest {
+        addSource()
+        connector.openReadFailure = MediaSourceException(
+            MediaFailure.Unreachable,
+            "打不开共享内文件：电影.mkv",
+            TransportException(TimeoutException("读超时")),
+        )
+
+        runCatching { sessions.openPlaybackRead(target()) }
+
+        assertTrue(
+            "等回包超时不等于换传输",
+            sessions.playbackFailure(movie) != SmbPlaybackFailure.Transport,
+        )
     }
 
     @Test
@@ -105,4 +143,7 @@ class SmbPlaybackFailuresTest {
 
         assertNull(sessions.playbackFailure(movie))
     }
+
+    private fun apiException(status: NtStatus): SMBApiException =
+        SMBApiException(status.value, SMB2MessageCommandCode.SMB2_CREATE, null)
 }
