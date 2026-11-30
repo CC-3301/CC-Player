@@ -341,6 +341,9 @@ class PlaybackController(
     /** 切集状态已就绪但新视频帧仍未上屏；用于无帧超时回退原片。 */
     private var switchFramePending = false
 
+    /** 本次切集目标已经补过一次换矩形的重绘：同一目标至多一次。 */
+    private var switchTargetRepainted = false
+
     /** 等新帧的累计运行时长：只在切集结束、状态已就绪却还没上屏时读它。 */
     private val pendingFrameElapsed = RunningDuration(nowMillis)
 
@@ -1094,6 +1097,8 @@ class PlaybackController(
         savedPositionMillis = 0
         restoreAtEndOfEpisode = false
         switchPlaybackStarted = false
+        // 每个目标各给一次换矩形的重绘机会。
+        switchTargetRepainted = false
         updateState(PlaybackState.Loading)
         // 计时以最近一次目标重新起算：目标前移也从头给一次读失败重发与 10 秒判失败。
         beginLoadGuard(newSwitch)
@@ -1640,6 +1645,9 @@ class PlaybackController(
         current.noteOutputLive()
         // 记下接管时刻：失败行据此区分「解不出帧」与「帧出了没上屏」。
         if (loadOutputLiveAtMillis == null) loadOutputLiveAtMillis = guardElapsed.elapsedMillis()
+        // 目标首帧已可显示：屏上此刻就是目标画面，切集比例当场换新，
+        // 不等续播位置查明与续播 seek 的就绪门控，否则新帧会先按旧矩形出现一下。
+        if (!needsFrameConfirmation && phase == LoadPhase.Switching) adoptTargetFrame()
         if (!resumeLookupDone) {
             // 期间若已收到无需确认的首帧，它是更强的信号，不能被后续重配覆盖。
             if (deferredReadyNeedsFrame != false) current.deferReady(needsFrameConfirmation)
@@ -1775,9 +1783,25 @@ class PlaybackController(
      * 打开交接也在这一刻解除静音并重新下发淡入（出画面即放声）。
      */
     private fun adoptTargetFrame() {
+        val previousAspect = _surfacePresentation.value.aspectRatio
         generation?.showTargetFrame()
         releaseOpeningAudio()
         settlePresentation()
+        repaintAfterRectChange(previousAspect)
+    }
+
+    /**
+     * 换矩形后的重绘：比例与换之前的矩形相同时不重绘，同一目标至多一次。
+     * 续播位置或续播 seek 还没落定时跳过：紧接着的那一跳会按新矩形重解当前帧。
+     * 刷新不改变播放位置、不跳转、不重新出声。
+     */
+    private fun repaintAfterRectChange(previousAspect: Double?) {
+        if (generation?.kind != LoadKind.Switch) return
+        if (!resumeLookupDone || seekPendingForReady) return
+        if (previousAspect == null || previousAspect == _surfacePresentation.value.aspectRatio) return
+        if (switchTargetRepainted) return
+        switchTargetRepainted = true
+        engine.refreshFrame()
     }
 
     override fun onPauseChanged(paused: Boolean) {
@@ -2496,10 +2520,17 @@ class PlaybackController(
         val current = newGeneration()
         generation = current
         // 屏幕上停着的帧继续沿用：恢复期不重新铺黑，除非原来就是黑底。
+        // 已采用目标画面时屏上仍是切集起点的旧帧：回退摆回旧画面与原片比例，不留半套几何。
+        val restoreFrame =
+            if (previous?.holdsOriginFrame == true && previous.screenFrame != ScreenFrame.None) {
+                ScreenFrame.Origin
+            } else {
+                ScreenFrame.None
+            }
         current.beginRestore(
             targetIndex = originIndex,
             targetUrl = origin.playbackLocation,
-            screenFrame = previous?.screenFrame ?: ScreenFrame.None,
+            screenFrame = restoreFrame,
             originAspectRatio = previous?.originAspectRatio,
             holdBlack = keepBlack,
         )

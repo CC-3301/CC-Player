@@ -181,13 +181,14 @@ class PlaybackControllerSwitchTest {
         engine.reportFileLoaded()
         engine.reportVideoSizeChanged(1080, 1920)
 
-        // 这条信号早于续播那一跳，不在接受范围内：不能撤掉屏上的原片画面与比例。
+        // 这条信号早于续播那一跳，不能算就绪：效果是留在加载中。
         engine.reportFirstFrameReady(fromSeek = false)
 
         assertTrue(controller.switching.value)
         assertTrue(showsPicture(controller))
         assertFalse(blackLayer(controller))
-        assertEquals(1920.0 / 1080.0, controller.surfacePresentation.value.aspectRatio!!, RATIO_TOLERANCE)
+        // 屏上已经是目标画面：比例跟着它换，不再等续播那一跳。
+        assertEquals(1080.0 / 1920.0, controller.surfacePresentation.value.aspectRatio!!, RATIO_TOLERANCE)
     }
 
     @Test
