@@ -222,7 +222,6 @@ class PlayerLayoutTest {
             showPlayerBlackLayer(
                 showsPicture = true,
                 videoAspectRatio = null,
-                orientationSettled = false,
                 orientationPending = false,
             ),
         )
@@ -234,7 +233,6 @@ class PlayerLayoutTest {
             showPlayerBlackLayer(
                 showsPicture = true,
                 videoAspectRatio = 0.5625,
-                orientationSettled = false,
                 orientationPending = false,
             ),
         )

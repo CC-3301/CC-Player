@@ -10,8 +10,8 @@ import org.junit.Test
 class PlayerPlacementGateTest {
 
     @Test
-    fun `比例先到首帧后到时仍等方向，对齐后才撤黑`() {
-        // 比例先到，首帧还没到：还没开始等（黑底由没画面负责）。
+    fun `比例先到首帧后到时仍等方向，对齐后才结案`() {
+        // 比例先到，首帧还没到：还没开始等（黑底由没画面与比例未知负责）。
         var gate = PlayerPlacementGate().withFrame(
             ratioKnown = true,
             showsPicture = false,
@@ -19,34 +19,14 @@ class PlayerPlacementGateTest {
         )
         assertFalse(gate.awaitsOrientation(ratioKnown = true, showsPicture = false, rotationPending = true))
 
-        // 首帧后到：黑底继续盖着。
+        // 首帧后到：开始等方向，黑底继续盖着。
         gate = gate.withFrame(ratioKnown = true, showsPicture = true, rotationPending = true)
         assertTrue(gate.awaitsOrientation(ratioKnown = true, showsPicture = true, rotationPending = true))
-        assertTrue(
-            showPlayerBlackLayer(
-                showsPicture = true,
-                videoAspectRatio = 16.0 / 9.0,
-                orientationSettled = gate.settled,
-                orientationPending = gate.awaitsOrientation(ratioKnown = true, showsPicture = true, rotationPending = true),
-            ),
-        )
 
-        // 方向对齐：同一次里撤黑。
+        // 方向对齐：同一次里结案。
         val aligned = gate.withFrame(ratioKnown = true, showsPicture = true, rotationPending = false)
-        assertTrue(aligned.settled)
+        assertEquals(PlayerPlacementPhase.Settled, aligned.phase)
         assertFalse(aligned.awaitsOrientation(ratioKnown = true, showsPicture = true, rotationPending = false))
-        assertFalse(
-            showPlayerBlackLayer(
-                showsPicture = true,
-                videoAspectRatio = 16.0 / 9.0,
-                orientationSettled = aligned.settled,
-                orientationPending = aligned.awaitsOrientation(
-                    ratioKnown = true,
-                    showsPicture = true,
-                    rotationPending = false,
-                ),
-            ),
-        )
     }
 
     @Test
@@ -55,8 +35,8 @@ class PlayerPlacementGateTest {
             .withFrame(ratioKnown = true, showsPicture = true, rotationPending = true)
             .withFrame(ratioKnown = true, showsPicture = true, rotationPending = false)
 
-        assertTrue(settled.settled)
-        // 方向又摆回去：不再等、不再盖黑。
+        assertEquals(PlayerPlacementPhase.Settled, settled.phase)
+        // 方向又摆回去：不再等。
         val wobbled = settled.withFrame(ratioKnown = true, showsPicture = true, rotationPending = true)
         assertFalse(wobbled.awaitsOrientation(ratioKnown = true, showsPicture = true, rotationPending = true))
     }
@@ -90,7 +70,7 @@ class PlayerPlacementGateTest {
         )
 
         assertFalse(portraitOnLandscape.awaitsOrientation(ratioKnown = true, showsPicture = true, rotationPending = false))
-        assertTrue(portraitOnLandscape.settled)
+        assertEquals(PlayerPlacementPhase.Settled, portraitOnLandscape.phase)
     }
 
     @Test
@@ -102,7 +82,7 @@ class PlayerPlacementGateTest {
         )
 
         assertFalse(gate.awaitsOrientation(ratioKnown = false, showsPicture = true, rotationPending = false))
-        assertFalse(gate.settled)
+        assertEquals(PlayerPlacementPhase.Idle, gate.phase)
     }
 
     @Test
@@ -121,7 +101,7 @@ class PlayerPlacementGateTest {
         // 没开始等时收到到时限：不结案，随后仍按事实开始等待。
         val idle = PlayerPlacementGate().withWaitLimit()
 
-        assertFalse(idle.settled)
+        assertEquals(PlayerPlacementPhase.Idle, idle.phase)
         assertTrue(idle.awaitsOrientation(ratioKnown = true, showsPicture = true, rotationPending = true))
     }
 

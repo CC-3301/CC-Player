@@ -8,7 +8,7 @@ enum class PlayerPlacementPhase {
     /** 正在等屏幕转过来：继续盖黑。 */
     Waiting,
 
-    /** 已有结论（方向对齐或等满时限）：本次播放不再等方向、不再重新盖黑。 */
+    /** 已有结论（方向对齐或等满时限）：本次播放不再等方向。 */
     Settled,
 }
 
@@ -17,15 +17,12 @@ enum class PlayerPlacementPhase {
  *
  * 进页时盖着黑等屏幕转过来：横向视频落在竖向屏幕上时继续铺黑，
  * 等方向对齐或等满 [PLAYER_ORIENTATION_WAIT_LIMIT_MILLIS] 再撤黑。
- * 一轮只有“对齐”与“到时限”两个结论；结案后本次播放不再等方向、不再重新盖黑，
+ * 一轮只有“对齐”与“到时限”两个结论；结案后本次播放不再等方向，
  * 方向回摆与首帧抖动都不会重开计时。
  *
  * 比例未知期间一直盖黑由比例判据负责，不进这里，也不设超时。
  */
 data class PlayerPlacementGate(val phase: PlayerPlacementPhase = PlayerPlacementPhase.Idle) {
-    /** 本次播放的首次撤黑是否已有结论。 */
-    val settled: Boolean get() = phase == PlayerPlacementPhase.Settled
-
     /**
      * 是否还在等方向：为真时继续盖黑。
      *

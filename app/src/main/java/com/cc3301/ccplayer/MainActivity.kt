@@ -151,6 +151,7 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback, PlayerActions
         PlayerScreenAccess(
             surfaceCallback = this,
             levelControls = PlayerLevelControls(volume = MediaVolumeControl(this)),
+            onPictureContainerResized = { playback?.controller?.onPictureContainerResized() },
         )
     }
 
