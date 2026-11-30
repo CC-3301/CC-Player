@@ -151,6 +151,7 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback, PlayerActions
         PlayerScreenAccess(
             surfaceCallback = this,
             levelControls = PlayerLevelControls(volume = MediaVolumeControl(this)),
+            onPictureContainerResized = { playback?.controller?.onPictureContainerResized() },
         )
     }
 
@@ -220,12 +221,7 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback, PlayerActions
                 if (playback != null) surfaceRecovery.attach(surface)
             },
             detach = { surfaceRecovery.detach() },
-            resize = { width, height ->
-                // 只有尺寸真的变了才按尺寸变化处理：挂载自带的同一尺寸会再报一次，那不是变化。
-                if (surfaceRecovery.setSurfaceSize(width, height)) {
-                    playback?.controller?.onPictureContainerResized()
-                }
-            },
+            resize = { width, height -> surfaceRecovery.setSurfaceSize(width, height) },
         )
     }
 

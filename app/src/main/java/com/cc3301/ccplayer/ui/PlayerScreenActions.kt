@@ -52,4 +52,6 @@ interface PlayerActions {
 class PlayerScreenAccess(
     val surfaceCallback: MpvTextureView.Callback,
     val levelControls: PlayerLevelControls,
+    /** 视频区容器尺寸变了；画面视图矩形随比例变化不算。 */
+    val onPictureContainerResized: () -> Unit,
 )
