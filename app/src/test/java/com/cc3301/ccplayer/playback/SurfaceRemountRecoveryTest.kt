@@ -61,6 +61,16 @@ class SurfaceRemountRecoveryTest {
     }
 
     @Test
+    fun `只有尺寸真的变了才算尺寸变化`() {
+        val recovery = recovery(queue())
+
+        assertTrue(recovery.setSurfaceSize(1920, 1080))
+        // 挂载自带同一尺寸：再报一次也不是尺寸变化。
+        assertFalse(recovery.setSurfaceSize(1920, 1080))
+        assertTrue(recovery.setSurfaceSize(1080, 1920))
+    }
+
+    @Test
     fun `分离清掉挂载事实并投递分离任务`() {
         val recovery = recovery(queue())
         recovery.attach(surface)

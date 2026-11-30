@@ -687,7 +687,6 @@ fun PlayerScreen(
             showPlayerBlackLayer(
                 showsPicture = surfacePresentation.showsPicture,
                 videoAspectRatio = surfacePresentation.aspectRatio,
-                orientationSettled = placementGate.settled,
                 orientationPending = awaitsOrientation,
             )
         ) {

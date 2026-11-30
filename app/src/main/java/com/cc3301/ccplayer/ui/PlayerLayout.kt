@@ -56,10 +56,11 @@ fun videoViewport(
 }
 
 /**
- * 播放页黑底层规则：屏幕上没有可显示的画面、本次播放还没拿到过视频比例，或首次撤黑还在等屏幕方向，就铺黑底。
- * 画面视图按视频比例放置，黑边由页面背景提供；比例未知期间画面视图铺满容器，黑底盖住首帧，比例到达即撤掉黑底（横向视频还要等方向到位）。
+ * 播放页黑底层规则：屏幕上没有可显示的画面、屏上那一帧的比例还不知道，或首次撤黑还在等屏幕方向，就铺黑底。
+ * 画面视图按视频比例放置，黑边由页面背景提供；比例未知期间画面视图铺满容器，黑底盖住首帧，比例到达即撤掉黑底。
  *
- * [orientationSettled] 表示本次播放的方向等待已有结论：有结论后就一直为真，之后不再按比例盖。
+ * 比例判据只看屏上那一帧的比例，不跟方向等待绑定：方向先定、比例后到的窗口同样铺黑，
+ * 否则会露出铺满容器的那一帧再缩回内接矩形。方向等待是独立条件，两者任一成立就铺黑。
  * [orientationPending] 表示首次撤黑还在等屏幕转向视频方向（见 [PlayerPlacementGate]）：为真时黑底继续
  * 盖住竖向摆出来的那一帧，方向到位或等待到时限后撤掉。
  * 有没有画面只由控制层派生的 SurfacePresentation 给出，界面不再自行组合加载阶段、黑底与视频轨。
@@ -67,11 +68,8 @@ fun videoViewport(
 fun showPlayerBlackLayer(
     showsPicture: Boolean,
     videoAspectRatio: Double?,
-    orientationSettled: Boolean,
     orientationPending: Boolean,
-): Boolean = !showsPicture ||
-    orientationPending ||
-    (!orientationSettled && !hasKnownVideoAspectRatio(videoAspectRatio))
+): Boolean = !showsPicture || orientationPending || !hasKnownVideoAspectRatio(videoAspectRatio)
 
 /**
  * 播放页封面层显隐：目标是纯音频、且播放核心还没把画面（含内嵌封面帧）上屏时显示。
