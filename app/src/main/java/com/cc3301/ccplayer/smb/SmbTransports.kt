@@ -19,9 +19,11 @@ private const val TRANSPORT_IDLE_GRACE_MILLIS = 5_000L
  *
  * 关闭只有一个入口——引用计数归零：会话登记时占一个引用，会话关闭时交还。
  * 归零不立即断开，先进闲置宽限；宽限内被重新取用就继续用同一条，宽限到点仍没有引用才关。
+ * 表里存在不等于可用：取用命中时以连接可写为判据，不可写的那条从表摘除并新建一条。
  * 本地传输失效的传输当场退出共享表，不再发给新的取用方；已持有引用的会话继续读到失败，
  * 传输在最后一个引用交还时关闭，因此浏览操作关不掉后台播放正在用的传输。
- * 播放读取租约按服务器＋端口记（取用开始时传输可能还没建好）：持有期间这条传输只能由播放自己的故障流程换掉。
+ * 播放读取租约按服务器＋端口记（取用开始时传输可能还没建好）：持有期间这条传输只能由播放自己的
+ * 故障流程换掉，连接已断的传输级失败不受此限。
  *
  * 并发建连时留先登记的那条，后到的那条当场关掉，最终收敛到一条；不为此加运行期检查。
  */
@@ -60,17 +62,35 @@ internal class SmbTransports(
     private fun transportPlaybackHeld(host: String, port: Int): Boolean =
         synchronized(lock) { (transportPlaybackReads[TransportKey(host, port)] ?: 0) > 0 }
 
-    /** 取一条传输并占一个引用；表里没有就建一条。宽限内的那条照样复用，不重开 TCP。 */
+    /**
+     * 取一条传输并占一个引用；表里没有、或命中的那条连接已不可写就建一条。
+     * 宽限内的健康那一条照样复用，不重开 TCP；不可写的那条当场从表摘除，引用归零的立刻断开。
+     */
     suspend fun acquire(host: String, port: Int): TransportLease {
         val key = TransportKey(host, port)
+        var stale: SharedTransport? = null
         val reused = synchronized(lock) {
-            transports[key]?.also {
-                it.idleJob?.cancel()
-                it.idleJob = null
-                it.inUse += 1
+            val current = transports[key]
+            if (current == null) {
+                null
+            } else if (current.connection.writable) {
+                current.idleJob?.cancel()
+                current.idleJob = null
+                current.inUse += 1
+                current
+            } else {
+                // 表里存在不等于可用：连接已不可写的那条不再发给下一次取用。
+                current.discarded = true
+                stale = takeTransportLocked(current)
+                null
             }
         }
         if (reused != null) return TransportLease(reused)
+        // 不可写的传输退出共享表：没有引用的当场断开，还有引用的等最后一个交还。
+        stale?.let { unusable ->
+            diagnostics.log { "SMB 传输作废: ${unusable.host}:${unusable.port}" }
+            if (unusable.inUse == 0) closeQuietly(unusable.connection)
+        }
         val connection = connector.connectTransport(host, port)
         val adopted = synchronized(lock) {
             val current = transports[key]

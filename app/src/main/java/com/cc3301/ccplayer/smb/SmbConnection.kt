@@ -31,6 +31,9 @@ interface SmbConnection : Closeable {
  */
 interface SmbTransport : Closeable {
 
+    /** 连接是否还能收发：共享传输表里存在不等于可用，复用前以此判据。 */
+    val writable: Boolean
+
     /** 在这条传输上认证并打开共享会话；调用方负责关闭返回的会话。失败抛出来源失败异常。 */
     suspend fun connectShare(share: String, username: String, password: String?): SmbConnection
 }

@@ -99,7 +99,7 @@ class SmbFailuresTest {
         ).forEach { status ->
             assertEquals(status.toString(), SmbFailureScope.Transport, smbFailureScope(apiException(status)))
         }
-        assertEquals(SmbFailureScope.Transport, smbFailureScope(TransportException(TimeoutException("读超时"))))
+        assertEquals(SmbFailureScope.Session, smbFailureScope(TransportException(TimeoutException("读超时"))))
         assertEquals(SmbFailureScope.Transport, smbFailureScope(IOException("读写失败")))
         assertEquals(SmbFailureScope.Transport, smbFailureScope(SMBRuntimeException("会话已失效")))
         assertEquals(SmbFailureScope.Transport, smbFailureScope(MediaSourceException(MediaFailure.Unreachable, "断网")))
@@ -125,6 +125,19 @@ class SmbFailuresTest {
 
         assertEquals(SmbFailureScope.Session, smbFailureScope(wrapped))
         assertTrue(smbConnectionLost(wrapped))
+    }
+
+    @Test
+    fun `会话级状态码不算本地传输失效`() {
+        assertFalse(smbLocalTransportLost(apiException(NtStatus.STATUS_NETWORK_SESSION_EXPIRED)))
+        assertFalse(smbLocalTransportLost(apiException(NtStatus.STATUS_USER_SESSION_DELETED)))
+        assertTrue(smbLocalTransportLost(apiException(NtStatus.STATUS_CONNECTION_RESET)))
+    }
+
+    @Test
+    fun `等回包超时不算本地传输失效`() {
+        assertFalse(smbLocalTransportLost(TransportException(TimeoutException("读超时"))))
+        assertTrue(smbLocalTransportLost(TransportException(IOException("写不出去"))))
     }
 
     private fun apiException(status: NtStatus): SMBApiException =
