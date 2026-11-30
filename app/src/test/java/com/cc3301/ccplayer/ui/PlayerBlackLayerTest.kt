@@ -5,8 +5,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 黑底层只由控制层派生的画面判据与首次撤黑的方向等待决定：
- * 没有可显示的画面、本次播放还没拿到过视频比例、或还在等屏幕方向，就铺黑底。
+ * 黑底层只由控制层派生的画面判据与屏幕方向等待决定：
+ * 没有可显示的画面、屏上那一帧的比例还不知道、或还在等屏幕方向，就铺黑底。
  */
 class PlayerBlackLayerTest {
 
@@ -16,7 +16,6 @@ class PlayerBlackLayerTest {
             showPlayerBlackLayer(
                 showsPicture = true,
                 videoAspectRatio = 0.5625,
-                orientationSettled = true,
                 orientationPending = false,
             ),
         )
@@ -28,7 +27,6 @@ class PlayerBlackLayerTest {
             showPlayerBlackLayer(
                 showsPicture = false,
                 videoAspectRatio = 16.0 / 9.0,
-                orientationSettled = true,
                 orientationPending = false,
             ),
         )
@@ -40,7 +38,6 @@ class PlayerBlackLayerTest {
             showPlayerBlackLayer(
                 showsPicture = true,
                 videoAspectRatio = null,
-                orientationSettled = false,
                 orientationPending = false,
             ),
         )
@@ -51,13 +48,11 @@ class PlayerBlackLayerTest {
         val before = showPlayerBlackLayer(
             showsPicture = true,
             videoAspectRatio = null,
-            orientationSettled = false,
             orientationPending = false,
         )
         val after = showPlayerBlackLayer(
             showsPicture = true,
             videoAspectRatio = 0.5625,
-            orientationSettled = false,
             orientationPending = false,
         )
 
@@ -66,24 +61,11 @@ class PlayerBlackLayerTest {
     }
 
     @Test
-    fun `a placed ratio is not covered again`() {
-        assertFalse(
-            showPlayerBlackLayer(
-                showsPicture = true,
-                videoAspectRatio = null,
-                orientationSettled = true,
-                orientationPending = false,
-            ),
-        )
-    }
-
-    @Test
     fun `the first placement keeps the cover while the screen is still turning`() {
         assertTrue(
             showPlayerBlackLayer(
                 showsPicture = true,
                 videoAspectRatio = 16.0 / 9.0,
-                orientationSettled = false,
                 orientationPending = true,
             ),
         )

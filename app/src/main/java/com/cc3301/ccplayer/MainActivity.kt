@@ -220,7 +220,12 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback, PlayerActions
                 if (playback != null) surfaceRecovery.attach(surface)
             },
             detach = { surfaceRecovery.detach() },
-            resize = { width, height -> surfaceRecovery.setSurfaceSize(width, height) },
+            resize = { width, height ->
+                // 只有尺寸真的变了才按尺寸变化处理：挂载自带的同一尺寸会再报一次，那不是变化。
+                if (surfaceRecovery.setSurfaceSize(width, height)) {
+                    playback?.controller?.onPictureContainerResized()
+                }
+            },
         )
     }
 

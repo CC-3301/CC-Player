@@ -466,6 +466,9 @@ class PlaybackController(
     /** 挂载后等首个新帧的计时；3 秒仍无帧只翻转一次视频输出。 */
     private var surfaceRestoreJob: Job? = null
 
+    /** 画面容器尺寸变化后的重绘计时；静默窗口内只按最后一次尺寸补一次。 */
+    private var surfaceResizeJob: Job? = null
+
     /** 本轮加载的目标位置（续播 seek 或恢复起点）；就绪时用它初始化进度，避免界面停在 0:00。 */
     private var loadStartPositionMillis: Long
         get() = generation?.startPositionMillis ?: 0L
@@ -848,6 +851,30 @@ class PlaybackController(
         updateLoadTimers()
         finishLoadWithoutSurface()
         evaluateDeferredReady()
+    }
+
+    /**
+     * 画面容器尺寸变化：暂停态在变化停止后补一次位置中性重绘。
+     *
+     * 视图几何由容器尺寸与视频比例算出；播放态尺寸变化由播放推进自然出新帧，不补。
+     * 暂停态没有新解码帧，播放核心不会按新视口重画，旧缓冲会被拉伸到新视口，所以停下后补一次。
+     * 静默窗口 [SURFACE_RESIZE_SILENCE_MILLIS] 内只按最后一次尺寸补一次，同一段变化至多一次；
+     * 不改播放位置、不重新出声。片尾暂停、已到结尾与切集仍在等目标帧时不刷新。
+     */
+    fun onPictureContainerResized() {
+        surfaceResizeJob?.cancel()
+        surfaceResizeJob = scope.launch {
+            delay(SURFACE_RESIZE_SILENCE_MILLIS)
+            repaintPausedFrameAfterResize()
+        }
+    }
+
+    /** 尺寸变化静默后补一次重绘：只在暂停态、且没有别的流程占着屏上画面时发。 */
+    private fun repaintPausedFrameAfterResize() {
+        if (!active || !paused) return
+        if (loadPhase != LoadPhase.None || holdBlack) return
+        if (pausedAtEpisodeEnd || reachedEnd() || switchFramePending) return
+        engine.refreshFrame()
     }
 
     /**
@@ -3050,6 +3077,9 @@ class PlaybackController(
 
         /** 挂载后等播放核心首个新帧的时长；仍无新帧只翻转一次视频输出。 */
         const val SURFACE_RESTORE_WAIT_MILLIS = 3_000L
+
+        /** 画面容器尺寸变化的静默窗口：停止这么久之后补一次位置中性重绘。 */
+        const val SURFACE_RESIZE_SILENCE_MILLIS = 300L
 
         /** 切集结束、状态已就绪却还没上屏时，等新帧的总窗口。 */
         const val NO_FRAME_WINDOW_MILLIS = 60_000L
