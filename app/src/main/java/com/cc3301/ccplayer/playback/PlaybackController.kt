@@ -854,9 +854,10 @@ class PlaybackController(
     }
 
     /**
-     * 画面容器尺寸变化：暂停态在变化停止后补一次位置中性重绘。
+     * 视频区容器尺寸变化：暂停态在变化停止后补一次位置中性重绘。
      *
-     * 视图几何由容器尺寸与视频比例算出；播放态尺寸变化由播放推进自然出新帧，不补。
+     * 画面视图矩形随比例变化不属于容器尺寸变化：它只改视图几何，不重解当前帧。
+     * 播放态尺寸变化由播放推进自然出新帧，不补。
      * 暂停态没有新解码帧，播放核心不会按新视口重画，旧缓冲会被拉伸到新视口，所以停下后补一次。
      * 静默窗口 [SURFACE_RESIZE_SILENCE_MILLIS] 内只按最后一次尺寸补一次，同一段变化至多一次；
      * 不改播放位置、不重新出声。片尾暂停、已到结尾与切集仍在等目标帧时不刷新。
@@ -864,18 +865,36 @@ class PlaybackController(
     fun onPictureContainerResized() {
         surfaceResizeJob?.cancel()
         surfaceResizeJob = scope.launch {
-            delay(SURFACE_RESIZE_SILENCE_MILLIS)
-            repaintPausedFrameAfterResize()
+            try {
+                delay(SURFACE_RESIZE_SILENCE_MILLIS)
+                repaintPausedFrameAfterResize()
+            } finally {
+                val runningJob = coroutineContext[Job]
+                if (surfaceResizeJob === runningJob) surfaceResizeJob = null
+            }
         }
     }
 
-    /** 尺寸变化静默后补一次重绘：只在暂停态、且没有别的流程占着屏上画面时发。 */
+    /**
+     * 尺寸变化静默后补一次重绘：只在暂停态、有可渲染画面、且没有别的流程占着屏上画面时发。
+     * 恢复正在等新帧时不补：那次恢复自己发过刷新，同一次恢复只发一次。
+     */
     private fun repaintPausedFrameAfterResize() {
-        if (!active || !paused) return
-        if (loadPhase != LoadPhase.None || holdBlack) return
-        if (pausedAtEpisodeEnd || reachedEnd() || switchFramePending) return
+        if (!active || !paused || !rendersPicture || awaitingSurfaceFrame) return
+        if (!pausedFrameRefreshAllowed()) return
         engine.refreshFrame()
     }
+
+    /**
+     * 暂停态补一次位置中性刷新的放行判据：没有加载占着画面，不是片尾暂停或已到结尾，
+     * 也不在等切集目标帧。
+     */
+    private fun pausedFrameRefreshAllowed(): Boolean =
+        loadPhase == LoadPhase.None &&
+            !holdBlack &&
+            !pausedAtEpisodeEnd &&
+            !reachedEnd() &&
+            !switchFramePending
 
     /**
      * 关闭视频轨只保留音频，或重新选回视频轨。
@@ -920,7 +939,7 @@ class PlaybackController(
         // 片尾不刷新，避免 seek 重新触发 eof；切集还在等目标帧时交给原看护，不插刷新；
         // 本次恢复只发一次。
         if (paused) {
-            if (!refreshRequested && !pausedAtEpisodeEnd && !reachedEnd() && !switchFramePending) {
+            if (!refreshRequested && pausedFrameRefreshAllowed()) {
                 refreshRequested = true
                 engine.refreshFrame()
             }

@@ -121,6 +121,36 @@ class PlaybackControllerSurfaceResizeTest {
         assertEquals(0, engine.refreshFrameCalls)
     }
 
+    @Test
+    fun `恢复等新帧期间不补尺寸重绘`() = runTest {
+        val controller = pausedController()
+        engine.refreshEmitsFrame = false
+        // 重挂进入等新帧恢复：它自己已经发过一次刷新，还没等到回执。
+        controller.setRenderSurfaceAvailable(false)
+        controller.setRenderSurfaceAvailable(true)
+        runCurrent()
+        assertEquals(1, engine.refreshFrameCalls)
+
+        controller.onPictureContainerResized()
+        advanceTimeBy(PlaybackController.SURFACE_RESIZE_SILENCE_MILLIS * 2)
+        runCurrent()
+
+        // 同一次恢复只发一次刷新：尺寸变化不在这上面再加一次。
+        assertEquals(1, engine.refreshFrameCalls)
+    }
+
+    @Test
+    fun `没有可渲染画面时不补尺寸重绘`() = runTest {
+        val controller = pausedController()
+        controller.setRenderSurfaceAvailable(false)
+
+        controller.onPictureContainerResized()
+        advanceTimeBy(PlaybackController.SURFACE_RESIZE_SILENCE_MILLIS * 2)
+        runCurrent()
+
+        assertEquals(0, engine.refreshFrameCalls)
+    }
+
     private fun TestScope.controller(): PlaybackController {
         engine.callbackScope = this
         return PlaybackController(

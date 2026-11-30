@@ -653,6 +653,15 @@ fun PlayerScreen(
             }
         }) {
         val density = LocalDensity.current
+        // 视频区容器尺寸取容器约束，不取按比例算出的画面视图矩形；首次观测到的尺寸不算变化。
+        var lastContainerSize by remember { mutableStateOf(maxWidth to maxHeight) }
+        LaunchedEffect(maxWidth, maxHeight) {
+            val size = maxWidth to maxHeight
+            if (size != lastContainerSize) {
+                lastContainerSize = size
+                access.onPictureContainerResized()
+            }
+        }
         // 画面视图取视频比例在容器内的最大内接矩形，黑边由页面背景提供；比例未知期间铺满容器。
         val viewport = videoViewport(
             containerWidth = with(density) { maxWidth.toPx() },

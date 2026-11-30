@@ -73,18 +73,12 @@ internal class SurfaceMountRecovery(
         )
     }
 
-    /**
-     * 记录尺寸并返回是否真的变了：已挂载才下发，未挂载等挂载时补下，保证先挂载、再尺寸、再开输出。
-     * 挂载自带同一尺寸，不算尺寸变化，上层不按它补重绘。
-     */
-    fun setSurfaceSize(width: Int, height: Int): Boolean {
-        val changed = width != this.width || height != this.height
+    /** 记录尺寸；已挂载才下发，未挂载等挂载时补下，保证先挂载、再尺寸、再开输出。 */
+    fun setSurfaceSize(width: Int, height: Int) {
         this.width = width
         this.height = height
-        if (state.hasMount()) {
-            queue.postSurfaceSize(width, height) { w, h -> resize(w, h) }
-        }
-        return changed
+        if (!state.hasMount()) return
+        queue.postSurfaceSize(width, height) { w, h -> resize(w, h) }
     }
 
     /** Surface 真正销毁：清掉挂载事实、作废未执行的开输出，再投递分离任务。 */
