@@ -116,6 +116,7 @@ class PlaybackControllerSwitchTest {
     fun `a natural end switch loads the target right away`() = runTest {
         val controller = controller()
         open(controller, "ep1.mkv", "ep2.mkv")
+        engine.reportVideoSizeChanged(1920, 1080)
         engine.reportMediaLoaded()
 
         engine.reportPlaybackEnded()
@@ -2103,8 +2104,10 @@ class PlaybackControllerSwitchTest {
         assertFalse(showsPicture(controller))
         assertTrue(blackLayer(controller))
 
+        engine.reportVideoSizeChanged(1920, 1080)
         engine.reportMediaLoaded()
 
+        // 比例与首帧都到位：撤掉黑底。
         assertTrue(showsPicture(controller))
         assertFalse(blackLayer(controller))
     }
@@ -2225,7 +2228,6 @@ class PlaybackControllerSwitchTest {
         showPlayerBlackLayer(
             showsPicture(controller),
             controller.surfacePresentation.value.aspectRatio,
-            orientationSettled = true,
             orientationPending = false,
         )
 
@@ -2269,12 +2271,13 @@ class PlaybackControllerSwitchTest {
         return controller
     }
 
-    /** 起播第一集并等首帧就绪，作为切集前的正常播放状态。 */
+    /** 起播第一集并等首帧就绪，作为切集前的正常播放状态；屏上有帧时比例已知。 */
     private fun TestScope.playingController(
         vararg names: String = arrayOf("ep1.mkv", "ep2.mkv"),
     ): PlaybackController {
         val controller = controller()
         open(controller, *names)
+        engine.reportVideoSizeChanged(1920, 1080)
         engine.reportMediaLoaded()
         return controller
     }

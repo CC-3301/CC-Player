@@ -33,7 +33,6 @@ class PlayerSwitchViewportTest {
             showPlayerBlackLayer(
                 showsPicture = true,
                 videoAspectRatio = ORIGIN_RATIO,
-                orientationSettled = true,
                 orientationPending = false,
             ),
         )
@@ -41,7 +40,6 @@ class PlayerSwitchViewportTest {
             showPlayerBlackLayer(
                 showsPicture = true,
                 videoAspectRatio = TARGET_RATIO,
-                orientationSettled = true,
                 orientationPending = false,
             ),
         )
