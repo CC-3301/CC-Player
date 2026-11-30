@@ -1783,23 +1783,26 @@ class PlaybackController(
      * 打开交接也在这一刻解除静音并重新下发淡入（出画面即放声）。
      */
     private fun adoptTargetFrame() {
-        val previousAspect = _surfacePresentation.value.aspectRatio
         generation?.showTargetFrame()
         releaseOpeningAudio()
         settlePresentation()
-        repaintAfterRectChange(previousAspect)
+        repaintAfterRectChange()
     }
 
     /**
-     * 换矩形后的重绘：比例与换之前的矩形相同时不重绘，同一目标至多一次。
-     * 续播位置或续播 seek 还没落定时跳过：紧接着的那一跳会按新矩形重解当前帧。
+     * 换矩形后的重绘：切集起点的矩形比例与屏上当前比例不同才重绘，同一目标至多一次。
+     * 比较基准取切集起点记下的矩形比例（[LoadGeneration.originAspectRatio]）：沿用旧画面时是
+     * 原片比例，屏上没有可沿用的画面（后台切集、片尾黑底期间切集）时比例未知、视图铺满容器。
+     * 基准只在切集开始时确定，不随后来的采纳次数变化。
+     * 续播位置未查明或续播 seek 未落定时不重绘：刷新自己会补一条帧上屏回执，会把切集就绪提前到
+     * 续播 seek 之前。改在续播落定后的那次采纳重绘，同一目标仍然只重绘一次。
      * 刷新不改变播放位置、不跳转、不重新出声。
      */
-    private fun repaintAfterRectChange(previousAspect: Double?) {
+    private fun repaintAfterRectChange() {
         if (generation?.kind != LoadKind.Switch) return
         if (!resumeLookupDone || seekPendingForReady) return
-        if (previousAspect == null || previousAspect == _surfacePresentation.value.aspectRatio) return
         if (switchTargetRepainted) return
+        if (originAspectRatio == _surfacePresentation.value.aspectRatio) return
         switchTargetRepainted = true
         engine.refreshFrame()
     }
@@ -2520,18 +2523,18 @@ class PlaybackController(
         val current = newGeneration()
         generation = current
         // 屏幕上停着的帧继续沿用：恢复期不重新铺黑，除非原来就是黑底。
-        // 已采用目标画面时屏上仍是切集起点的旧帧：回退摆回旧画面与原片比例，不留半套几何。
+        // 沿用哪一帧按屏上真实身份判：切集起点的旧画面还在，就按原片比例摆回；
+        // 目标帧已上屏时原片画面已不在，改标成 [ScreenFrame.Origin] 会把原片比例套到目标帧上，
+        // 因此撤帧铺黑，等原片重新出帧。
         val restoreFrame =
-            if (previous?.holdsOriginFrame == true && previous.screenFrame != ScreenFrame.None) {
-                ScreenFrame.Origin
-            } else {
-                ScreenFrame.None
-            }
+            if (previous?.screenFrame == ScreenFrame.Origin) ScreenFrame.Origin else ScreenFrame.None
+        val restoreAspect =
+            if (restoreFrame == ScreenFrame.Origin) previous?.originAspectRatio else null
         current.beginRestore(
             targetIndex = originIndex,
             targetUrl = origin.playbackLocation,
             screenFrame = restoreFrame,
-            originAspectRatio = previous?.originAspectRatio,
+            originAspectRatio = restoreAspect,
             holdBlack = keepBlack,
         )
         syncAudioMute()
