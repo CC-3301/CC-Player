@@ -35,11 +35,12 @@ private const val MAX_SESSIONS = 8
  * 应用级 SMB 会话层：按（服务器、端口、共享、凭据）复用一条会话，目录浏览、封面与播放共用同一条。
  *
  * 会话之下按（服务器、端口）复用一条共享传输，多条会话共用；传输的关闭只由引用计数决定，
- * 关会话不等于关传输。取用复用的会话前做一次会话级存活确认，失败只作废本次取用的会话并在同一
- * 共享传输上重建，不判共享传输失效；传输失效只由本次取用在这条传输上的实际读写失败判定。
- * 认证、路径与业务失败不作废也不重试。播放读取租约自播放取用开始登记，覆盖存活确认、会话重建、
- * 握手与打开读句柄全程；持有期间列表、封面与探测只处理自己的会话，不换也不关这条传输，
- * 也不把播放正在读的会话从会话表摘除。没有播放读取租约时浏览操作才重建传输。
+ * 关会话不等于关传输。取用复用的会话前做一次会话级存活确认：返回非成功状态码或等不到回包只作废本次
+ * 取用的会话，在同一共享传输上重建；写不出去或连接已断当场淘汰这条共享传输，在新传输上重建。
+ * 取用路径上的传输级失败同样淘汰该传输。认证、路径与业务失败不作废也不重试。
+ * 播放读取租约自播放取用开始登记，覆盖存活确认、会话重建、握手与打开读句柄全程；持有期间列表、
+ * 封面与探测只处理自己的会话，不换也不关健康传输，也不把播放正在读的会话从会话表摘除；
+ * 连接已断的传输级失败不受此限。没有播放读取租约时浏览操作才重建传输。
  * 会话闲置且没有引用时关闭，下次取用时懒重建。
  *
  * 并发建连：两个消费者同时发现会话已死会各自建立，先登记进表的留下、后到的 adopt 它并关掉自己刚建的会话，
@@ -200,13 +201,15 @@ class SmbSessions(
         }
 
     /**
-     * 播放读打开失败的分类：全新传输连不上按网络／服务器故障，其余传输异常按本地 SMB 异常。
+     * 播放读打开失败的分类：先判本地传输失效，再判网络／服务器不可达。
+     *
+     * 已连上的传输写不出去或连接已断要换传输恢复，不得归入不可达；连不上服务器才是网络／服务器终态。
      * 认证、路径与业务失败换传输也解决不了，不记。
      */
     private fun notePlaybackOpenFailure(target: SmbTarget, failure: Throwable) {
         val classification = when {
+            smbLocalTransportLost(failure) -> SmbPlaybackFailure.Transport
             smbFailureOf(failure) == MediaFailure.Unreachable -> SmbPlaybackFailure.Unreachable
-            smbFailureScope(failure) == SmbFailureScope.Transport -> SmbPlaybackFailure.Transport
             else -> return
         }
         playbackFailures.note(target.url, classification)
@@ -245,7 +248,7 @@ class SmbSessions(
         }
     }
 
-    /** 复用的会话先占一个引用再确认存活；确认失败只作废本次会话并在同一传输上重建。 */
+    /** 复用的会话先占一个引用再确认存活；确认失败按形态处置：会话级在同一传输上重建，传输级换传输。 */
     private suspend fun acquire(target: SmbTarget, lease: PlaybackReadLease?): SessionLease {
         val key = SessionKey.of(target)
         val reused = reuse(key, lease)
@@ -266,10 +269,10 @@ class SmbSessions(
     /**
      * 存活确认失败之后的处理，返回重建出来的会话。
      *
-     * 存活确认失败本身就是会话不能复用的证据，两种作废范围处理相同：只作废本次取用的会话，
-     * 并在同一共享传输上重建会话。先占住这条传输，旧会话交还引用时它不会掉到零，重建的会话继续建在它上面。
-     * 确认报文打在共享传输与共享会话上，无法把失败归因到发起方，因此不判共享传输失效、不换传输；
-     * 传输失效只由本次取用在这条传输上的实际读写失败判定。认证、路径与业务失败不作废也不重建。
+     * 失败按形态分两类：写不出去或连接已断说明这条共享传输不可用，淘汰它并按换传输规则在新传输上重建；
+     * 返回非成功状态码与读超时只说明这条会话不能复用，作废本次取用的会话并在同一共享传输上重建。
+     * 会话级重建先占住这条传输，旧会话交还引用时它不会掉到零，重建的会话继续建在它上面；
+     * 传输建不起来时这次取用就此结束，会话引用与播放读取照常交还，计数不留在半途。
      */
     private suspend fun rebuildAfterAliveCheck(
         key: SessionKey,
@@ -277,27 +280,25 @@ class SmbSessions(
         held: SessionLease,
         failure: Throwable,
         lease: PlaybackReadLease?,
-    ): SessionLease = when (smbFailureScope(failure)) {
-        SmbFailureScope.None -> {
+    ): SessionLease {
+        if (smbAliveCheckTransportLost(failure)) {
+            // 已断的传输不因播放读取租约留下：作废本次取用的会话，换传输重建。
+            held.discardTransport()
+            held.release()
+            diagnostics.log { "SMB 会话存活确认失败，换传输重建: $key" }
+            return SessionLease(establish(key, target, lease = lease), lease)
+        }
+        val transport = try {
+            transports.acquire(target.host, target.port)
+        } catch (failure: Throwable) {
             held.release()
             throw failure
         }
-
-        SmbFailureScope.Session, SmbFailureScope.Transport -> {
-            // 先占住这条传输：旧会话交还引用时它不会掉到零。传输建不起来时这次取用就此结束，
-            // 会话引用与播放读取照常交还，计数不留在半途。
-            val transport = try {
-                transports.acquire(target.host, target.port)
-            } catch (failure: Throwable) {
-                held.release()
-                throw failure
-            }
-            // 作废的是本次取用：先交还这次取用的播放读取，再从会话表摘掉这条会话。
-            held.discardSession()
-            held.release()
-            diagnostics.log { "SMB 会话存活确认失败，作废会话重建: $key" }
-            SessionLease(establish(key, target, transport, lease), lease)
-        }
+        // 作废的是本次取用：先交还这次取用的播放读取，再从会话表摘掉这条会话。
+        held.discardSession()
+        held.release()
+        diagnostics.log { "SMB 会话存活确认失败，作废会话重建: $key" }
+        return SessionLease(establish(key, target, transport, lease), lease)
     }
 
     /**
@@ -393,6 +394,8 @@ class SmbSessions(
         return try {
             Established(transport, transport.connectShare(target.share, target.username, target.password))
         } catch (failure: Throwable) {
+            // 取用路径上的传输级失败（建会话、认证、挂树）：这条传输不能再留给下一次取用。
+            if (smbFailureScope(failure) == SmbFailureScope.Transport) transport.discard()
             transport.release()
             throw failure
         }
