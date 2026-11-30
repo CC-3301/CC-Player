@@ -123,13 +123,6 @@ internal class LoadGeneration(
     var originAspectRatio: Double? = null
         private set
 
-    /**
-     * 切集起点屏幕上有可沿用的旧画面。已采用目标画面后仍为真：
-     * 恢复原片按它摆回旧帧，用切集起点的原片比例，不用已换上的目标比例。
-     */
-    var holdsOriginFrame: Boolean = false
-        private set
-
     /** 片尾黑底；直到用户操作或新加载才解除。 */
     var holdBlack: Boolean = false
         private set
@@ -238,7 +231,6 @@ internal class LoadGeneration(
         this.targetUrl = targetUrl
         audioOwner = AudioOwner.None
         screenFrame = if (inheritOrigin) ScreenFrame.Origin else ScreenFrame.None
-        holdsOriginFrame = inheritOrigin
         this.originAspectRatio = originAspectRatio
         holdBlack = false
         this.quietBlack = quietBlack
