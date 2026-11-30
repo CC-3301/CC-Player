@@ -7,37 +7,57 @@ import androidx.compose.ui.unit.sp
 import com.cc3301.ccplayer.ui.theme.AppColors
 import kotlin.math.roundToLong
 
-/** 视频区矩形：坐标与尺寸相对容器左上角，单位像素。 */
+/** 画面视图矩形：坐标与尺寸相对容器左上角，单位像素。 */
 data class VideoViewport(val left: Float, val top: Float, val width: Float, val height: Float)
+
+/** 可用比例：合法时原样返回，否则 null；公开谓词与画面视图几何共用这一处判据。 */
+private fun usableAspectRatio(videoAspectRatio: Double?): Double? =
+    videoAspectRatio?.takeIf { it.isFinite() && it > 0.0 }
 
 /**
  * 视频比例是否可用：非空、有限且大于 0。
  *
- * 这是唯一判据，方向与「比例未知期间铺黑」都引用它。
+ * 这是唯一判据，方向、画面视图几何与「比例未知期间铺黑」都引用它。
  */
 fun hasKnownVideoAspectRatio(videoAspectRatio: Double?): Boolean =
-    videoAspectRatio != null && videoAspectRatio.isFinite() && videoAspectRatio > 0.0
+    usableAspectRatio(videoAspectRatio) != null
 
 /**
- * 视频区矩形：始终铺满容器，视频比例与黑边由 mpv 在 Surface 内处理。
- * 容器尺寸非正时给出零尺寸矩形。
+ * 画面视图矩形：视频比例在容器内的最大内接矩形并居中，黑边由页面背景提供。
+ *
+ * 比例未知或非正时退回铺满容器（加载中、没有视频轨）；容器尺寸非正时给出零尺寸矩形。
  */
 fun videoViewport(
     containerWidth: Float,
     containerHeight: Float,
+    videoAspectRatio: Double?,
 ): VideoViewport {
     val width = containerWidth.coerceAtLeast(0f)
     val height = containerHeight.coerceAtLeast(0f)
-    return if (width <= 0f || height <= 0f) {
-        VideoViewport(0f, 0f, 0f, 0f)
+    if (width <= 0f || height <= 0f) return VideoViewport(0f, 0f, 0f, 0f)
+    val ratio = usableAspectRatio(videoAspectRatio) ?: return VideoViewport(0f, 0f, width, height)
+    return if (width.toDouble() / height > ratio) {
+        val pictureWidth = (height * ratio).toFloat()
+        VideoViewport(
+            left = (width - pictureWidth) / 2f,
+            top = 0f,
+            width = pictureWidth,
+            height = height,
+        )
     } else {
-        VideoViewport(0f, 0f, width, height)
+        val pictureHeight = (width / ratio).toFloat()
+        VideoViewport(
+            left = 0f,
+            top = (height - pictureHeight) / 2f,
+            width = width,
+            height = pictureHeight,
+        )
     }
 }
 
 /**
  * 播放页黑底层规则：屏幕上没有可显示的画面、本次播放还没拿到过视频比例，或首次撤黑还在等屏幕方向，就铺黑底。
- * 视频区始终铺满容器；比例未知期间黑底盖住首帧，比例到达即撤掉黑底（横向视频还要等方向到位）。
+ * 画面视图按视频比例放置，黑边由页面背景提供；比例未知期间画面视图铺满容器，黑底盖住首帧，比例到达即撤掉黑底（横向视频还要等方向到位）。
  *
  * [orientationSettled] 表示本次播放的方向等待已有结论：有结论后就一直为真，之后不再按比例盖。
  * [orientationPending] 表示首次撤黑还在等屏幕转向视频方向（见 [PlayerPlacementGate]）：为真时黑底继续
@@ -290,11 +310,11 @@ val PlayerSeekHintDeltaFontSize = 32.sp
 /** 拖动提示两行之间的间距。 */
 val PlayerSeekHintLineGap = 6.dp
 
+/** 播放页内鼠标静止多久后隐藏指针。 */
+const val PLAYER_POINTER_HIDE_DELAY_MILLIS = 3_000L
+
 /** 拖动跳转的像素死区：从最后一次下发 seek 的手指位置起算，越过它才再下发一次；预览目标不受它影响。 */
 val PlayerSeekDragDeadZone = 3.dp
-
-/** 播放页指针静止隐藏时长：播放 UI 在场时鼠标静止满这段时间也隐藏指针，毫秒。 */
-const val PLAYER_POINTER_HIDE_DELAY_MILLIS = 3_000L
 
 /** 预览保留的最长时间，避免 seek 未回传时时间停在旧值，毫秒。 */
 const val SEEK_PREVIEW_HOLD_MILLIS = 5_000L

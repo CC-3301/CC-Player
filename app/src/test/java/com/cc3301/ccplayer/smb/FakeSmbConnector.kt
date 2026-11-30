@@ -42,6 +42,9 @@ class FakeSmbConnector : SmbConnector {
     /** 服务器协商的单次读取上限。 */
     var maxReadSize: Int = 0
 
+    /** 建立会话（认证、挂树）时抛出的异常；非空时每次建立都失败。 */
+    var shareFailure: Throwable? = null
+
     /** 打开读句柄时抛出的异常；非空时每次打开都失败。随时可改，连接沿用最新的。 */
     var openReadFailure: MediaSourceException? = null
 
@@ -141,18 +144,23 @@ class FakeSmbConnector : SmbConnector {
         val port: Int,
     ) : SmbTransport {
 
+        /** 连接是否还能收发；置假用来驱动「表里存在但连接已断」的取用。 */
+        override var writable: Boolean = true
+
         /** 这条传输是否被关掉。 */
         var closed = false
             private set
 
         override suspend fun connectShare(share: String, username: String, password: String?): SmbConnection {
             duringConnectShare?.invoke()
+            shareFailure?.let { throw it }
             logins += username to password
             shares += share
             return FakeSmbConnection(share)
         }
 
         override fun close() {
+            writable = false
             closed = true
             closedTransports += "$host:$port"
             closeOrder += "transport"
@@ -214,6 +222,10 @@ class FakeSmbConnector : SmbConnector {
 /** 服务器报的会话级失效，用来驱动「只重建会话、传输继续用」。 */
 fun sessionLostFailure(): SMBApiException =
     SMBApiException(NtStatus.STATUS_USER_SESSION_DELETED.value, SMB2MessageCommandCode.SMB2_ECHO, null)
+
+/** 存活确认拿到的非成功状态码，用来驱动「只重建会话、不判共享传输失效」。 */
+fun aliveCheckStatusFailure(): SMBApiException =
+    SMBApiException(NtStatus.STATUS_UNSUCCESSFUL.value, SMB2MessageCommandCode.SMB2_ECHO, null)
 
 /** 记录是否被关闭的读句柄。 */
 class RecordingSmbHandle(

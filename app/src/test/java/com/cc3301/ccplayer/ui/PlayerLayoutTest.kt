@@ -144,10 +144,73 @@ class PlayerLayoutTest {
     }
 
     @Test
+    fun `横容器里的竖屏视频取高度内接并左右居中`() {
+        val viewport = videoViewport(
+            containerWidth = 1600f,
+            containerHeight = 900f,
+            videoAspectRatio = 9.0 / 16.0,
+        )
+
+        assertViewport(546.875f, 0f, 506.25f, 900f, viewport)
+    }
+
+    @Test
+    fun `竖容器里的横屏视频取宽度内接并上下居中`() {
+        val viewport = videoViewport(
+            containerWidth = 900f,
+            containerHeight = 1600f,
+            videoAspectRatio = 16.0 / 9.0,
+        )
+
+        assertViewport(0f, 546.875f, 900f, 506.25f, viewport)
+    }
+
+    @Test
+    fun `宽画幅视频取宽度内接并上下居中`() {
+        val viewport = videoViewport(
+            containerWidth = 1600f,
+            containerHeight = 900f,
+            videoAspectRatio = 2.35,
+        )
+
+        assertViewport(0f, 109.5745f, 1600f, 680.8511f, viewport)
+    }
+
+    @Test
+    fun `比例未知时铺满容器`() {
+        val unknown = videoViewport(
+            containerWidth = 1600f,
+            containerHeight = 900f,
+            videoAspectRatio = null,
+        )
+        val nonPositive = videoViewport(
+            containerWidth = 1600f,
+            containerHeight = 900f,
+            videoAspectRatio = 0.0,
+        )
+
+        val notFinite = videoViewport(
+            containerWidth = 1600f,
+            containerHeight = 900f,
+            videoAspectRatio = Double.NaN,
+        )
+        val infinite = videoViewport(
+            containerWidth = 1600f,
+            containerHeight = 900f,
+            videoAspectRatio = Double.POSITIVE_INFINITY,
+        )
+        assertViewport(0f, 0f, 1600f, 900f, unknown)
+        assertViewport(0f, 0f, 1600f, 900f, nonPositive)
+        assertViewport(0f, 0f, 1600f, 900f, notFinite)
+        assertViewport(0f, 0f, 1600f, 900f, infinite)
+    }
+
+    @Test
     fun `容器尺寸非正时给出零尺寸矩形`() {
         val viewport = videoViewport(
             containerWidth = 0f,
             containerHeight = -100f,
+            videoAspectRatio = 16.0 / 9.0,
         )
 
         assertViewport(0f, 0f, 0f, 0f, viewport)
