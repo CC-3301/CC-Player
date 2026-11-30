@@ -37,21 +37,26 @@ enum class SmbFailureScope {
  * 这次失败是否说明已连上的共享传输不可用（写不出去或连接已断）。
  *
  * 只看失败发生的位置：连不上服务器没有可换的旧传输，不算；认证、路径与业务失败也不算。
+ * 只有状态码指向传输范围、或异常链上没有等回包超时的本地 IO 失败才换传输；会话级状态码与
+ * 等回包超时都只说明这条会话不能复用。
  */
 fun smbLocalTransportLost(failure: Throwable): Boolean {
     // 来源失败异常自己也是 IO 异常：跳过外层包装，只看它包着的原因。
     var current: Throwable? = if (failure is MediaSourceException) failure.cause else failure
     val seen = HashSet<Throwable>()
+    var lost = false
     while (current != null && seen.add(current)) {
         when (current) {
             // 连不上服务器：网络／服务器不可达，换传输解决不了。
             is UnknownHostException, is ConnectException, is NoRouteToHostException, is SocketTimeoutException -> return false
-            is SMBApiException -> return statusScope(current.status) != SmbFailureScope.None
-            is IOException, is SMBRuntimeException -> return true
+            is SMBApiException -> return statusScope(current.status) == SmbFailureScope.Transport
+            // 等回包的超时可能被包进传输异常：它只说会话不能复用。
+            is TimeoutException -> return false
+            is IOException, is SMBRuntimeException -> lost = true
         }
         current = current.cause
     }
-    return false
+    return lost
 }
 
 /**
@@ -79,8 +84,9 @@ fun smbAliveCheckTransportLost(failure: Throwable): Boolean {
 /**
  * 判定一次失败该作废到哪一层。
  *
- * 会话失效由服务器报的状态码指出；信用异常、IO 异常与停滞等本地传输失效按传输层异常判。
- * 认证、路径与业务失败不作废。建连失败没有旧传输可换，由调用方按网络／服务器终态报给使用者，
+ * 会话失效由服务器报的状态码指出；写不出去或连接已断的 IO 异常按本地传输失效判。
+ * 等回包超时只说会话不能复用，作废到会话层。认证、路径与业务失败不作废。
+ * 建连失败没有旧传输可换，由调用方按网络／服务器终态报给使用者，
  * 不参与这里的分类。
  */
 fun smbFailureScope(failure: Throwable): SmbFailureScope {
@@ -94,13 +100,17 @@ fun smbFailureScope(failure: Throwable): SmbFailureScope {
     // 来源失败异常自己也是 IO 异常，先看它包着的原因，别被最外层类型带走。
     var current: Throwable? = if (failure is MediaSourceException) failure.cause else failure
     val seen = HashSet<Throwable>()
+    var transport = false
     while (current != null && seen.add(current)) {
         when (current) {
             is SMBApiException -> return statusScope(current.status)
-            is IOException, is SMBRuntimeException -> return SmbFailureScope.Transport
+            // 等回包超时可能被包进传输异常：它只说会话不能复用，不换传输。
+            is TimeoutException -> return SmbFailureScope.Session
+            is IOException, is SMBRuntimeException -> transport = true
         }
         current = current.cause
     }
+    if (transport) return SmbFailureScope.Transport
     // 原因链上没有更具体的失败：来源失败、IO 与运行时异常都按本地传输失效处理。
     return when (failure) {
         is MediaSourceException, is IOException, is SMBRuntimeException -> SmbFailureScope.Transport

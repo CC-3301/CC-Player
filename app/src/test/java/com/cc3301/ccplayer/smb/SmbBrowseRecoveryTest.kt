@@ -60,7 +60,7 @@ class SmbBrowseRecoveryTest {
     @Test
     fun `没有播放租约时目录读取遇本地传输失效自动换传输恢复`() = runTest {
         addSource()
-        connector.listFailure = TransportException(TimeoutException("读超时"))
+        connector.listFailure = TransportException(IOException("写不出去"))
         connector.listFailureTimes = 1
 
         val entries = library.list(directory).getOrThrow()

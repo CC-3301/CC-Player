@@ -162,7 +162,10 @@ private class SmbJTransport(
     /** 协商出的单次读上限：随传输协商一次，这条传输上的各条会话共用。 */
     private val maxReadSize: Int = runCatching { connection.negotiatedProtocol.maxReadSize }.getOrDefault(0)
 
-    /** 连接是否还能收发：读线程见到底层断开后为假。 */
+    /**
+     * 本地连接是否还可写：只反映本端 socket 状态，对端已停止应答的半死连接仍为真。
+     * 半死连接由取用前的存活确认暴露，这里不做远端探测。
+     */
     override val writable: Boolean get() = connection.isConnected
 
     override suspend fun connectShare(share: String, username: String, password: String?): SmbConnection {
