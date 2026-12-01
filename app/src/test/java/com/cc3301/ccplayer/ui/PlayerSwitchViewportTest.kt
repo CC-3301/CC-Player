@@ -38,11 +38,10 @@ class PlayerSwitchViewportTest {
         assertFalse(target.blackLayer)
     }
 
-    /** 屏上已有画面、视口帧已就绪的摆放结论。 */
+    /** 屏上已有画面、比例已知的摆放结论。 */
     private fun placement(ratio: Double?): PicturePlacement = PicturePlacement()
         .withGeometry(CONTAINER_WIDTH, CONTAINER_HEIGHT)
         .withFacts(videoAspectRatio = ratio, showsPicture = true, orientationPending = false)
-        .withViewportFrame()
 
     private companion object {
         const val CONTAINER_WIDTH = 1600f

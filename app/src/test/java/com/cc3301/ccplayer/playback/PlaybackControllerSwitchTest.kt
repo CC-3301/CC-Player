@@ -2222,14 +2222,9 @@ class PlaybackControllerSwitchTest {
     private fun showsPicture(controller: PlaybackController): Boolean =
         controller.surfacePresentation.value.showsPicture
 
-    /**
-     * 界面按同一判据决定是否铺黑底。
-     *
-     * 这里只关心「有没有画面、比例知不知道、是否在等方向」这三条：视口帧就绪由画面载体的帧回调
-     * 独占确认，控制器用例不模拟画面载体，因此按「当前几何已出过一帧」取其余条件。
-     */
+    /** 界面按同一判据决定是否铺黑底：有没有画面、比例知不知道、是否在等方向。 */
     private fun blackLayer(controller: PlaybackController): Boolean =
-        controller.picturePlacement.value.withViewportFrame().blackLayer
+        controller.picturePlacement.value.blackLayer
 
     private fun dispatch(controller: PlaybackController, action: MediaSessionAction) {
         dispatchMediaAction(

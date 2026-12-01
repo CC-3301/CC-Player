@@ -17,8 +17,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 黑底层只读控制层派生的摆放结论：没有可显示的画面、比例还不知道、还在等屏幕方向，或黑底盖着而
- * 播放核心还没按当前矩形出过帧，就铺黑底。界面不再自己组合判据。
+ * 黑底层只读控制层派生的摆放结论：没有可显示的画面、比例还不知道、还在等屏幕方向，任一成立就铺黑底。
+ * 界面不再自己组合判据，也不等播放核心按当前矩形出帧。
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class PlayerBlackLayerTest {
@@ -26,42 +26,12 @@ class PlayerBlackLayerTest {
     private val progress = FakePlaybackProgressRepository()
 
     @Test
-    fun `比例到达但视口帧还没出过时继续盖住`() = runTest {
+    fun `比例到达且画面可显示就撤黑`() = runTest {
         val controller = controller()
-        // 首帧就绪、比例已知，播放核心还没按内接矩形出过一帧。
         engine.reportMediaLoaded()
         engine.reportVideoSizeChanged(1920, 1080)
         runCurrent()
         assertTrue(controller.surfacePresentation.value.showsPicture)
-        assertTrue(controller.picturePlacement.value.blackLayer)
-    }
-
-    @Test
-    fun `播放核心按当前几何出过一帧就撤黑`() = runTest {
-        val controller = controller()
-        engine.reportMediaLoaded()
-        engine.reportVideoSizeChanged(1920, 1080)
-        runCurrent()
-        controller.onPictureFrameDrawn()
-        assertFalse(controller.picturePlacement.value.blackLayer)
-    }
-
-    @Test
-    fun `比例到达让矩形从铺满变内接，黑底等新矩形出过一帧`() = runTest {
-        val controller = controller()
-        controller.onPictureContainerResized(1600, 1000)
-        engine.reportMediaLoaded()
-        runCurrent()
-        // 比例未知：播放核心按铺满容器出过一帧，此刻仍铺黑。
-        controller.onPictureFrameDrawn()
-        assertTrue(controller.picturePlacement.value.blackLayer)
-        // 比例到达：视图从铺满换成内接矩形，矩形变了，视口帧就绪随之作废。
-        engine.reportVideoSizeChanged(1920, 1080)
-        runCurrent()
-        assertTrue(controller.surfacePresentation.value.showsPicture)
-        assertTrue(controller.picturePlacement.value.blackLayer)
-        // 按新矩形出过一帧才撤黑。
-        controller.onPictureFrameDrawn()
         assertFalse(controller.picturePlacement.value.blackLayer)
     }
 
@@ -71,8 +41,31 @@ class PlayerBlackLayerTest {
         engine.reportMediaLoaded()
         engine.reportVideoSizeChanged(0, 0)
         runCurrent()
-        controller.onPictureFrameDrawn()
         assertTrue(controller.picturePlacement.value.blackLayer)
+    }
+
+    @Test
+    fun `没有可显示画面时铺黑`() = runTest {
+        val controller = controller()
+        runCurrent()
+        assertFalse(controller.surfacePresentation.value.showsPicture)
+        assertTrue(controller.picturePlacement.value.blackLayer)
+    }
+
+    @Test
+    fun `比例到达让矩形从铺满变内接，黑底当即撤掉`() = runTest {
+        val controller = controller()
+        controller.onPictureContainerResized(1600, 1000)
+        engine.reportMediaLoaded()
+        runCurrent()
+        // 比例未知：即便画面可显示，黑底仍盖着（视图此刻铺满容器）。
+        assertTrue(controller.picturePlacement.value.blackLayer)
+
+        engine.reportVideoSizeChanged(1920, 1080)
+        runCurrent()
+
+        assertTrue(controller.surfacePresentation.value.showsPicture)
+        assertFalse(controller.picturePlacement.value.blackLayer)
     }
 
     @Test
@@ -81,7 +74,6 @@ class PlayerBlackLayerTest {
         engine.reportMediaLoaded()
         engine.reportVideoSizeChanged(1920, 1080)
         runCurrent()
-        controller.onPictureFrameDrawn()
         assertFalse(controller.picturePlacement.value.blackLayer)
         controller.setOrientationWaitPending(true)
         assertTrue(controller.picturePlacement.value.blackLayer)
@@ -90,12 +82,11 @@ class PlayerBlackLayerTest {
     }
 
     @Test
-    fun `撤帧后重新铺黑，等新帧出过才撤`() = runTest {
+    fun `撤帧后重新铺黑`() = runTest {
         val controller = controller()
         engine.reportMediaLoaded()
         engine.reportVideoSizeChanged(1920, 1080)
         runCurrent()
-        controller.onPictureFrameDrawn()
         assertFalse(controller.picturePlacement.value.blackLayer)
         controller.setRenderSurfaceAvailable(false)
         assertTrue(controller.picturePlacement.value.blackLayer)

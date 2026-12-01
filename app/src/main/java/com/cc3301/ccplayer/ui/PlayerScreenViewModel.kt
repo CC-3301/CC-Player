@@ -15,6 +15,7 @@ import com.cc3301.ccplayer.playback.PicturePlacement
 import com.cc3301.ccplayer.playback.PlaybackState
 import com.cc3301.ccplayer.playback.SeekSettlement
 import com.cc3301.ccplayer.playback.SurfacePresentation
+import com.cc3301.ccplayer.playback.VideoDisplaySize
 import com.cc3301.ccplayer.settings.OrientationMode
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -41,6 +42,7 @@ class PlayerScreenViewModel : ViewModel() {
     private var currentIndexValue by mutableStateOf(-1)
     private var surfacePresentationValue by mutableStateOf(SurfacePresentation())
     private var picturePlacementValue by mutableStateOf(PicturePlacement())
+    private var videoDisplaySizeValue by mutableStateOf<VideoDisplaySize?>(null)
     private var menuFacts by mutableStateOf(PlayerMenuFacts())
     private var contentState by mutableStateOf(PlayerScreenContent())
     private var switchingValue by mutableStateOf(false)
@@ -70,6 +72,9 @@ class PlayerScreenViewModel : ViewModel() {
 
     /** 屏幕上现在该显示什么。 */
     val targetSurface: SurfacePresentation get() = surfacePresentationValue
+
+    /** 视频显示尺寸：画面载体的缓冲按它分配；未知时为 null。 */
+    val videoDisplaySize: VideoDisplaySize? get() = videoDisplaySizeValue
 
     /** 加载失败事件：界面按它提示，并决定首次加载失败是否退回浏览页。 */
     val failures: SharedFlow<PlaybackFailure> = _failures.asSharedFlow()
@@ -111,6 +116,7 @@ class PlayerScreenViewModel : ViewModel() {
             launch { controller.playbackFailures.collect { value -> _failures.tryEmit(value) } }
             launch { controller.surfacePresentation.collect { value -> surfacePresentationValue = value } }
             launch { controller.picturePlacement.collect { value -> picturePlacementValue = value } }
+            launch { controller.videoDisplaySize.collect { value -> videoDisplaySizeValue = value } }
             launch {
                 controller.subtitleTracks.collect { value ->
                     contentState = contentState.copy(subtitleTracks = value)
@@ -136,6 +142,7 @@ class PlayerScreenViewModel : ViewModel() {
         currentIndexValue = -1
         surfacePresentationValue = SurfacePresentation()
         picturePlacementValue = PicturePlacement()
+        videoDisplaySizeValue = null
         menuFacts = PlayerMenuFacts()
         contentState = PlayerScreenContent()
         switchingValue = false
@@ -212,6 +219,7 @@ class PlayerScreenViewModel : ViewModel() {
         currentIndexValue = controller.currentIndex.value
         surfacePresentationValue = controller.surfacePresentation.value
         picturePlacementValue = controller.picturePlacement.value
+        videoDisplaySizeValue = controller.videoDisplaySize.value
         menuFacts = PlayerMenuFacts(
             decodeMode = controller.decodeMode.value,
             loopMode = controller.loopMode.value,

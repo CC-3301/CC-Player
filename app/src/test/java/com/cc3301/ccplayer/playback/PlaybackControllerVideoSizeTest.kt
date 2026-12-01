@@ -146,6 +146,48 @@ class PlaybackControllerVideoSizeTest {
         assertNull(controller.videoAspectRatio.value)
     }
 
+    @Test
+    fun `the reported video display size is published as the viewport fact`() {
+        open("ep1.mkv")
+
+        engine.reportVideoSizeChanged(1280, 720)
+
+        assertEquals(VideoDisplaySize(1280, 720), controller.videoDisplaySize.value)
+    }
+
+    @Test
+    fun `a new target publishes its own display size`() {
+        open("ep1.mkv", "ep2.mkv")
+        engine.reportVideoSizeChanged(1280, 720)
+        engine.reportMediaLoaded()
+
+        controller.next()
+        engine.reportVideoSizeChanged(1920, 1080)
+
+        assertEquals(VideoDisplaySize(1920, 1080), controller.videoDisplaySize.value)
+    }
+
+    @Test
+    fun `container resizes do not touch the viewport fact`() {
+        open("ep1.mkv")
+        engine.reportVideoSizeChanged(1280, 720)
+
+        controller.onPictureContainerResized(1600, 2560)
+        controller.onPictureContainerResized(2560, 1600)
+
+        assertEquals(VideoDisplaySize(1280, 720), controller.videoDisplaySize.value)
+    }
+
+    @Test
+    fun `stopping the session drops the video display size`() {
+        open("ep1.mkv")
+        engine.reportVideoSizeChanged(1280, 720)
+
+        controller.stop()
+
+        assertNull(controller.videoDisplaySize.value)
+    }
+
     private fun open(vararg names: String) {
         val files = names.map(::mediaFile)
         controller.openPlaylistForTest(TEST_ENTRY_GENERATION, files, files.first())

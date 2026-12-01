@@ -316,8 +316,6 @@ class FakePlaybackEngine : PlaybackEngine {
         attachedSurface = null
     }
 
-    override fun setSurfaceSize(width: Int, height: Int) = Unit
-
     override fun release() = Unit
 
     /** 当前目标是否有视频轨；纯音频没有可等待的新视频帧。 */

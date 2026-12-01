@@ -122,12 +122,8 @@ class MpvPlaybackEngine(
     @Volatile
     private var durationSeconds = 0.0
 
-    /** mpv 事件线程写；视频区按这对尺寸解析比例。 */
-    @Volatile
-    private var videoWidth = 0
-
-    @Volatile
-    private var videoHeight = 0
+    /** 播放核心视口：只存视频显示尺寸这一份事实，成对发布。 */
+    private val viewport = VideoViewport()
 
     /** seek 归属状态始终维护；开关只决定是否读属性与拼日志。 */
     private val seekDiagnostics = MpvSeekDiagnostics(
@@ -166,8 +162,9 @@ class MpvPlaybackEngine(
         MPVLib.observeProperty(PAUSE_PROPERTY, MPVLib.MpvFormat.MPV_FORMAT_FLAG)
         MPVLib.observeProperty(TIME_POS_PROPERTY, MPVLib.MpvFormat.MPV_FORMAT_DOUBLE)
         MPVLib.observeProperty(DURATION_PROPERTY, MPVLib.MpvFormat.MPV_FORMAT_DOUBLE)
-        MPVLib.observeProperty(WIDTH_PROPERTY, MPVLib.MpvFormat.MPV_FORMAT_INT64)
-        MPVLib.observeProperty(HEIGHT_PROPERTY, MPVLib.MpvFormat.MPV_FORMAT_INT64)
+        // 视口按显示尺寸解析：带旋转元数据的片源，width/height 是存储尺寸。
+        MPVLib.observeProperty(DWIDTH_PROPERTY, MPVLib.MpvFormat.MPV_FORMAT_INT64)
+        MPVLib.observeProperty(DHEIGHT_PROPERTY, MPVLib.MpvFormat.MPV_FORMAT_INT64)
         MPVLib.observeProperty(EOF_REACHED_PROPERTY, MPVLib.MpvFormat.MPV_FORMAT_FLAG)
         // 音频输出链变化常驻观测：切后台听感异常时靠它判断是否重建过 AO。
         MPVLib.observeProperty(AO_PROPERTY, MPVLib.MpvFormat.MPV_FORMAT_STRING)
@@ -424,6 +421,9 @@ class MpvPlaybackEngine(
         if (released || !surface.isValid) return false
         MPVLib.attachSurface(surface)
         surfaceMounted = true
+        // 挂载顺序：attachSurface → android-surface-size → force-window。
+        // 此时还没有显示尺寸不算缺失：首次进页的挂载早于加载，尺寸成对到达时再补写一次。
+        writePlaybackViewport()
         return true
     }
 
@@ -596,12 +596,29 @@ class MpvPlaybackEngine(
     }
 
     /**
-     * 尺寸与挂载投同一条队列：同一调用线程内先挂载、再下尺寸、再开输出。
-     * 调用线程不碰原生属性；当场挂载与其它线程同时投递的任务会并发，不在这条顺序承诺内。
+     * 把播放核心视口写进窗口尺寸：只取视频显示尺寸这份事实，与容器尺寸无关。
+     *
+     * 两个调用点：挂载（队列空闲时与 attachSurface 同处当场执行，否则在视频输出线程）与
+     * 尺寸到达（投递到视频输出线程）。写的是视口选项、不碰 Surface 句柄，属性访问可跨线程，
+     * 因此不改变 ADR-0019 的挂载与分离投递顺序。
      */
-    override fun setSurfaceSize(width: Int, height: Int) {
+    private fun writePlaybackViewport() {
         if (released) return
-        MPVLib.setPropertyString("android-surface-size", "${width}x$height")
+        val size = viewport.size ?: return
+        MPVLib.setPropertyString("android-surface-size", "${size.width}x${size.height}")
+    }
+
+    /**
+     * 显示尺寸到达：已挂载就补写一次视口，未挂载的由挂载那一步按当时的事实下发。
+     *
+     * 属性设置与挂载、分离同在视频输出线程上按投递顺序执行，不插入分离序列：
+     * 排队落在分离之后时只更新下一次挂载要用的视口值，下一次挂载会按当时的事实重下一遍。
+     */
+    private fun postPlaybackViewport() {
+        postVideoOutput {
+            if (!surfaceMounted) return@postVideoOutput
+            writePlaybackViewport()
+        }
     }
 
     /**
@@ -893,15 +910,19 @@ class MpvPlaybackEngine(
     override fun eventProperty(property: String) = Unit
 
     override fun eventProperty(property: String, value: Long) {
-        when (property) {
-            WIDTH_PROPERTY -> videoWidth = value.toInt()
-            HEIGHT_PROPERTY -> videoHeight = value.toInt()
+        val changed = when (property) {
+            DWIDTH_PROPERTY -> viewport.onDisplayWidth(value.toInt())
+            DHEIGHT_PROPERTY -> viewport.onDisplayHeight(value.toInt())
             else -> return
         }
+        // 视口只按显示尺寸发布：成对变化就下发一次，首次成对就是挂载时缺的那一次补写。
+        if (changed != null) postPlaybackViewport()
+        // 加载归属只决定要不要上报比例：尺寸缺归属时视口事实照样成立。
         // 尺寸属于产生它的那次加载：在途加载优先，其次才是已打开的文件。
         // 没有加载归属的尺寸不上报，旧目标迟到的尺寸不能带偏方向。
+        val size = viewport.size ?: return
         val token = loadCoordinator.pendingLoadToken() ?: loadCoordinator.currentLoadedToken() ?: return
-        listener?.onVideoSizeChanged(videoWidth, videoHeight, token)
+        listener?.onVideoSizeChanged(size.width, size.height, token)
     }
 
     override fun eventProperty(property: String, value: Double) {
@@ -1015,8 +1036,8 @@ class MpvPlaybackEngine(
         const val VOLUME_PROPERTY = "volume"
         const val MUTE_PROPERTY = "mute"
         const val AID_PROPERTY = "aid"
-        const val WIDTH_PROPERTY = "width"
-        const val HEIGHT_PROPERTY = "height"
+        const val DWIDTH_PROPERTY = "dwidth"
+        const val DHEIGHT_PROPERTY = "dheight"
         const val EOF_REACHED_PROPERTY = "eof-reached"
         const val PATH_PROPERTY = "path"
         const val SID_PROPERTY = "sid"
