@@ -6,10 +6,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 画面摆放：视图矩形、黑底与几何重绘判据的唯一所有者。
+ * 画面摆放：视图矩形与黑底的唯一所有者。
  *
- * 黑底是闸：该铺的条件成立就铺；已经铺着时，撤黑要等视口帧就绪。
- * 几何每次变化都作废视口帧就绪，但不因此把没盖着的画面盖黑。
+ * 黑底是闸：没有可显示画面、还在等屏幕方向、比例未知，三者任一成立就铺，都不成立就撤。
+ * 视图矩形只按已提交容器与视频比例算，与播放核心出没出帧无关。
  */
 class PicturePlacementTest {
     @Test
@@ -77,110 +77,68 @@ class PicturePlacementTest {
     }
 
     @Test
-    fun `比例到达而视口帧未就绪时继续铺黑，出过一帧才撤`() {
-        // 进页：屏上没有画面，铺黑。
-        val entry = placement(1600f, 900f, null)
+    fun `三个条件都不成立就撤黑`() {
+        val placement = placement(1600f, 900f, null)
             .withFacts(videoAspectRatio = null, showsPicture = false, orientationPending = false)
-        assertTrue(entry.blackLayer)
-        // 比例到达：视图换成内接矩形，但播放核心还没按这个矩形出过帧，黑底不能撤。
-        val measured = entry.withFacts(
-            videoAspectRatio = 16.0 / 9.0,
-            showsPicture = true,
-            orientationPending = false,
+        assertTrue(placement.blackLayer)
+
+        // 比例与画面都到齐、方向不需要等：当即撤黑，不等播放核心按新矩形出帧。
+        assertFalse(
+            placement.withFacts(
+                videoAspectRatio = 16.0 / 9.0,
+                showsPicture = true,
+                orientationPending = false,
+            ).blackLayer,
         )
-        assertTrue(measured.blackLayer)
-        // 播放核心按该几何出过一帧：撤黑。
-        assertFalse(measured.withViewportFrame().blackLayer)
     }
 
     @Test
-    fun `几何变化作废视口帧就绪，盖着的黑底不撤`() {
-        // 进页黑底还盖着：比例到达、画面也有了，但播放核心没按这个矩形出过帧。
+    fun `比例到达让矩形从铺满变内接时直接撤黑`() {
+        // 加载中比例未知：视图铺满容器，黑底盖着。
         val covered = PicturePlacement()
-            .withGeometry(1600f, 900f)
-            .withFacts(videoAspectRatio = null, showsPicture = false, orientationPending = false)
+            .withGeometry(1600f, 1000f)
+            .withFacts(videoAspectRatio = null, showsPicture = true, orientationPending = false)
+        assertTrue(covered.blackLayer)
+
         val measured = covered.withFacts(
             videoAspectRatio = 16.0 / 9.0,
             showsPicture = true,
             orientationPending = false,
         )
-        assertTrue(measured.blackLayer)
-        // 转屏：几何重新提交，视口帧就绪再次作废，黑底继续盖着。
-        val resized = measured.withGeometry(900f, 1600f)
-        assertEquals(900f, resized.containerWidth, TOLERANCE)
-        assertTrue(resized.blackLayer)
-        assertFalse(resized.withViewportFrame().blackLayer)
-    }
 
-    @Test
-    fun `几何变化不把没盖着的画面盖黑`() {
-        val uncovered = placement(1600f, 900f, 16.0 / 9.0)
-            .withFacts(videoAspectRatio = 16.0 / 9.0, showsPicture = true, orientationPending = false)
-            .withViewportFrame()
-        // 转屏：几何作废视口帧就绪，但此前没有黑底，转屏过程中不黑屏。
-        assertFalse(uncovered.withGeometry(900f, 1600f).blackLayer)
-    }
-
-    @Test
-    fun `比例到达让矩形从铺满变内接时作废视口帧就绪`() {
-        // 加载中比例未知：视图铺满容器，播放核心已经按这个矩形出过帧。
-        val playingFullBleed = PicturePlacement()
-            .withGeometry(1600f, 1000f)
-            .withFacts(videoAspectRatio = null, showsPicture = true, orientationPending = false)
-            .withViewportFrame()
-        // 比例到达：视图从铺满换成 16:9 内接矩形，矩形变了，就绪随之作废。
-        val measured = playingFullBleed.withFacts(
-            videoAspectRatio = 16.0 / 9.0,
-            showsPicture = true,
-            orientationPending = false,
-        )
-        assertTrue(measured.blackLayer)
+        // 视图换成 16:9 内接矩形，黑底同时撤掉：屏幕上的那一帧本来就是按视频尺寸渲染的。
         assertEquals(900f, measured.viewport.height, TOLERANCE)
         assertEquals(50f, measured.viewport.top, TOLERANCE)
-        // 按新矩形出过一帧才撤。
-        assertFalse(measured.withViewportFrame().blackLayer)
+        assertFalse(measured.blackLayer)
     }
 
     @Test
-    fun `画面矩形只位移不作废视口帧就绪`() {
-        // 16:9 的画面在 1600x1000 的容器里是 1600x900，上下各留 50；黑底盖着等屏幕方向。
+    fun `已撤黑后几何变化不重新铺黑`() {
+        val uncovered = placement(1600f, 900f, 16.0 / 9.0)
+            .withFacts(videoAspectRatio = 16.0 / 9.0, showsPicture = true, orientationPending = false)
+        assertFalse(uncovered.blackLayer)
+
+        // 转屏：几何重置，但三个条件都不成立，不黑屏。
+        val resized = uncovered.withGeometry(900f, 1600f)
+
+        assertEquals(900f, resized.containerWidth, TOLERANCE)
+        assertFalse(resized.blackLayer)
+    }
+
+    @Test
+    fun `矩形只位移时黑底不变`() {
         val covered = PicturePlacement()
             .withGeometry(1600f, 1000f)
             .withFacts(videoAspectRatio = 16.0 / 9.0, showsPicture = true, orientationPending = true)
-            .withViewportFrame()
         assertTrue(covered.blackLayer)
-        // 容器变高但画面矩形尺寸不变：只是上下留白变多，缓冲仍然有效。
+
+        // 容器变高但画面矩形尺寸不变：只是位置变，黑底仍按同一个条件盖着。
         val shifted = covered.withGeometry(1600f, 1100f)
+
         assertEquals(50f, covered.viewport.top, TOLERANCE)
         assertEquals(100f, shifted.viewport.top, TOLERANCE)
         assertEquals(900f, shifted.viewport.height, TOLERANCE)
-        assertTrue(shifted.viewportFrameReady)
-        // 方向等到了：按已有就绪撤黑，不需要再出一帧。
-        assertFalse(
-            shifted.withFacts(
-                videoAspectRatio = 16.0 / 9.0,
-                showsPicture = true,
-                orientationPending = false,
-            ).blackLayer,
-        )
-    }
-
-    @Test
-    fun `矩形没变的重复提交不作废视口帧就绪`() {
-        val ready = PicturePlacement()
-            .withGeometry(1600f, 900f)
-            .withFacts(videoAspectRatio = 16.0 / 9.0, showsPicture = true, orientationPending = false)
-            .withViewportFrame()
-        assertFalse(ready.blackLayer)
-        // 同一容器尺寸、同一比例：矩形没变，就绪保留。
-        assertFalse(ready.withGeometry(1600f, 900f).blackLayer)
-        assertFalse(
-            ready.withFacts(
-                videoAspectRatio = 16.0 / 9.0,
-                showsPicture = true,
-                orientationPending = false,
-            ).blackLayer,
-        )
+        assertTrue(shifted.blackLayer)
     }
 
     private fun placement(width: Float, height: Float, ratio: Double?): PicturePlacement =

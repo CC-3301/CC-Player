@@ -6,13 +6,12 @@ import android.view.Surface
  * Surface 会话：把 Surface 回调与播放服务连接转成挂载恢复要的生命周期事件。
  *
  * 只做 Android 与宿主生命周期 adapter：Surface 就绪时报告挂载，Surface 真正销毁时报告分离；
- * Activity 的停止与恢复（窗口不可见）不拆不挂。挂载、尺寸、输出顺序与可渲染事实归挂载恢复，
+ * Activity 的停止与恢复（窗口不可见）不拆不挂。挂载、输出顺序与可渲染事实归挂载恢复，
  * 这里只保留当前 Surface 与它的有效性。挂载与分离幂等，可重复、可乱序。
  */
 class SurfaceSession(
     private val attach: (Surface) -> Unit,
     private val detach: () -> Unit,
-    private val resize: (Int, Int) -> Unit,
     private val isValid: (Surface) -> Boolean = { it.isValid },
 ) {
 
@@ -24,11 +23,6 @@ class SurfaceSession(
     fun onSurfaceCreated(surface: Surface) {
         this.surface = surface
         attachCurrent()
-    }
-
-    /** 尺寸变化只转发：挂载、尺寸与开输出的顺序归挂载恢复。 */
-    fun onSurfaceChanged(width: Int, height: Int) {
-        resize(width, height)
     }
 
     /**

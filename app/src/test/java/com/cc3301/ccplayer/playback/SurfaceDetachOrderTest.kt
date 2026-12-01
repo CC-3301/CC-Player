@@ -167,32 +167,13 @@ class SurfaceDetachOrderTest {
     }
 
     @Test
-    fun `尺寸下发与挂载同队列，排在挂载之后`() {
-        val pendingTasks = ArrayDeque<() -> Unit>()
-        val sizedQueue = VideoOutputQueue(execute = { task -> pendingTasks.addLast(task) })
-        val calls = mutableListOf<String>()
-        // 占住队列，让挂载只能排队。
-        sizedQueue.postAlways { calls += "busy" }
-        sizedQueue.attach(
-            stillCurrent = { true },
-            attach = { calls += "attach" },
-            onSkipped = { calls += "skipped" },
-        )
-        sizedQueue.postSurfaceSize(1920, 1080) { width, height -> calls += "size=${width}x${height}" }
-
-        while (pendingTasks.isNotEmpty()) pendingTasks.removeFirst()()
-
-        assertEquals(listOf("busy", "attach", "size=1920x1080"), calls)
-    }
-
-    @Test
-    fun `挂载、尺寸与开窗口按投递顺序执行`() {
+    fun `挂载与开窗口按投递顺序执行`() {
         val executor = Executors.newSingleThreadExecutor()
         try {
             val live = VideoOutputQueue(execute = { task -> executor.execute { task() } })
             val busy = CountDownLatch(1)
             val release = CountDownLatch(1)
-            // 占住输出线程：挂载只能排队，尺寸与开窗口随后排在同一队列里。
+            // 占住输出线程：挂载只能排队，开窗口随后排在同一队列里。
             live.postAlways {
                 busy.countDown()
                 release.await(2, TimeUnit.SECONDS)
@@ -205,14 +186,13 @@ class SurfaceDetachOrderTest {
                 attach = { calls += "attach" },
                 onSkipped = { calls += "skipped" },
             )
-            live.postSurfaceSize(1920, 1080) { _, _ -> calls += "size" }
             live.postAlways { calls += "output" }
             release.countDown()
 
             val drained = CountDownLatch(1)
             live.postAlways { drained.countDown() }
             assertTrue(drained.await(2, TimeUnit.SECONDS))
-            assertEquals(listOf("attach", "size", "output"), calls)
+            assertEquals(listOf("attach", "output"), calls)
         } finally {
             executor.shutdownNow()
         }
@@ -354,20 +334,6 @@ class SurfaceDetachOrderTest {
         queue.postAlways { calls += "after" }
         tasks.removeFirst()()
         assertEquals("after", calls.last())
-    }
-
-    @Test
-    fun `尺寸投递被拒时留诊断`() {
-        val messages = mutableListOf<String>()
-        val closed = VideoOutputQueue(
-            execute = { throw RejectedExecutionException("已关闭") },
-            onDiagnostic = { messages += it },
-        )
-
-        closed.postSurfaceSize(1920, 1080) { _, _ -> }
-
-        assertEquals(1, messages.size)
-        assertTrue(messages.single().contains("尺寸"))
     }
 
     @Test

@@ -116,8 +116,6 @@ interface PlaybackEngine {
 
     fun detachSurface()
 
-    fun setSurfaceSize(width: Int, height: Int)
-
     /** 释放引擎持有的全部原生资源。 */
     fun release()
 

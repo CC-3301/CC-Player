@@ -4,27 +4,25 @@ import android.view.Surface
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Surface 挂载恢复：挂载三态、挂载超时、按最新意图重挂与「挂载 → 尺寸 → 开输出」
- * 组合顺序的唯一所有者，也是「是否真的挂上了一块可渲染的 Surface」这一事实的唯一权威。
+ * Surface 挂载恢复：挂载三态、挂载超时与按最新意图重挂的唯一所有者，
+ * 也是「是否真的挂上了一块可渲染的 Surface」这一事实的唯一权威。
+ *
+ * 组合顺序固定为挂载 → 开输出：播放核心视口由引擎在挂载时按视频显示尺寸下发，不在这里下发。
  *
  * 由界面在接线处创建并持有；Surface 会话只报生命周期与 Surface 有效性，播放引擎只提供
  * libmpv 操作。队列负责视频输出线程与计时，恢复策略（挂载上限、重挂上限）在本类。
  */
 internal class SurfaceMountRecovery(
-    /** 视频输出线程与计时：挂载、尺寸、开输出与分离都按投递顺序执行。 */
+    /** 视频输出线程与计时：挂载、开输出与分离都按投递顺序执行。 */
     private val queue: VideoOutputQueue,
     /** libmpv 挂载；Surface 已失效或引擎已释放时返回 false。 */
     private val mount: (Surface) -> Boolean,
     /** libmpv 分离：先关输出再撤窗口，最后摘挂载。 */
     private val detachOutput: () -> Unit,
-    /** libmpv 下发 Surface 尺寸。 */
-    private val resize: (Int, Int) -> Unit,
     /** libmpv 开窗口并恢复视频输出；只在视频输出线程上、仍实际挂载时调用。 */
     private val openOutput: () -> Unit,
     /** 可渲染事实变化：只有真的挂上或摘掉时才上报。 */
     private val onAvailabilityChanged: (Boolean) -> Unit = {},
-    /** 尺寸已经下发给播放核心：在视频输出线程上调用，切线程由调用方负责。 */
-    private val onSizeApplied: () -> Unit = {},
     private val onDiagnostic: (String) -> Unit = {},
 ) {
 
@@ -33,9 +31,6 @@ internal class SurfaceMountRecovery(
     /** 上报顺序与事实一致：锁内读最新挂载事实，与上次相同就不重复上报。 */
     private val availabilityLock = Any()
     private var reportedAvailable = false
-
-    private var width = 0
-    private var height = 0
 
     /** 是否有真正挂上、可渲染的 Surface；控制层的渲染可用性只认这里。 */
     val available: Boolean get() = state.hasMountedSurface()
@@ -54,7 +49,6 @@ internal class SurfaceMountRecovery(
                 if (mount(surface)) {
                     state.onMounted(surface)
                     publishAvailability()
-                    applySurfaceSize()
                     openMountedSurface(surface)
                 } else if (state.onSkipped(surface)) {
                     onDiagnostic("挂载: Surface 已失效，放弃这次挂载")
@@ -73,14 +67,6 @@ internal class SurfaceMountRecovery(
                 }
             },
         )
-    }
-
-    /** 记录尺寸；已挂载才下发，未挂载等挂载时补下，保证先挂载、再尺寸、再开输出。 */
-    fun setSurfaceSize(width: Int, height: Int) {
-        this.width = width
-        this.height = height
-        if (!state.hasMount()) return
-        dispatchSurfaceSize(width, height)
     }
 
     /** Surface 真正销毁：清掉挂载事实、作废未执行的开输出，再投递分离任务。 */
@@ -102,19 +88,6 @@ internal class SurfaceMountRecovery(
     /** 界面销毁：清挂载事实并上报不可渲染。 */
     fun release() {
         reset()
-    }
-
-    private fun applySurfaceSize() {
-        if (width <= 0 || height <= 0) return
-        dispatchSurfaceSize(width, height)
-    }
-
-    /** 下发尺寸；下发完成后再通知一次——按新视口重画必须排在这之后。 */
-    private fun dispatchSurfaceSize(width: Int, height: Int) {
-        queue.postSurfaceSize(width, height) { w, h ->
-            resize(w, h)
-            onSizeApplied()
-        }
     }
 
     /**
@@ -155,7 +128,6 @@ internal class SurfaceMountRecovery(
                 SurfaceMountState.RemountResult.Attached -> {
                     onDiagnostic("挂载: 视频输出线程恢复后重挂一次")
                     publishAvailability()
-                    applySurfaceSize()
                     openMountedSurface(surface)
                 }
                 SurfaceMountState.RemountResult.Rejected ->
