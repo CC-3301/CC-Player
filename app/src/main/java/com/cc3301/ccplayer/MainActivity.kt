@@ -195,9 +195,12 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback, PlayerActions
     private var playback: PlaybackService.LocalBinder? = null
     private var bound = false
 
+    /** 画面载体：视频显示尺寸推给它，缓冲按视频尺寸分配。 */
+    private var videoView: MpvTextureView? = null
+
     /**
-     * Surface 挂载恢复：三态、队列、超时、重挂、「挂载 → 尺寸 → 开输出」顺序与可渲染事实都归它。
-     * 队列负责视频输出线程与计时，恢复策略在恢复模块里。
+     * Surface 挂载恢复：三态、队列、超时、重挂与可渲染事实都归它。
+     * 队列负责视频输出线程与计时，恢复策略在恢复模块里；播放核心视口由引擎在挂载时下发。
      */
     private val surfaceRecovery by lazy {
         SurfaceMountRecovery(
@@ -209,26 +212,22 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback, PlayerActions
             ),
             mount = { surface -> playback?.engine?.attachSurface(surface) ?: false },
             detachOutput = { playback?.engine?.detachSurface() },
-            resize = { width, height -> playback?.engine?.setSurfaceSize(width, height) },
             openOutput = { playback?.engine?.startVideoOutput() },
             // 挂载可能落在视频输出线程上：控制层的渲染可用性仍在主线程收。
             onAvailabilityChanged = { available ->
                 runOnUiThread { playback?.controller?.setRenderSurfaceAvailable(available) }
             },
-            // 尺寸下发落在视频输出线程：几何变化的重绘仍在主线程收。
-            onSizeApplied = { runOnUiThread { playback?.controller?.onViewportSizeApplied() } },
             onDiagnostic = { message -> diagnostics.log { message } },
         )
     }
 
-    /** Surface 会话只报生命周期与 Surface 有效性；挂载、尺寸与可渲染事实归挂载恢复。 */
+    /** Surface 会话只报生命周期与 Surface 有效性；挂载与可渲染事实归挂载恢复。 */
     private val surfaceSession by lazy {
         SurfaceSession(
             attach = { surface ->
                 if (playback != null) surfaceRecovery.attach(surface)
             },
             detach = { surfaceRecovery.detach() },
-            resize = { width, height -> surfaceRecovery.setSurfaceSize(width, height) },
         )
     }
 
@@ -381,6 +380,10 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback, PlayerActions
                 // 屏上那一帧的比例；有效就更新，离页或新会话时由会话对象作废。
                 LaunchedEffect(playerScreen.targetSurface) {
                     sessionOrientation.onVideoAspectRatio(playerScreen.targetSurface.aspectRatio)
+                }
+                // 视频显示尺寸变了就把画面载体的缓冲钉过去：换目标时跟上，容器尺寸变化不参与。
+                LaunchedEffect(playerScreen.videoDisplaySize) {
+                    pushVideoBufferSize()
                 }
                 // 加载失败：提示并按入口代际决定要不要退回浏览页。
                 LaunchedEffect(Unit) {
@@ -1000,11 +1003,19 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback, PlayerActions
         attemptOpenHandover()
     }
 
-    override fun onSurfaceResized(width: Int, height: Int) {
-        surfaceSession.onSurfaceChanged(width, height)
+    override fun onViewAttached(view: MpvTextureView) {
+        videoView = view
+        pushVideoBufferSize()
     }
-    override fun onFrameDrawn() {
-        playback?.controller?.onPictureFrameDrawn()
+
+    /**
+     * 把视频显示尺寸推给画面载体：换目标时跟上；暂停态转屏由载体自己改回。
+     * 尺寸未知（还没拿到视频轨）时不推，载体沿用上次的值。
+     */
+    private fun pushVideoBufferSize() {
+        val view = videoView ?: return
+        val size = playerScreen.videoDisplaySize ?: return
+        view.setVideoBufferSize(size.first, size.second)
     }
 
     /** 播放页加载事实：入口事实与控制层事实合到一处，返回与顶栏共用。 */

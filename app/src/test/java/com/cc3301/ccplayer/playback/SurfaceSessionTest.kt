@@ -12,7 +12,6 @@ class SurfaceSessionTest {
 
     private val attached = mutableListOf<Surface>()
     private val operations = mutableListOf<String>()
-    private val resized = mutableListOf<Pair<Int, Int>>()
     private var detachCalls = 0
     private var surfaceValid = true
 
@@ -24,10 +23,6 @@ class SurfaceSessionTest {
         detach = {
             operations += "detach"
             detachCalls++
-        },
-        resize = { width, height ->
-            resized += width to height
-            operations += "resize"
         },
         isValid = { surfaceValid },
     )
@@ -72,18 +67,6 @@ class SurfaceSessionTest {
     }
 
     @Test
-    fun `surface size changes are forwarded`() {
-        val session = session()
-
-        session.onSurfaceCreated(testSurface())
-        session.onSurfaceChanged(1920, 1080)
-        session.onSurfaceChanged(1280, 720)
-
-        // 尺寸只转发：什么时候下发给播放核心由挂载恢复决定。
-        assertEquals(listOf(1920 to 1080, 1280 to 720), resized)
-    }
-
-    @Test
     fun `service reconnect reports the stored surface again`() {
         val session = session()
         val surface = testSurface()
@@ -105,9 +88,8 @@ class SurfaceSessionTest {
 
         // 窗口不可见与服务重连都不带 Surface 销毁回调：挂载与视频输出保持不动。
         session.onEngineAvailable()
-        session.onSurfaceChanged(1920, 1080)
 
-        assertEquals(listOf("attach", "resize"), operations)
+        assertEquals(listOf("attach"), operations)
         assertEquals(0, detachCalls)
         assertTrue(session.hasSurface)
     }
