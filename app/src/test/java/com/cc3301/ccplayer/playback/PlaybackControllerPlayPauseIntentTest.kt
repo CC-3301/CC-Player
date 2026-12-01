@@ -47,6 +47,22 @@ class PlaybackControllerPlayPauseIntentTest {
     }
 
     @Test
+    fun `首次加载期间引擎暂停回声不改播放意图`() {
+        openInitialLoading()
+
+        engine.reportPauseChanged(true)
+        assertFalse(controller.playPauseIntentPaused.value)
+        engine.reportPauseChanged(false)
+        assertFalse(controller.playPauseIntentPaused.value)
+
+        // 用户按键照常改写意图，就绪后按它收尾。
+        controller.togglePlayPause()
+        assertTrue(controller.playPauseIntentPaused.value)
+        engine.reportMediaLoaded()
+        assertEquals(PlaybackState.Paused, controller.state.value)
+    }
+
+    @Test
     fun `切集期间连按两次按最后一次意图收尾`() {
         openSwitching()
         assertFalse(controller.playPauseIntentPaused.value)

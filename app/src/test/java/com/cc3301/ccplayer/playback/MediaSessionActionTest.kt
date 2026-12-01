@@ -83,12 +83,12 @@ class MediaSessionActionTest {
 
     @Test
     fun `播放意图是继续时通知栏显示暂停`() {
-        assertEquals(MediaSessionAction.Pause, mediaSessionActionFor(pausedIntent = false))
+        assertEquals(MediaSessionAction.Pause, mediaSessionActionFor(playPauseIntentPaused = false))
     }
 
     @Test
     fun `播放意图是暂停时通知栏显示播放`() {
-        assertEquals(MediaSessionAction.Play, mediaSessionActionFor(pausedIntent = true))
+        assertEquals(MediaSessionAction.Play, mediaSessionActionFor(playPauseIntentPaused = true))
     }
 
     @Test

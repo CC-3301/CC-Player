@@ -125,8 +125,8 @@ class BackgroundPlaybackPolicyTest {
         policy.setBackgroundPlaybackEnabled(false)
         policy.setAppInForeground(false)
 
-        assertEquals(listOf(MediaSessionAction.Pause), policy.notificationActions(pausedIntent = false))
-        assertEquals(listOf(MediaSessionAction.Pause), policy.notificationActions(pausedIntent = true))
+        assertEquals(listOf(MediaSessionAction.Pause), policy.notificationActions(playPauseIntentPaused = false))
+        assertEquals(listOf(MediaSessionAction.Pause), policy.notificationActions(playPauseIntentPaused = true))
     }
 
     @Test
@@ -134,17 +134,17 @@ class BackgroundPlaybackPolicyTest {
         policy.setAppInForeground(true)
         assertEquals(
             listOf(MediaSessionAction.Previous, MediaSessionAction.Pause, MediaSessionAction.Next),
-            policy.notificationActions(pausedIntent = false),
+            policy.notificationActions(playPauseIntentPaused = false),
         )
         assertEquals(
             listOf(MediaSessionAction.Previous, MediaSessionAction.Play, MediaSessionAction.Next),
-            policy.notificationActions(pausedIntent = true),
+            policy.notificationActions(playPauseIntentPaused = true),
         )
 
         policy.setAppInForeground(false)
         assertEquals(
             listOf(MediaSessionAction.Previous, MediaSessionAction.Pause, MediaSessionAction.Next),
-            policy.notificationActions(pausedIntent = false),
+            policy.notificationActions(playPauseIntentPaused = false),
         )
     }
 
@@ -177,11 +177,11 @@ class BackgroundPlaybackPolicyTest {
 
         assertEquals(
             listOf(MediaSessionAction.Pause),
-            policy.notificationActions(pausedIntent = false),
+            policy.notificationActions(playPauseIntentPaused = false),
         )
         assertEquals(
             listOf(MediaSessionAction.Pause),
-            policy.notificationActions(pausedIntent = true),
+            policy.notificationActions(playPauseIntentPaused = true),
         )
     }
 }

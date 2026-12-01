@@ -205,13 +205,13 @@ class MediaNotificationTest {
     fun `后台关闭时通知栏只留暂停`() {
         val media = MediaFile(name = "a.mkv", location = "root/a.mkv")
 
-        listOf(false, true).forEach { pausedIntent ->
+        listOf(false, true).forEach { playPauseIntentPaused ->
             assertEquals(
-                "$pausedIntent",
+                "$playPauseIntentPaused",
                 listOf(MediaSessionAction.Pause),
                 content(
                     media = media,
-                    pausedIntent = pausedIntent,
+                    playPauseIntentPaused = playPauseIntentPaused,
                     blocksBackgroundPlayback = true,
                 ).actions,
             )
@@ -224,11 +224,11 @@ class MediaNotificationTest {
 
         assertEquals(
             listOf(MediaSessionAction.Previous, MediaSessionAction.Pause, MediaSessionAction.Next),
-            content(media = media, pausedIntent = false).actions,
+            content(media = media, playPauseIntentPaused = false).actions,
         )
         assertEquals(
             listOf(MediaSessionAction.Previous, MediaSessionAction.Play, MediaSessionAction.Next),
-            content(media = media, pausedIntent = true).actions,
+            content(media = media, playPauseIntentPaused = true).actions,
         )
     }
 
@@ -256,13 +256,13 @@ class MediaNotificationTest {
     private fun content(
         media: MediaFile?,
         progress: PlaybackProgress = PlaybackProgress(),
-        pausedIntent: Boolean = false,
+        playPauseIntentPaused: Boolean = false,
         blocksBackgroundPlayback: Boolean = false,
         coverFile: File? = null,
     ): MediaNotificationContent = mediaNotificationContent(
         media = media,
         progress = progress,
-        pausedIntent = pausedIntent,
+        playPauseIntentPaused = playPauseIntentPaused,
         blocksBackgroundPlayback = blocksBackgroundPlayback,
         coverFile = coverFile,
         fallbackTitle = "CC Player",

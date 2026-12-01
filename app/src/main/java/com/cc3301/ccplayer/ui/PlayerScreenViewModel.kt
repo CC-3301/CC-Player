@@ -189,7 +189,6 @@ class PlayerScreenViewModel : ViewModel() {
         val media = currentMedia
         return PlayerScreenState(
             progress = PlayerProgressFacts(
-                state = playbackStateValue,
                 playPauseIntentPaused = playPauseIntentPausedValue,
                 progress = progressValue,
                 seekPreviewMillis = seekPreviewMillisValue,

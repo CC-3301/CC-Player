@@ -45,8 +45,8 @@ class BackgroundPlaybackPolicy(
     }
 
     /** 通知栏动作集合：后台关闭时只剩暂停，播放键跟播放意图。 */
-    fun notificationActions(pausedIntent: Boolean): List<MediaSessionAction> = mediaNotificationActions(
-        pausedIntent = pausedIntent,
+    fun notificationActions(playPauseIntentPaused: Boolean): List<MediaSessionAction> = mediaNotificationActions(
+        playPauseIntentPaused = playPauseIntentPaused,
         blocksBackgroundPlayback = blocksBackgroundPlayback,
     )
 

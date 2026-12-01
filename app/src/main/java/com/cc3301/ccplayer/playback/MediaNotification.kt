@@ -25,7 +25,7 @@ data class MediaNotificationContent(
 fun mediaNotificationContent(
     media: MediaFile?,
     progress: PlaybackProgress,
-    pausedIntent: Boolean,
+    playPauseIntentPaused: Boolean,
     blocksBackgroundPlayback: Boolean,
     coverFile: File?,
     fallbackTitle: String,
@@ -35,7 +35,7 @@ fun mediaNotificationContent(
     positionMillis = progress.positionMillis,
     coverFile = coverFile,
     actions = mediaNotificationActions(
-        pausedIntent = pausedIntent,
+        playPauseIntentPaused = playPauseIntentPaused,
         blocksBackgroundPlayback = blocksBackgroundPlayback,
     ),
 )

@@ -909,7 +909,7 @@ fun PlayerScreen(
                 locked = locked,
             )
             Controls(
-                pausedIntent = playPauseIntentPaused,
+                playPauseIntentPaused = playPauseIntentPaused,
                 progress = progress,
                 seekPreviewMillis = seekPreviewMillis,
                 seekSettlement = seekSettlement,
@@ -1539,7 +1539,7 @@ private fun UnlockButton(onTap: () -> Unit, modifier: Modifier = Modifier) {
 
 @Composable
 private fun Controls(
-    pausedIntent: Boolean,
+    playPauseIntentPaused: Boolean,
     progress: PlaybackProgress,
     seekPreviewMillis: Long?,
     seekSettlement: SeekSettlement?,
@@ -1607,7 +1607,7 @@ private fun Controls(
             modifier = Modifier.padding(horizontal = PlayerSeekHorizontalInset),
         )
         PlayerIconBar(
-            playing = !pausedIntent,
+            playing = !playPauseIntentPaused,
             canGoPrevious = currentIndex > 0,
             canGoNext = currentIndex in 0 until playlist.lastIndex,
             phase = phase,

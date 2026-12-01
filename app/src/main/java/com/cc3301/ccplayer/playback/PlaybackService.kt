@@ -335,7 +335,7 @@ class PlaybackService : Service() {
         return mediaNotificationContent(
             media = media,
             progress = playbackController.progress.value,
-            pausedIntent = playbackController.playPauseIntentPaused.value,
+            playPauseIntentPaused = playbackController.playPauseIntentPaused.value,
             blocksBackgroundPlayback = backgroundPolicy.blocksBackgroundPlayback,
             coverFile = coverFile,
             fallbackTitle = getString(R.string.app_name),

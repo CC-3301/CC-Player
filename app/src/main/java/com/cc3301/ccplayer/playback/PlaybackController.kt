@@ -1077,7 +1077,9 @@ class PlaybackController(
         val targetAddress = media.playbackLocation.takeIf { it.startsWith("http") }?.substringBeforeLast("/") ?: "本地"
         diagnostics.log { "切集开始: ${media.name} | 目标地址: $targetAddress" }
         switchOriginIndex = _currentIndex.value
-        switchOriginPositionMillis = playedPositionMillis
+        // 首次加载还没有播放位置事件：起点取这次加载的起播位置（续播位置或 0），不能落回 0。
+        switchOriginPositionMillis =
+            if (loadPhase == LoadPhase.Initial) loadStartPositionMillis else playedPositionMillis
         switchOriginDurationMillis = playedDurationMillis
         switchOriginEnded = originAtEnd
         switchOriginSubtitleTracks = _subtitleTracks.value
@@ -1832,10 +1834,8 @@ class PlaybackController(
     override fun onPauseChanged(paused: Boolean) {
         if (!active) return
         when (loadPhase) {
-            // 首次加载中的暂停只记意图，正式状态等首帧就绪后再定。
-            LoadPhase.Initial -> this.paused = paused
-            // 切集、恢复与打开交接期间的暂停由控制层自己设置，忽略引擎回声。
-            LoadPhase.Switching, LoadPhase.Restoring, LoadPhase.Pending -> Unit
+            // 首次加载、切集、恢复与打开交接期间的引擎回声都不算播放意图：意图只由用户按键改写。
+            LoadPhase.Initial, LoadPhase.Switching, LoadPhase.Restoring, LoadPhase.Pending -> Unit
             LoadPhase.None -> {
                 // keep-open 播完后引擎会回一条暂停：预览与预览落定期间这不是用户意图，不能压状态。
                 if (paused && previewLandingInFlight()) {
