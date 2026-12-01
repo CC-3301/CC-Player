@@ -5,7 +5,6 @@ import com.cc3301.ccplayer.diagnostics.MemoryDiagnosticsSink
 import com.cc3301.ccplayer.library.MediaFile
 import com.cc3301.ccplayer.progress.FakePlaybackProgressRepository
 import com.cc3301.ccplayer.progress.MediaProgress
-import com.cc3301.ccplayer.ui.showPlayerBlackLayer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
@@ -2223,13 +2222,14 @@ class PlaybackControllerSwitchTest {
     private fun showsPicture(controller: PlaybackController): Boolean =
         controller.surfacePresentation.value.showsPicture
 
-    /** 界面按同一判据决定是否铺黑底；切集时屏上旧帧已有比例，不再盖黑。 */
+    /**
+     * 界面按同一判据决定是否铺黑底。
+     *
+     * 这里只关心「有没有画面、比例知不知道、是否在等方向」这三条：视口帧就绪由画面载体的帧回调
+     * 独占确认，控制器用例不模拟画面载体，因此按「当前几何已出过一帧」取其余条件。
+     */
     private fun blackLayer(controller: PlaybackController): Boolean =
-        showPlayerBlackLayer(
-            showsPicture(controller),
-            controller.surfacePresentation.value.aspectRatio,
-            orientationPending = false,
-        )
+        controller.picturePlacement.value.withViewportFrame().blackLayer
 
     private fun dispatch(controller: PlaybackController, action: MediaSessionAction) {
         dispatchMediaAction(
