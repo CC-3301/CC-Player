@@ -48,6 +48,24 @@ class PlaybackControllerSwitchTest {
     }
 
     @Test
+    fun `首次加载期间按下一集后取消，原片从续播位置恢复`() = runTest {
+        progress.records["root/ep1.mkv"] = MediaProgress("root/ep1.mkv", 30_000, 600_000, 0)
+        val controller = controller()
+        open(controller, "ep1.mkv", "ep2.mkv")
+        // 首开时续播位置已经成为这次加载的起点。
+        engine.reportFileLoaded()
+        assertEquals(PlaybackState.Loading, controller.state.value)
+
+        controller.next()
+        assertTrue(controller.cancelSwitch())
+
+        // 回退原片不能从 0 重开：起点是原目标实际的起播位置。
+        assertEquals(0, controller.currentIndex.value)
+        assertEquals(30_000L, controller.progress.value.positionMillis)
+        assertEquals(30_000L, engine.startedPositions.last())
+    }
+
+    @Test
     fun `首次加载期间按下一集从当前目标开始切集`() = runTest {
         val controller = controller()
         open(controller, "ep1.mkv", "ep2.mkv", "ep3.mkv")
@@ -1503,7 +1521,7 @@ class PlaybackControllerSwitchTest {
     }
 
     @Test
-    fun `pausing before the first frame keeps the initial load pending then paused`() = runTest {
+    fun `引擎暂停回声不改首开就绪后的播放状态`() = runTest {
         val controller = controller()
 
         open(controller, "ep1.mkv")
@@ -1513,8 +1531,9 @@ class PlaybackControllerSwitchTest {
         engine.reportFileLoaded()
         assertEquals(PlaybackState.Loading, controller.state.value)
 
+        // 回声不算播放意图：首帧就绪后照常起播。
         engine.reportFirstFrameReady()
-        assertEquals(PlaybackState.Paused, controller.state.value)
+        assertEquals(PlaybackState.Playing, controller.state.value)
     }
 
     @Test

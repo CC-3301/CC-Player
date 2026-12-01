@@ -32,8 +32,8 @@ enum class MediaSessionAction(
 }
 
 /** 通知栏播放/暂停按钮的动作：播放意图是暂停时显示播放，否则显示暂停。 */
-fun mediaSessionActionFor(pausedIntent: Boolean): MediaSessionAction =
-    if (pausedIntent) MediaSessionAction.Play else MediaSessionAction.Pause
+fun mediaSessionActionFor(playPauseIntentPaused: Boolean): MediaSessionAction =
+    if (playPauseIntentPaused) MediaSessionAction.Play else MediaSessionAction.Pause
 
 /** 媒体会话动作的可用性：后台关闭时只放行暂停，其余情况四个动作全部放行。 */
 fun mediaActionAllowed(
@@ -52,13 +52,13 @@ fun dispatchMediaAction(
 
 /** 通知栏动作集合：后台关闭时只保留暂停，其余情况为上一集、播放/暂停、下一集。 */
 fun mediaNotificationActions(
-    pausedIntent: Boolean,
+    playPauseIntentPaused: Boolean,
     blocksBackgroundPlayback: Boolean,
 ): List<MediaSessionAction> =
     if (blocksBackgroundPlayback) {
         listOf(MediaSessionAction.Pause)
     } else {
-        listOf(MediaSessionAction.Previous, mediaSessionActionFor(pausedIntent), MediaSessionAction.Next)
+        listOf(MediaSessionAction.Previous, mediaSessionActionFor(playPauseIntentPaused), MediaSessionAction.Next)
     }
 
 /** 拖动定位只在正常播放或暂停且未被加载阶段、后台策略限制时可用。 */

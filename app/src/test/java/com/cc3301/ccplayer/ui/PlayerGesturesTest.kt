@@ -143,14 +143,24 @@ class PlayerGesturesTest {
 
     @Test
     fun `加载阶段只拦旋转进度条与播放列表`() {
-        val blocked = setOf(PlayerAction.Rotate, PlayerAction.Seek, PlayerAction.Playlist)
+        // 加载阶段可点的动作逐项列举；旋转、进度条与播放列表不在其中。
+        val loadingAllowed = setOf(
+            PlayerAction.Back,
+            PlayerAction.Previous,
+            PlayerAction.Next,
+            PlayerAction.PlayPause,
+            PlayerAction.Volume,
+            PlayerAction.Lock,
+            PlayerAction.More,
+            PlayerAction.Subtitles,
+        )
 
         PlayerScreenPhase.entries.forEach { phase ->
+            val expected = if (phase == PlayerScreenPhase.Ready) PlayerAction.entries.toSet() else loadingAllowed
             PlayerAction.entries.forEach { action ->
-                val expected = phase == PlayerScreenPhase.Ready || action !in blocked
                 assertEquals(
                     "${phase.name}/${action.name}",
-                    expected,
+                    action in expected,
                     actionEnabled(
                         action,
                         interactive = true,
