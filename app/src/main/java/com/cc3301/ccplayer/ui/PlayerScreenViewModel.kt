@@ -15,6 +15,7 @@ import com.cc3301.ccplayer.playback.PicturePlacement
 import com.cc3301.ccplayer.playback.PlaybackState
 import com.cc3301.ccplayer.playback.SeekSettlement
 import com.cc3301.ccplayer.playback.SurfacePresentation
+import com.cc3301.ccplayer.playback.VideoDisplaySize
 import com.cc3301.ccplayer.settings.OrientationMode
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -41,7 +42,7 @@ class PlayerScreenViewModel : ViewModel() {
     private var currentIndexValue by mutableStateOf(-1)
     private var surfacePresentationValue by mutableStateOf(SurfacePresentation())
     private var picturePlacementValue by mutableStateOf(PicturePlacement())
-    private var videoDisplaySizeValue by mutableStateOf<Pair<Int, Int>?>(null)
+    private var videoDisplaySizeValue by mutableStateOf<VideoDisplaySize?>(null)
     private var menuFacts by mutableStateOf(PlayerMenuFacts())
     private var contentState by mutableStateOf(PlayerScreenContent())
     private var switchingValue by mutableStateOf(false)
@@ -73,7 +74,7 @@ class PlayerScreenViewModel : ViewModel() {
     val targetSurface: SurfacePresentation get() = surfacePresentationValue
 
     /** 视频显示尺寸：画面载体的缓冲按它分配；未知时为 null。 */
-    val videoDisplaySize: Pair<Int, Int>? get() = videoDisplaySizeValue
+    val videoDisplaySize: VideoDisplaySize? get() = videoDisplaySizeValue
 
     /** 加载失败事件：界面按它提示，并决定首次加载失败是否退回浏览页。 */
     val failures: SharedFlow<PlaybackFailure> = _failures.asSharedFlow()

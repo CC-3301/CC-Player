@@ -147,16 +147,16 @@ class PlaybackControllerVideoSizeTest {
     }
 
     @Test
-    fun `the reported video display size becomes the playback core viewport`() {
+    fun `the reported video display size is published as the viewport fact`() {
         open("ep1.mkv")
 
         engine.reportVideoSizeChanged(1280, 720)
 
-        assertEquals(listOf(1280 to 720), engine.surfaceSizes)
+        assertEquals(VideoDisplaySize(1280, 720), controller.videoDisplaySize.value)
     }
 
     @Test
-    fun `a new target reports its own display size and the viewport follows`() {
+    fun `a new target publishes its own display size`() {
         open("ep1.mkv", "ep2.mkv")
         engine.reportVideoSizeChanged(1280, 720)
         engine.reportMediaLoaded()
@@ -164,28 +164,18 @@ class PlaybackControllerVideoSizeTest {
         controller.next()
         engine.reportVideoSizeChanged(1920, 1080)
 
-        assertEquals(listOf(1280 to 720, 1920 to 1080), engine.surfaceSizes)
+        assertEquals(VideoDisplaySize(1920, 1080), controller.videoDisplaySize.value)
     }
 
     @Test
-    fun `the same display size reported again does not rewrite the viewport`() {
-        open("ep1.mkv")
-
-        engine.reportVideoSizeChanged(1280, 720)
-        engine.reportVideoSizeChanged(1280, 720)
-
-        assertEquals(listOf(1280 to 720), engine.surfaceSizes)
-    }
-
-    @Test
-    fun `container resizes do not touch the playback core viewport`() {
+    fun `container resizes do not touch the viewport fact`() {
         open("ep1.mkv")
         engine.reportVideoSizeChanged(1280, 720)
 
         controller.onPictureContainerResized(1600, 2560)
         controller.onPictureContainerResized(2560, 1600)
 
-        assertEquals(listOf(1280 to 720), engine.surfaceSizes)
+        assertEquals(VideoDisplaySize(1280, 720), controller.videoDisplaySize.value)
     }
 
     @Test

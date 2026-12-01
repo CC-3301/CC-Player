@@ -67,12 +67,11 @@ class PlaybackControllerPictureGeometryTest {
     @Test
     fun `容器尺寸变化不动播放核心视口`() = runTest {
         val controller = playingController()
-        val dispatched = engine.surfaceSizes.toList()
 
         controller.onPictureContainerResized(RESIZED_WIDTH, RESIZED_HEIGHT)
 
-        assertEquals(dispatched, engine.surfaceSizes)
-        assertEquals(listOf(1920 to 1080), engine.surfaceSizes)
+        // 视口只跟视频显示尺寸，容器怎么变都不改这一份事实。
+        assertEquals(VideoDisplaySize(1920, 1080), controller.videoDisplaySize.value)
     }
 
     @Test

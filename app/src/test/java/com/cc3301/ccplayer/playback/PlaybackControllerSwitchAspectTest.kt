@@ -16,7 +16,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 切集的画面比例时间点：目标首帧上屏即换比例，换矩形时重绘一次，失败回退仍用旧比例。
+ * 切集的画面比例时间点：目标首帧上屏即换比例，只换视图矩形、不重绘；失败回退仍用旧比例。
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class PlaybackControllerSwitchAspectTest {

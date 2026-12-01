@@ -24,28 +24,24 @@ class MpvTextureView(context: Context, attrs: AttributeSet? = null) :
     private var texture: SurfaceTexture? = null
 
     /** 视频显示尺寸：缓冲按它分配，视图尺寸变化改不回来。 */
-    private var videoBufferWidth = 0
-    private var videoBufferHeight = 0
+    private var videoDisplayWidth = 0
+    private var videoDisplayHeight = 0
 
     init {
         surfaceTextureListener = this
     }
 
-    /**
-     * 钉住缓冲尺寸：只认视频显示尺寸，宽高未知（<=0）时不设，避免把缓冲压成 0。
-     * 同一尺寸重复推送不再碰 SurfaceTexture。
-     */
-    fun setVideoBufferSize(width: Int, height: Int) {
-        if (width <= 0 || height <= 0) return
-        if (width == videoBufferWidth && height == videoBufferHeight) return
-        videoBufferWidth = width
-        videoBufferHeight = height
-        applyVideoBufferSize()
+    /** 把缓冲尺寸钉在视频显示尺寸上：同一尺寸重复推送不再碰 SurfaceTexture。 */
+    fun setVideoDisplaySize(width: Int, height: Int) {
+        if (width == videoDisplayWidth && height == videoDisplayHeight) return
+        videoDisplayWidth = width
+        videoDisplayHeight = height
+        applyVideoDisplaySize()
     }
 
     override fun onSurfaceTextureAvailable(surfaceTexture: SurfaceTexture, width: Int, height: Int) {
         // 新建的纹理默认缓冲也是视图尺寸：挂上就改回视频显示尺寸（已知时）。
-        applyVideoBufferSize()
+        applyVideoDisplaySize()
         callback?.onSurfaceReady(surfaceOf(surfaceTexture))
     }
 
@@ -57,7 +53,7 @@ class MpvTextureView(context: Context, attrs: AttributeSet? = null) :
      * 这里只按视频尺寸重新钉住缓冲、重绘视图，再让图层按新视图尺寸重建一次。
      */
     override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
-        applyVideoBufferSize()
+        applyVideoDisplaySize()
         invalidate()
         forceLayerRefresh()
     }
@@ -101,9 +97,10 @@ class MpvTextureView(context: Context, attrs: AttributeSet? = null) :
         return true
     }
 
-    private fun applyVideoBufferSize() {
-        if (videoBufferWidth <= 0 || videoBufferHeight <= 0) return
-        surfaceTexture?.setDefaultBufferSize(videoBufferWidth, videoBufferHeight)
+    /** 把默认缓冲设回视频显示尺寸；纹理刚建好时还不知道尺寸，这一次不设。 */
+    private fun applyVideoDisplaySize() {
+        if (videoDisplayWidth <= 0 || videoDisplayHeight <= 0) return
+        surfaceTexture?.setDefaultBufferSize(videoDisplayWidth, videoDisplayHeight)
     }
 
     private fun surfaceOf(surfaceTexture: SurfaceTexture): Surface {
