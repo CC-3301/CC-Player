@@ -3,6 +3,7 @@ package com.cc3301.ccplayer.ui
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.cc3301.ccplayer.playback.hasKnownVideoAspectRatio
 
 /**
  * 本次播放的转屏覆盖与会话比例。

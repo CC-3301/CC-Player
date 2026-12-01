@@ -3,6 +3,7 @@ package com.cc3301.ccplayer.ui
 import com.cc3301.ccplayer.library.MediaFile
 import com.cc3301.ccplayer.playback.DecodeMode
 import com.cc3301.ccplayer.playback.LoopMode
+import com.cc3301.ccplayer.playback.PicturePlacement
 import com.cc3301.ccplayer.playback.PlaybackProgress
 import com.cc3301.ccplayer.playback.PlaybackState
 import com.cc3301.ccplayer.playback.SeekSettlement
@@ -34,6 +35,8 @@ data class PlayerProgressFacts(
     /** 当前播放列表位置；没有条目时为 -1。 */
     val currentIndex: Int = -1,
     val surfacePresentation: SurfacePresentation = SurfacePresentation(),
+    /** 画面摆放结论：视图矩形与黑底都只从这里读。 */
+    val picturePlacement: PicturePlacement = PicturePlacement(),
     /** 当前目标是纯音频：只有这类目标使用封面层。 */
     val audioTarget: Boolean = false,
 )

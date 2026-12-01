@@ -52,6 +52,8 @@ interface PlayerActions {
 class PlayerScreenAccess(
     val surfaceCallback: MpvTextureView.Callback,
     val levelControls: PlayerLevelControls,
-    /** 视频区容器尺寸变了；画面视图矩形随比例变化不算。 */
-    val onPictureContainerResized: () -> Unit,
+    /** 视频区容器尺寸变了，单位像素；画面视图矩形随比例变化不算。 */
+    val onPictureContainerResized: (Int, Int) -> Unit,
+    /** 首次撤黑是否还在等屏幕转向视频方向。 */
+    val onOrientationWaitChanged: (Boolean) -> Unit,
 )

@@ -23,6 +23,8 @@ internal class SurfaceMountRecovery(
     private val openOutput: () -> Unit,
     /** 可渲染事实变化：只有真的挂上或摘掉时才上报。 */
     private val onAvailabilityChanged: (Boolean) -> Unit = {},
+    /** 尺寸已经下发给播放核心：在视频输出线程上调用，切线程由调用方负责。 */
+    private val onSizeApplied: () -> Unit = {},
     private val onDiagnostic: (String) -> Unit = {},
 ) {
 
@@ -78,7 +80,7 @@ internal class SurfaceMountRecovery(
         this.width = width
         this.height = height
         if (!state.hasMount()) return
-        queue.postSurfaceSize(width, height) { w, h -> resize(w, h) }
+        dispatchSurfaceSize(width, height)
     }
 
     /** Surface 真正销毁：清掉挂载事实、作废未执行的开输出，再投递分离任务。 */
@@ -104,7 +106,15 @@ internal class SurfaceMountRecovery(
 
     private fun applySurfaceSize() {
         if (width <= 0 || height <= 0) return
-        queue.postSurfaceSize(width, height) { w, h -> resize(w, h) }
+        dispatchSurfaceSize(width, height)
+    }
+
+    /** 下发尺寸；下发完成后再通知一次——按新视口重画必须排在这之后。 */
+    private fun dispatchSurfaceSize(width: Int, height: Int) {
+        queue.postSurfaceSize(width, height) { w, h ->
+            resize(w, h)
+            onSizeApplied()
+        }
     }
 
     /**

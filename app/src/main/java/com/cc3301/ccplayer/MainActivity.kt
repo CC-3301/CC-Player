@@ -151,7 +151,12 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback, PlayerActions
         PlayerScreenAccess(
             surfaceCallback = this,
             levelControls = PlayerLevelControls(volume = MediaVolumeControl(this)),
-            onPictureContainerResized = { playback?.controller?.onPictureContainerResized() },
+            onPictureContainerResized = { width, height ->
+                playback?.controller?.onPictureContainerResized(width, height)
+            },
+            onOrientationWaitChanged = { pending ->
+                playback?.controller?.setOrientationWaitPending(pending)
+            },
         )
     }
 
@@ -210,6 +215,8 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback, PlayerActions
             onAvailabilityChanged = { available ->
                 runOnUiThread { playback?.controller?.setRenderSurfaceAvailable(available) }
             },
+            // 尺寸下发落在视频输出线程：几何变化的重绘仍在主线程收。
+            onSizeApplied = { runOnUiThread { playback?.controller?.onViewportSizeApplied() } },
             onDiagnostic = { message -> diagnostics.log { message } },
         )
     }
@@ -995,6 +1002,9 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback, PlayerActions
 
     override fun onSurfaceResized(width: Int, height: Int) {
         surfaceSession.onSurfaceChanged(width, height)
+    }
+    override fun onFrameDrawn() {
+        playback?.controller?.onPictureFrameDrawn()
     }
 
     /** 播放页加载事实：入口事实与控制层事实合到一处，返回与顶栏共用。 */
