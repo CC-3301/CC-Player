@@ -1,5 +1,6 @@
 package com.cc3301.ccplayer.ui
 
+import com.cc3301.ccplayer.playback.hasKnownVideoAspectRatio
 import com.cc3301.ccplayer.settings.OrientationMode
 
 /**
