@@ -142,44 +142,21 @@ class PlayerGesturesTest {
     }
 
     @Test
-    fun `加载阶段按表格放行可点操作`() {
-        val initialLoading = setOf(
-            PlayerAction.Back,
-            PlayerAction.More,
-            PlayerAction.Subtitles,
-            PlayerAction.Volume,
-            PlayerAction.Lock,
-        )
-        val switchingOrRestoring = initialLoading + setOf(
-            PlayerAction.Previous,
-            PlayerAction.Next,
-        )
-        data class LoadingCase(
-            val name: String,
-            val phase: PlayerScreenPhase,
-            val allowed: Set<PlayerAction>,
-        )
-        val cases = listOf(
-            LoadingCase("未加载", PlayerScreenPhase.Ready, PlayerAction.entries.toSet()),
-            LoadingCase("准备中", PlayerScreenPhase.Preparing, initialLoading),
-            LoadingCase("等待接手", PlayerScreenPhase.AwaitingHandover, initialLoading),
-            LoadingCase("首次加载", PlayerScreenPhase.Loading, initialLoading),
-            LoadingCase("切集", PlayerScreenPhase.Switching, switchingOrRestoring),
-            LoadingCase("恢复原片", PlayerScreenPhase.Restoring, switchingOrRestoring),
-        )
+    fun `加载阶段只拦旋转进度条与播放列表`() {
+        val blocked = setOf(PlayerAction.Rotate, PlayerAction.Seek, PlayerAction.Playlist)
 
-        cases.forEach { case ->
+        PlayerScreenPhase.entries.forEach { phase ->
             PlayerAction.entries.forEach { action ->
-                val expected = action in case.allowed
+                val expected = phase == PlayerScreenPhase.Ready || action !in blocked
                 assertEquals(
-                    "${case.name}/${action.name}",
+                    "${phase.name}/${action.name}",
                     expected,
                     actionEnabled(
                         action,
                         interactive = true,
                         canGoPrevious = true,
                         canGoNext = true,
-                        phase = case.phase,
+                        phase = phase,
                     ),
                 )
             }
@@ -190,6 +167,24 @@ class PlayerGesturesTest {
         assertFalse(actionEnabled(PlayerAction.Next, true, true, false, PlayerScreenPhase.Ready))
         assertTrue(actionEnabled(PlayerAction.Previous, true, true, false, PlayerScreenPhase.Ready))
         assertTrue(actionEnabled(PlayerAction.Next, true, false, true, PlayerScreenPhase.Ready))
+    }
+
+    @Test
+    fun `传输键在任何加载阶段都可点`() {
+        listOf(
+            PlayerScreenPhase.Preparing,
+            PlayerScreenPhase.AwaitingHandover,
+            PlayerScreenPhase.Loading,
+            PlayerScreenPhase.Switching,
+            PlayerScreenPhase.Restoring,
+        ).forEach { phase ->
+            listOf(PlayerAction.PlayPause, PlayerAction.Previous, PlayerAction.Next).forEach { action ->
+                assertTrue(
+                    "${action.name}/${phase.name}",
+                    actionEnabled(action, true, true, true, phase),
+                )
+            }
+        }
     }
 
     @Test
@@ -224,10 +219,10 @@ class PlayerGesturesTest {
     }
 
     @Test
-    fun `切集与恢复期间播放暂停按不可用外观置灰并拦截`() {
+    fun `切集与恢复期间播放暂停可点`() {
         listOf(PlayerScreenPhase.Switching, PlayerScreenPhase.Restoring).forEach { phase ->
-            assertFalse(actionAllowed(PlayerAction.PlayPause, phase))
-            assertFalse(actionEnabled(PlayerAction.PlayPause, true, true, true, phase))
+            assertTrue(actionAllowed(PlayerAction.PlayPause, phase))
+            assertTrue(actionEnabled(PlayerAction.PlayPause, true, true, true, phase))
         }
     }
 

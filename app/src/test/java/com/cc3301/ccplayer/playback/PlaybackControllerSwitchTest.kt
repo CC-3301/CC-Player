@@ -48,6 +48,25 @@ class PlaybackControllerSwitchTest {
     }
 
     @Test
+    fun `首次加载期间按下一集从当前目标开始切集`() = runTest {
+        val controller = controller()
+        open(controller, "ep1.mkv", "ep2.mkv", "ep3.mkv")
+
+        // 首个目标还没就绪：下一集从当前目标前移一格，原来那次加载作废。
+        controller.next()
+
+        assertEquals(1, controller.currentIndex.value)
+        assertTrue(controller.switching.value)
+        assertEquals(listOf("root/ep1.mkv", "root/ep2.mkv"), engine.startedUrls)
+
+        engine.reportMediaLoaded()
+
+        assertEquals(PlaybackState.Playing, controller.state.value)
+        assertEquals(1, controller.currentIndex.value)
+        assertFalse(controller.switching.value)
+    }
+
+    @Test
     fun `a first frame within the buffer delay never shows the indicator`() = runTest {
         val controller = controller()
 
@@ -1812,16 +1831,14 @@ class PlaybackControllerSwitchTest {
     }
 
     @Test
-    fun `previous and next are ignored while the initial load is in flight`() = runTest {
+    fun `播放列表选择在首次加载期间不动作`() = runTest {
         val controller = controller()
 
         open(controller, "ep1.mkv", "ep2.mkv")
-        controller.next()
-        controller.previous()
         controller.playAt(1)
         controller.play(MediaFile(name = "ep2.mkv", location = "root/ep2.mkv"))
 
-        // 首次缓冲期间只允许返回：不会转到切集路径。
+        // 播放列表条目只在就绪时可用：首次加载期间不动作，也不转入切集。
         assertEquals(listOf("root/ep1.mkv"), engine.startedUrls)
         assertEquals(0, controller.currentIndex.value)
         assertFalse(controller.switching.value)
@@ -1966,16 +1983,12 @@ class PlaybackControllerSwitchTest {
 
     @Test
     fun `切集期间按一次播放键记下的暂停意图在就绪后生效`() = runTest {
-        val sink = MemoryDiagnosticsSink()
-        val controller = playingControllerWithDiagnostics(sink)
+        val controller = playingController("ep1.mkv", "ep2.mkv")
         val resumeCallsBefore = engine.resumeCalls
 
         controller.next()
         assertEquals(PlaybackState.Loading, controller.state.value)
         controller.togglePlayPause()
-
-        // 这一击在切集期就被记下：切集加载中的播放/暂停不落到「未就绪，不动作」。
-        assertTrue(sink.lines.any { it.contains("切集期间播放键: 排队暂停") })
 
         engine.reportFileLoaded()
         engine.reportFirstFrameReady()
@@ -2227,11 +2240,7 @@ class PlaybackControllerSwitchTest {
         controller.picturePlacement.value.blackLayer
 
     private fun dispatch(controller: PlaybackController, action: MediaSessionAction) {
-        dispatchMediaAction(
-            action,
-            controller.state.value,
-            controller.switching.value,
-        ) { it.applyTo(controller) }
+        dispatchMediaAction(action) { it.applyTo(controller) }
     }
 
     /** 控制层用即时调度，对齐生产的主线程 immediate。 */

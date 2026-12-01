@@ -125,8 +125,8 @@ class BackgroundPlaybackPolicyTest {
         policy.setBackgroundPlaybackEnabled(false)
         policy.setAppInForeground(false)
 
-        assertEquals(listOf(MediaSessionAction.Pause), policy.notificationActions(PlaybackState.Playing))
-        assertEquals(listOf(MediaSessionAction.Pause), policy.notificationActions(PlaybackState.Paused))
+        assertEquals(listOf(MediaSessionAction.Pause), policy.notificationActions(pausedIntent = false))
+        assertEquals(listOf(MediaSessionAction.Pause), policy.notificationActions(pausedIntent = true))
     }
 
     @Test
@@ -134,44 +134,27 @@ class BackgroundPlaybackPolicyTest {
         policy.setAppInForeground(true)
         assertEquals(
             listOf(MediaSessionAction.Previous, MediaSessionAction.Pause, MediaSessionAction.Next),
-            policy.notificationActions(PlaybackState.Playing),
+            policy.notificationActions(pausedIntent = false),
         )
         assertEquals(
             listOf(MediaSessionAction.Previous, MediaSessionAction.Play, MediaSessionAction.Next),
-            policy.notificationActions(PlaybackState.Paused),
+            policy.notificationActions(pausedIntent = true),
         )
 
         policy.setAppInForeground(false)
         assertEquals(
             listOf(MediaSessionAction.Previous, MediaSessionAction.Pause, MediaSessionAction.Next),
-            policy.notificationActions(PlaybackState.Playing),
+            policy.notificationActions(pausedIntent = false),
         )
     }
 
     @Test
-    fun `目标加载期间通知栏保留上下集与播放暂停`() {
-        policy.setAppInForeground(true)
-
-        assertEquals(
-            listOf(MediaSessionAction.Previous, MediaSessionAction.Play, MediaSessionAction.Next),
-            policy.notificationActions(
-                PlaybackState.Loading,
-                initialLoading = false,
-            ),
-        )
-    }
-
-    @Test
-    fun `服务下发链路先按加载阶段过滤再按后台策略过滤`() {
+    fun `服务下发链路只按后台策略过滤`() {
         policy.setAppInForeground(true)
         val applied = mutableListOf<MediaSessionAction>()
 
         MediaSessionAction.entries.forEach { action ->
-            dispatchMediaAction(
-                action,
-                state = PlaybackState.Loading,
-                switching = true,
-            ) { allowedAction ->
+            dispatchMediaAction(action) { allowedAction ->
                 policy.dispatch(allowedAction) { passed -> applied += passed }
             }
         }
@@ -194,30 +177,11 @@ class BackgroundPlaybackPolicyTest {
 
         assertEquals(
             listOf(MediaSessionAction.Pause),
-            policy.notificationActions(
-                PlaybackState.Loading,
-                initialLoading = false,
-            ),
+            policy.notificationActions(pausedIntent = false),
         )
         assertEquals(
             listOf(MediaSessionAction.Pause),
-            policy.notificationActions(
-                PlaybackState.Loading,
-                initialLoading = true,
-            ),
-        )
-    }
-
-    @Test
-    fun `首次加载期间通知栏不显示动作`() {
-        policy.setAppInForeground(true)
-
-        assertEquals(
-            emptyList<MediaSessionAction>(),
-            policy.notificationActions(
-                PlaybackState.Loading,
-                initialLoading = true,
-            ),
+            policy.notificationActions(pausedIntent = true),
         )
     }
 }

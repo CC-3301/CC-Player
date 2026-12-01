@@ -82,15 +82,13 @@ class MediaSessionActionTest {
     }
 
     @Test
-    fun `the toggle shows pause while the media plays`() {
-        assertEquals(MediaSessionAction.Pause, mediaSessionActionFor(PlaybackState.Playing))
+    fun `播放意图是继续时通知栏显示暂停`() {
+        assertEquals(MediaSessionAction.Pause, mediaSessionActionFor(pausedIntent = false))
     }
 
     @Test
-    fun `the toggle shows play in every state that is not playing`() {
-        val states = listOf(PlaybackState.Idle, PlaybackState.Loading, PlaybackState.Paused, PlaybackState.Ended)
-
-        assertEquals(List(states.size) { MediaSessionAction.Play }, states.map(::mediaSessionActionFor))
+    fun `播放意图是暂停时通知栏显示播放`() {
+        assertEquals(MediaSessionAction.Play, mediaSessionActionFor(pausedIntent = true))
     }
 
     @Test
@@ -108,64 +106,34 @@ class MediaSessionActionTest {
     }
 
     @Test
-    fun `media actions follow the loading stage`() {
-        val stages = listOf(
-            false to MediaSessionAction.entries.associateWith { true },
-            true to MediaSessionAction.entries.associateWith { false },
-        )
-
-        stages.forEach { (initialLoading, expected) ->
-            val actual = MediaSessionAction.entries.associateWith {
-                mediaActionAllowed(it, initialLoading = initialLoading)
-            }
-            assertEquals("initialLoading=$initialLoading", expected, actual)
+    fun `媒体动作只在后台关闭时收窄到暂停`() {
+        MediaSessionAction.entries.forEach { action ->
+            assertTrue(action.name, mediaActionAllowed(action))
+            assertEquals(
+                action.name,
+                action == MediaSessionAction.Pause,
+                mediaActionAllowed(action, blocksBackgroundPlayback = true),
+            )
         }
     }
 
     @Test
-    fun `dispatch lets play and next through while the target is loading`() {
-        val applied = mutableListOf<MediaSessionAction>()
-
-        dispatchMediaAction(
-            MediaSessionAction.Play,
-            state = PlaybackState.Paused,
-            switching = true,
-        ) { applied += it }
-        dispatchMediaAction(
-            MediaSessionAction.Next,
-            state = PlaybackState.Paused,
-            switching = true,
-        ) { applied += it }
-
-        assertEquals(listOf(MediaSessionAction.Play, MediaSessionAction.Next), applied)
-    }
-
-    @Test
-    fun `dispatch blocks every action during the initial load`() {
+    fun `dispatch 不按加载阶段收窄动作`() {
         val applied = mutableListOf<MediaSessionAction>()
 
         MediaSessionAction.entries.forEach { action ->
-            dispatchMediaAction(
-                action,
-                state = PlaybackState.Loading,
-                switching = false,
-            ) { applied += it }
+            dispatchMediaAction(action) { applied += it }
         }
 
-        assertTrue(applied.isEmpty())
+        assertEquals(MediaSessionAction.entries, applied)
     }
 
     @Test
-    fun `dispatch keeps pause while background playback is blocked during loading gates`() {
+    fun `dispatch 在后台关闭时只放行暂停`() {
         val applied = mutableListOf<MediaSessionAction>()
 
         MediaSessionAction.entries.forEach { action ->
-            dispatchMediaAction(
-                action,
-                state = PlaybackState.Loading,
-                switching = false,
-                blocksBackgroundPlayback = true,
-            ) { applied += it }
+            dispatchMediaAction(action, blocksBackgroundPlayback = true) { applied += it }
         }
 
         assertEquals(listOf(MediaSessionAction.Pause), applied)
