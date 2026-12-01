@@ -59,17 +59,6 @@ class SurfaceRemountRecoveryTest {
     }
 
     @Test
-    fun `视口尺寸不由挂载恢复下发`() {
-        val recovery = recovery(queue())
-
-        recovery.attach(surface)
-        runPending()
-
-        // 只有挂载与开输出：播放核心视口固定为视频显示尺寸，由引擎在挂载时自己下发。
-        assertEquals(listOf("mount", "output"), events)
-    }
-
-    @Test
     fun `分离清掉挂载事实并投递分离任务`() {
         val recovery = recovery(queue())
         recovery.attach(surface)

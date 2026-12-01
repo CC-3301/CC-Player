@@ -1,0 +1,64 @@
+package com.cc3301.ccplayer.playback
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+/** 播放核心视口：视频显示尺寸成对发布，读取方只读一个不可变引用。 */
+class VideoViewportTest {
+
+    private val viewport = VideoViewport()
+
+    @Test
+    fun `只有一个分量到达时不发布视口`() {
+        assertNull(viewport.onDisplayWidth(1280))
+        assertNull(viewport.size)
+    }
+
+    @Test
+    fun `两个分量到齐时成对发布并给出要下发的尺寸`() {
+        viewport.onDisplayWidth(1280)
+
+        assertEquals(VideoDisplaySize(1280, 720), viewport.onDisplayHeight(720))
+        assertEquals(VideoDisplaySize(1280, 720), viewport.size)
+    }
+
+    @Test
+    fun `同一尺寸重复到达不再给出要下发的尺寸`() {
+        viewport.onDisplayWidth(1280)
+        viewport.onDisplayHeight(720)
+
+        assertNull(viewport.onDisplayWidth(1280))
+        assertNull(viewport.onDisplayHeight(720))
+        assertEquals(VideoDisplaySize(1280, 720), viewport.size)
+    }
+
+    @Test
+    fun `两个分量都换成新尺寸后发布新视口`() {
+        viewport.onDisplayWidth(1280)
+        viewport.onDisplayHeight(720)
+
+        viewport.onDisplayWidth(1920)
+        assertEquals(VideoDisplaySize(1920, 1080), viewport.onDisplayHeight(1080))
+        assertEquals(VideoDisplaySize(1920, 1080), viewport.size)
+    }
+
+    @Test
+    fun `非正分量不发布视口`() {
+        viewport.onDisplayWidth(1280)
+
+        assertNull(viewport.onDisplayHeight(0))
+        assertNull(viewport.size)
+    }
+
+    @Test
+    fun `视口比例按显示尺寸算`() {
+        viewport.onDisplayWidth(1080)
+
+        assertEquals(1080.0 / 1920.0, viewport.onDisplayHeight(1920)!!.aspectRatio, TOLERANCE)
+    }
+
+    private companion object {
+        const val TOLERANCE = 0.0001
+    }
+}

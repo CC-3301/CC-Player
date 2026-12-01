@@ -316,13 +316,6 @@ class FakePlaybackEngine : PlaybackEngine {
         attachedSurface = null
     }
 
-    /** 下发给播放核心的视口尺寸：视口固定为视频显示尺寸，容器尺寸变化不下发。 */
-    val surfaceSizes = mutableListOf<Pair<Int, Int>>()
-
-    override fun setSurfaceSize(width: Int, height: Int) {
-        surfaceSizes += width to height
-    }
-
     override fun release() = Unit
 
     /** 当前目标是否有视频轨；纯音频没有可等待的新视频帧。 */

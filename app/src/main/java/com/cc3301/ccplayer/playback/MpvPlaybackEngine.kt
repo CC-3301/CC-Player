@@ -122,23 +122,8 @@ class MpvPlaybackEngine(
     @Volatile
     private var durationSeconds = 0.0
 
-    /**
-     * mpv 事件线程写；视频显示尺寸，已按旋转元数据校正。
-     *
-     * 视频区按这对尺寸解析比例，播放核心视口与画面载体缓冲也只取它。
-     */
-    @Volatile
-    private var videoDisplayWidth = 0
-
-    @Volatile
-    private var videoDisplayHeight = 0
-
-    /** 播放核心视口尺寸：视频显示尺寸，挂载时重下，不随容器变化。 */
-    @Volatile
-    private var viewportWidth = 0
-
-    @Volatile
-    private var viewportHeight = 0
+    /** 播放核心视口：只存视频显示尺寸这一份事实，成对发布。 */
+    private val viewport = VideoViewport()
 
     /** seek 归属状态始终维护；开关只决定是否读属性与拼日志。 */
     private val seekDiagnostics = MpvSeekDiagnostics(
@@ -436,8 +421,9 @@ class MpvPlaybackEngine(
         if (released || !surface.isValid) return false
         MPVLib.attachSurface(surface)
         surfaceMounted = true
-        // 挂载是尺寸的三个下发时机之一：新 Surface 上先按已知显示尺寸重下一遍。
-        applySurfaceViewport()
+        // 挂载顺序：attachSurface → android-surface-size → force-window。
+        // 此时还没有显示尺寸不算缺失：首次进页的挂载早于加载，尺寸成对到达时再补写一次。
+        writePlaybackViewport()
         return true
     }
 
@@ -610,24 +596,29 @@ class MpvPlaybackEngine(
     }
 
     /**
-     * 下发播放核心视口：只接受视频显示尺寸，与容器尺寸无关。
+     * 把播放核心视口写进窗口尺寸：只取视频显示尺寸这份事实，与容器尺寸无关。
      *
-     * 记下来供挂载时重下，保持「挂载 → 尺寸 → 开输出」的顺序。
+     * 两个调用点：挂载（队列空闲时与 attachSurface 同处当场执行，否则在视频输出线程）与
+     * 尺寸到达（投递到视频输出线程）。写的是视口选项、不碰 Surface 句柄，属性访问可跨线程，
+     * 因此不改变 ADR-0019 的挂载与分离投递顺序。
      */
-    override fun setSurfaceSize(width: Int, height: Int) {
-        if (released || width <= 0 || height <= 0) return
-        viewportWidth = width
-        viewportHeight = height
-        applySurfaceViewport()
+    private fun writePlaybackViewport() {
+        if (released) return
+        val size = viewport.size ?: return
+        MPVLib.setPropertyString("android-surface-size", "${size.width}x${size.height}")
     }
 
-    /** 把播放核心视口钉成已记下的视频显示尺寸；尚未拿到尺寸就不下发。 */
-    private fun applySurfaceViewport() {
-        if (released) return
-        val width = viewportWidth
-        val height = viewportHeight
-        if (width <= 0 || height <= 0) return
-        MPVLib.setPropertyString("android-surface-size", "${width}x$height")
+    /**
+     * 显示尺寸到达：已挂载就补写一次视口，未挂载的由挂载那一步按当时的事实下发。
+     *
+     * 属性设置与挂载、分离同在视频输出线程上按投递顺序执行，不插入分离序列：
+     * 排队落在分离之后时只更新下一次挂载要用的视口值，下一次挂载会按当时的事实重下一遍。
+     */
+    private fun postPlaybackViewport() {
+        postVideoOutput {
+            if (!surfaceMounted) return@postVideoOutput
+            writePlaybackViewport()
+        }
     }
 
     /**
@@ -919,15 +910,19 @@ class MpvPlaybackEngine(
     override fun eventProperty(property: String) = Unit
 
     override fun eventProperty(property: String, value: Long) {
-        when (property) {
-            DWIDTH_PROPERTY -> videoDisplayWidth = value.toInt()
-            DHEIGHT_PROPERTY -> videoDisplayHeight = value.toInt()
+        val changed = when (property) {
+            DWIDTH_PROPERTY -> viewport.onDisplayWidth(value.toInt())
+            DHEIGHT_PROPERTY -> viewport.onDisplayHeight(value.toInt())
             else -> return
         }
+        // 视口只按显示尺寸发布：成对变化就下发一次，首次成对就是挂载时缺的那一次补写。
+        if (changed != null) postPlaybackViewport()
+        // 加载归属只决定要不要上报比例：尺寸缺归属时视口事实照样成立。
         // 尺寸属于产生它的那次加载：在途加载优先，其次才是已打开的文件。
         // 没有加载归属的尺寸不上报，旧目标迟到的尺寸不能带偏方向。
+        val size = viewport.size ?: return
         val token = loadCoordinator.pendingLoadToken() ?: loadCoordinator.currentLoadedToken() ?: return
-        listener?.onVideoSizeChanged(videoDisplayWidth, videoDisplayHeight, token)
+        listener?.onVideoSizeChanged(size.width, size.height, token)
     }
 
     override fun eventProperty(property: String, value: Double) {

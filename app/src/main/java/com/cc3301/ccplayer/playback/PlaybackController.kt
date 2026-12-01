@@ -235,12 +235,13 @@ class PlaybackController(
     val videoAspectRatio: StateFlow<Double?> = _videoAspectRatio.asStateFlow()
 
     /**
-     * 视频显示尺寸：播放核心视口与画面载体缓冲都取它；未知时为 null。
+     * 视频显示尺寸：画面载体的缓冲按它分配；未知时为 null。
      *
+     * 播放核心视口由引擎自己按同一份事实下发，这里只把上报的尺寸转给界面，不回灌引擎。
      * 只由引擎上报的显示尺寸写入，容器尺寸变化不影响它。
      */
-    private val _videoDisplaySize = MutableStateFlow<Pair<Int, Int>?>(null)
-    val videoDisplaySize: StateFlow<Pair<Int, Int>?> = _videoDisplaySize.asStateFlow()
+    private val _videoDisplaySize = MutableStateFlow<VideoDisplaySize?>(null)
+    val videoDisplaySize: StateFlow<VideoDisplaySize?> = _videoDisplaySize.asStateFlow()
 
     /** 切集起点屏幕上的原片比例；原片画面还在时视频区按它绘制。 */
     private val originAspectRatio: Double?
@@ -2972,13 +2973,9 @@ class PlaybackController(
         // 否则会在新目标上屏后拿旧比例重判一次方向。
         val current = generation ?: return
         if (!current.accepts(loadToken, null)) return
-        _videoAspectRatio.value = width.toDouble() / height
-        // 视口固定为视频显示尺寸：拿到新尺寸就下发一次，换目标由新目标的尺寸覆盖。
-        val size = width to height
-        if (_videoDisplaySize.value != size) {
-            _videoDisplaySize.value = size
-            engine.setSurfaceSize(width, height)
-        }
+        val size = VideoDisplaySize(width, height)
+        _videoDisplaySize.value = size
+        _videoAspectRatio.value = size.aspectRatio
         // 屏上仍是原片画面时比例不跟着换；目标画面接管后才用这个新比例。
         settlePresentation()
     }

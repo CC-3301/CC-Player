@@ -116,12 +116,6 @@ interface PlaybackEngine {
 
     fun detachSurface()
 
-    /**
-     * 下发播放核心视口：只接受视频显示尺寸，与容器尺寸无关。
-     * 引擎记下这份尺寸，Surface 挂载时重下一遍。
-     */
-    fun setSurfaceSize(width: Int, height: Int)
-
     /** 释放引擎持有的全部原生资源。 */
     fun release()
 
