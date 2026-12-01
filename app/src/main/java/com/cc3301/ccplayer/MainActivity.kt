@@ -112,7 +112,6 @@ import com.cc3301.ccplayer.ui.mediaFailureText
 import com.cc3301.ccplayer.ui.notificationOpenAction
 import com.cc3301.ccplayer.ui.playerBackAction
 import com.cc3301.ccplayer.ui.playerTopBarBackEndsPlayback
-import com.cc3301.ccplayer.ui.onPlayPauseClick
 import com.cc3301.ccplayer.ui.relativeSeekTarget
 import com.cc3301.ccplayer.ui.screenOrientationMode
 import com.cc3301.ccplayer.ui.theme.CcPlayerTheme
@@ -669,7 +668,7 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback, PlayerActions
     }
 
     override fun playPause() {
-        playback?.controller?.onPlayPauseClick()
+        playback?.controller?.togglePlayPause()
             ?: diagnostics.log { "播放键未执行: 播放会话已断开" }
     }
 

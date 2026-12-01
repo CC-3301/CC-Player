@@ -121,7 +121,7 @@ class PlaybackService : Service() {
                 val state = playbackController.state.value
                 // 加载/切集阶段也可能已经被用户按了暂停：按播放意图判断，不只看状态。
                 state == PlaybackState.Paused || state == PlaybackState.Ended ||
-                    playbackController.playPauseIntentPaused
+                    playbackController.playPauseIntentPaused.value
             },
         )
         audioFocus = AudioFocusRequester(this) { change ->
@@ -146,7 +146,9 @@ class PlaybackService : Service() {
                 playbackController.restoring,
                 playbackController.currentIndex,
                 playbackController.playlist,
-            ) { _, _, _, _, _ -> Unit }.collect { requestRefresh() }
+            ) { _, _, _, _, _ -> Unit }
+                .combine(playbackController.playPauseIntentPaused) { _, _ -> Unit }
+                .collect { requestRefresh() }
         }
         stateScope.launch {
             combine(
@@ -278,13 +280,11 @@ class PlaybackService : Service() {
         }
     }
 
-    /** 按策略决定通知栏动作是否执行；首次加载、目标加载与恢复期间按可用性拦截。 */
+    /** 按策略决定通知栏动作是否执行；加载阶段不参与拦截。 */
     private fun dispatch(action: MediaSessionAction) {
         val controller = playbackController
         dispatchMediaAction(
             action,
-            controller.state.value,
-            controller.switching.value,
             blocksBackgroundPlayback = backgroundPolicy.blocksBackgroundPlayback,
         ) { allowedAction ->
             backgroundPolicy.dispatch(allowedAction) { passed -> passed.applyTo(controller) }
@@ -332,13 +332,10 @@ class PlaybackService : Service() {
     }
 
     private fun notificationContent(media: MediaFile?, coverFile: File?): MediaNotificationContent {
-        val state = playbackController.state.value
-        val switching = playbackController.switching.value
         return mediaNotificationContent(
-            state = state,
             media = media,
             progress = playbackController.progress.value,
-            initialLoading = isInitialLoading(state, switching),
+            playPauseIntentPaused = playbackController.playPauseIntentPaused.value,
             blocksBackgroundPlayback = backgroundPolicy.blocksBackgroundPlayback,
             coverFile = coverFile,
             fallbackTitle = getString(R.string.app_name),

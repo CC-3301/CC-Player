@@ -140,7 +140,6 @@ import com.cc3301.ccplayer.playback.hasKnownVideoAspectRatio
 import com.cc3301.ccplayer.playback.LoopMode
 import com.cc3301.ccplayer.playback.PlaybackController
 import com.cc3301.ccplayer.playback.PlaybackProgress
-import com.cc3301.ccplayer.playback.PlaybackState
 import com.cc3301.ccplayer.playback.SeekSettlement
 import com.cc3301.ccplayer.playback.SleepTimerOption
 import com.cc3301.ccplayer.playback.SleepTimerState
@@ -436,7 +435,7 @@ fun PlayerScreen(
     val progressFacts = session.progress
     val menuFacts = session.menu
     val phase = session.loading.phase
-    val state = progressFacts.state
+    val playPauseIntentPaused = progressFacts.playPauseIntentPaused
     val progress = progressFacts.progress
     val seekPreviewMillis = progressFacts.seekPreviewMillis
     val seekSettlement = progressFacts.seekSettlement
@@ -910,7 +909,7 @@ fun PlayerScreen(
                 locked = locked,
             )
             Controls(
-                state = state,
+                playPauseIntentPaused = playPauseIntentPaused,
                 progress = progress,
                 seekPreviewMillis = seekPreviewMillis,
                 seekSettlement = seekSettlement,
@@ -1540,7 +1539,7 @@ private fun UnlockButton(onTap: () -> Unit, modifier: Modifier = Modifier) {
 
 @Composable
 private fun Controls(
-    state: PlaybackState,
+    playPauseIntentPaused: Boolean,
     progress: PlaybackProgress,
     seekPreviewMillis: Long?,
     seekSettlement: SeekSettlement?,
@@ -1608,7 +1607,7 @@ private fun Controls(
             modifier = Modifier.padding(horizontal = PlayerSeekHorizontalInset),
         )
         PlayerIconBar(
-            playing = state == PlaybackState.Playing,
+            playing = !playPauseIntentPaused,
             canGoPrevious = currentIndex > 0,
             canGoNext = currentIndex in 0 until playlist.lastIndex,
             phase = phase,

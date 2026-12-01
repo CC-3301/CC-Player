@@ -303,41 +303,24 @@ enum class PlayerAction {
     Rotate,
 }
 
-/** 首次加载期间放行的操作：不改写加载目标、不改写起播暂停意图，按下也立刻有效。 */
-private val initialLoadingActions = setOf(
-    PlayerAction.Back,
-    PlayerAction.More,
-    PlayerAction.Subtitles,
-    PlayerAction.Volume,
-    PlayerAction.Lock,
-)
-
-/** 切集与恢复原片期间放行的操作：在首次加载的放行清单上加入上一集、下一集。 */
-private val switchingOrRestoringActions = initialLoadingActions + setOf(
-    PlayerAction.Previous,
-    PlayerAction.Next,
+/**
+ * 加载期仍拦截的操作：旋转要等视频比例，进度条显示的是上一集的位置，
+ * 播放列表条目会改写加载目标。
+ */
+private val loadingBlockedActions = setOf(
+    PlayerAction.Rotate,
+    PlayerAction.Seek,
+    PlayerAction.Playlist,
 )
 
 /**
- * 当前可用的播放页操作：首次加载放行返回与不依赖加载的控件；
- * 切集与恢复原片在首次加载的放行清单上加入上一集/下一集；
- * 不属于这两种加载阶段的操作一律可用。
+ * 当前可用的播放页操作：传输键与其余不依赖加载的控件在任何加载阶段都可点；
+ * 旋转、进度条与播放列表只在就绪时可用。
  */
 fun actionAllowed(
     action: PlayerAction,
     phase: PlayerScreenPhase,
-): Boolean = when (phase) {
-    PlayerScreenPhase.Preparing,
-    PlayerScreenPhase.AwaitingHandover,
-    PlayerScreenPhase.Loading,
-    -> action in initialLoadingActions
-
-    PlayerScreenPhase.Switching,
-    PlayerScreenPhase.Restoring,
-    -> action in switchingOrRestoringActions
-
-    PlayerScreenPhase.Ready -> true
-}
+): Boolean = phase == PlayerScreenPhase.Ready || action !in loadingBlockedActions
 
 /** 该操作是否还取决于相邻条目：上一集/下一集分别看列表边界。 */
 private fun adjacencyAvailable(
@@ -352,7 +335,7 @@ private fun adjacencyAvailable(
 
 /**
  * 控件此刻是否可点，点击与置灰都由它派生。
- * 栏不可交互（锁定、退场）时一律不可点；上一集/下一集另看列表边界；其余按加载阶段。
+ * 栏不可交互（锁定、退场）时一律不可点；上一集/下一集另看列表边界；其余按加载期拦截规则。
  */
 fun actionEnabled(
     action: PlayerAction,

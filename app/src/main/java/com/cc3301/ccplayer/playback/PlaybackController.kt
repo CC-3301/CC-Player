@@ -77,11 +77,20 @@ class PlaybackController(
             stoppedAtEndOfEpisode() ||
             generation?.handoverEndedAtEpisode == true
 
+    private val playPauseIntent = MutableStateFlow(false)
+
     /**
-     * 播放意图：暂停为真。切集窗口状态是 Loading，播放键按这份意图解析显式命令。
+     * 播放意图：暂停为真。界面图标与通知栏按钮都判它，不判 [state] 回声。
      * 与 [state] 分开：状态由加载阶段决定，意图只记用户与切集起点要的播放结果。
      */
-    val playPauseIntentPaused: Boolean get() = paused
+    val playPauseIntentPaused: StateFlow<Boolean> = playPauseIntent.asStateFlow()
+
+    /** 播放意图的读写口：唯一存储是 [playPauseIntent]，写入即发布。 */
+    private var paused: Boolean
+        get() = playPauseIntent.value
+        set(value) {
+            playPauseIntent.value = value
+        }
 
     private val _playlist = MutableStateFlow<List<MediaFile>>(emptyList())
     val playlist: StateFlow<List<MediaFile>> = _playlist.asStateFlow()
@@ -275,9 +284,6 @@ class PlaybackController(
 
     /** 会话里是否有已打开的媒体。 */
     private var active = false
-
-    /** 下发给引擎的暂停意图；媒体加载完成时据此上报状态。 */
-    private var paused = false
 
     /** 当前媒体的位置与时长，来自引擎回调，落库时用。 */
     private var playedPositionMillis = 0L
@@ -758,9 +764,7 @@ class PlaybackController(
         when (loadPhase) {
             // 目标回到原集时直接取消切集，回原位置恢复，不再重新加载同一集。
             LoadPhase.Switching -> if (index == switchOriginIndex) cancelSwitch() else retargetSwitch(index)
-            // 首次加载缓冲期间只允许返回；相邻集在控制层已被拦下，这里不再有可执行的动作。
-            LoadPhase.Initial -> Unit
-            // 恢复阶段再次选择相邻集：以原视频为起点开始新的切集。
+            // 首次加载与恢复阶段再次选择相邻集：从当前目标开始切集，原来那次加载作废。
             else -> playIndex(index)
         }
     }
@@ -1073,7 +1077,9 @@ class PlaybackController(
         val targetAddress = media.playbackLocation.takeIf { it.startsWith("http") }?.substringBeforeLast("/") ?: "本地"
         diagnostics.log { "切集开始: ${media.name} | 目标地址: $targetAddress" }
         switchOriginIndex = _currentIndex.value
-        switchOriginPositionMillis = playedPositionMillis
+        // 首次加载还没有播放位置事件：起点取这次加载的起播位置（续播位置或 0），不能落回 0。
+        switchOriginPositionMillis =
+            if (loadPhase == LoadPhase.Initial) loadStartPositionMillis else playedPositionMillis
         switchOriginDurationMillis = playedDurationMillis
         switchOriginEnded = originAtEnd
         switchOriginSubtitleTracks = _subtitleTracks.value
@@ -1273,28 +1279,16 @@ class PlaybackController(
     }
 
     /**
-     * 播放/暂停：切集期间的意图直接写进暂停标记，切集就绪时由就绪流程按它收尾。
-     * 一次按下就生效于标记，不需要另存排队状态。
+     * 播放/暂停：按播放意图取反，一次按下就改写意图；任何加载阶段都可执行，
+     * 加载中的意图由首次就绪、切集就绪或恢复就绪按它收尾。
      */
     fun togglePlayPause() {
-        if (loadPhase == LoadPhase.Switching) {
-            val pauseIntent = !paused
-            if (pauseIntent) pause() else resume()
-            diagnostics.log { "切集期间播放键: 排队${if (pauseIntent) "暂停" else "继续"}" }
-            return
-        }
         // 传输恢复耗尽后停在错误态：播放键按当前目标与位置重新加载，不是只恢复一个读不动的引擎。
         if (_playbackFailed.value && _state.value == PlaybackState.Paused && _currentIndex.value != NO_MEDIA) {
             playAt(_currentIndex.value)
             return
         }
-        when (_state.value) {
-            PlaybackState.Playing -> pause()
-            PlaybackState.Paused -> resume()
-            // 播完或失败后引擎已卸载，播放键重开当前文件。
-            PlaybackState.Ended -> if (_currentIndex.value != NO_MEDIA) playAt(_currentIndex.value)
-            else -> diagnostics.log { "播放键未执行: 会话未就绪（${loadPhaseLabel(loadPhase)}）" }
-        }
+        if (paused) resume() else pause()
     }
 
     fun stop() {
@@ -1840,10 +1834,8 @@ class PlaybackController(
     override fun onPauseChanged(paused: Boolean) {
         if (!active) return
         when (loadPhase) {
-            // 首次加载中的暂停只记意图，正式状态等首帧就绪后再定。
-            LoadPhase.Initial -> this.paused = paused
-            // 切集、恢复与打开交接期间的暂停由控制层自己设置，忽略引擎回声。
-            LoadPhase.Switching, LoadPhase.Restoring, LoadPhase.Pending -> Unit
+            // 首次加载、切集、恢复与打开交接期间的引擎回声都不算播放意图：意图只由用户按键改写。
+            LoadPhase.Initial, LoadPhase.Switching, LoadPhase.Restoring, LoadPhase.Pending -> Unit
             LoadPhase.None -> {
                 // keep-open 播完后引擎会回一条暂停：预览与预览落定期间这不是用户意图，不能压状态。
                 if (paused && previewLandingInFlight()) {
@@ -1936,6 +1928,8 @@ class PlaybackController(
         generation?.setQuietBlack(false)
         // 会话结束：恢复播放由播放键重开，这里只收起预览、静音与吞掉的暂停回声。
         active = false
+        // 播完停在末帧：意图是暂停，播放键据此重开当前文件。
+        paused = true
         endSeekPreview(commit = false)
         // 播到结束：当前目标不再被读取。
         settleExplicitIntent(PlaybackState.Ended)

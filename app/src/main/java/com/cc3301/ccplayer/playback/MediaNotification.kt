@@ -19,14 +19,13 @@ data class MediaNotificationContent(
 )
 
 /**
- * 按播放状态、当前媒体与加载阶段生成通知内容。
+ * 按播放意图、当前媒体与后台策略生成通知内容。
  * 封面只给出缓存文件；取不到时由界面层退回应用图标。
  */
 fun mediaNotificationContent(
-    state: PlaybackState,
     media: MediaFile?,
     progress: PlaybackProgress,
-    initialLoading: Boolean,
+    playPauseIntentPaused: Boolean,
     blocksBackgroundPlayback: Boolean,
     coverFile: File?,
     fallbackTitle: String,
@@ -36,8 +35,7 @@ fun mediaNotificationContent(
     positionMillis = progress.positionMillis,
     coverFile = coverFile,
     actions = mediaNotificationActions(
-        state = state,
-        initialLoading = initialLoading,
+        playPauseIntentPaused = playPauseIntentPaused,
         blocksBackgroundPlayback = blocksBackgroundPlayback,
     ),
 )
