@@ -45,7 +45,15 @@ class MpvTextureView(context: Context, attrs: AttributeSet? = null) :
         return true
     }
 
-    override fun onSurfaceTextureUpdated(surfaceTexture: SurfaceTexture) = Unit
+    /**
+     * 播放核心把一帧画进了画面载体。
+     *
+     * 这是「视口帧就绪」与「重绘回执」的唯一来源：TextureView 自己在 SurfaceTexture 上注册了
+     * 帧回调，这里不抢它的监听，只借它转发出来的这一条通知。每帧都会来，忙不忙由接手上报的一方判。
+     */
+    override fun onSurfaceTextureUpdated(surfaceTexture: SurfaceTexture) {
+        callback?.onFrameDrawn()
+    }
 
     private fun surfaceOf(surfaceTexture: SurfaceTexture): Surface {
         val existing = surface
@@ -67,5 +75,7 @@ class MpvTextureView(context: Context, attrs: AttributeSet? = null) :
         fun onSurfaceResized(width: Int, height: Int)
 
         fun onSurfaceReleased()
+        /** 播放核心又出了一帧；每帧一次，主线程。 */
+        fun onFrameDrawn()
     }
 }

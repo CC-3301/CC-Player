@@ -136,6 +136,7 @@ import coil.compose.AsyncImage
 import com.cc3301.ccplayer.R
 import com.cc3301.ccplayer.library.MediaFile
 import com.cc3301.ccplayer.playback.DecodeMode
+import com.cc3301.ccplayer.playback.hasKnownVideoAspectRatio
 import com.cc3301.ccplayer.playback.LoopMode
 import com.cc3301.ccplayer.playback.PlaybackController
 import com.cc3301.ccplayer.playback.PlaybackProgress
@@ -440,6 +441,7 @@ fun PlayerScreen(
     val seekPreviewMillis = progressFacts.seekPreviewMillis
     val seekSettlement = progressFacts.seekSettlement
     val surfacePresentation = progressFacts.surfacePresentation
+    val picturePlacement = progressFacts.picturePlacement
     val audioTarget = progressFacts.audioTarget
     val currentIndex = progressFacts.currentIndex
     val buffering = session.loading.buffering
@@ -522,6 +524,8 @@ fun PlayerScreen(
         )
     }
     LaunchedEffect(awaitsOrientation) {
+        // 方向等待是黑底判据的一部分，交给控制层的摆放结论统一算。
+        access.onOrientationWaitChanged(awaitsOrientation)
         if (!awaitsOrientation) return@LaunchedEffect
         runOrientationWait()
         placementGate = placementGate.withWaitLimit()
@@ -653,21 +657,17 @@ fun PlayerScreen(
             }
         }) {
         val density = LocalDensity.current
-        // 视频区容器尺寸取容器约束，不取按比例算出的画面视图矩形；首次观测到的尺寸不算变化。
-        var lastContainerSize by remember { mutableStateOf(maxWidth to maxHeight) }
-        LaunchedEffect(maxWidth, maxHeight) {
-            val size = maxWidth to maxHeight
-            if (size != lastContainerSize) {
-                lastContainerSize = size
-                access.onPictureContainerResized()
-            }
+        // 视频区容器尺寸取容器约束，不取按比例算出的画面视图矩形。
+        // 每次重组都上报当前约束：控制层把同一尺寸当不变，并决定何时提交几何。
+        // 用副作用而不是键控效应，服务晚于播放页挂上时也能补上第一次尺寸。
+        SideEffect {
+            access.onPictureContainerResized(
+                with(density) { maxWidth.toPx() }.roundToInt(),
+                with(density) { maxHeight.toPx() }.roundToInt(),
+            )
         }
-        // 画面视图取视频比例在容器内的最大内接矩形，黑边由页面背景提供；比例未知期间铺满容器。
-        val viewport = videoViewport(
-            containerWidth = with(density) { maxWidth.toPx() },
-            containerHeight = with(density) { maxHeight.toPx() },
-            videoAspectRatio = surfacePresentation.aspectRatio,
-        )
+        // 画面视图矩形只读摆放结论，界面不再自己算内接矩形。
+        val viewport = picturePlacement.viewport
         val morePanelWidth = (maxWidth - 72.dp).coerceIn(1.dp, 320.dp)
         val morePanelMaxHeight = (maxHeight - PlayerTopBarHeight - PlayerControlBarReserve)
             .coerceAtLeast(72.dp)
@@ -690,15 +690,9 @@ fun PlayerScreen(
                 view.visibility = if (visible) View.VISIBLE else View.INVISIBLE
             },
         )
-        // 黑底画在视频视图之后：屏幕上没有可显示的画面时铺黑底（首次打开、片尾恢复、切集无画面、无视频轨）。
-        // 刚进播放页、比例还没到时也盖住；横向视频还要等屏幕转到位，别让竖向摆出来的首帧先露一下。
-        if (
-            showPlayerBlackLayer(
-                showsPicture = surfacePresentation.showsPicture,
-                videoAspectRatio = surfacePresentation.aspectRatio,
-                orientationPending = awaitsOrientation,
-            )
-        ) {
+        // 黑底画在视频视图之后，铺不铺只看摆放结论：没有画面、比例未明、还在等屏幕方向，
+        // 或黑底盖着而播放核心还没按当前矩形出过一帧，都会盖住。
+        if (picturePlacement.blackLayer) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()

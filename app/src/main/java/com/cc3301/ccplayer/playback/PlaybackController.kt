@@ -145,6 +145,15 @@ class PlaybackController(
      */
     private val _surfacePresentation = MutableStateFlow(SurfacePresentation())
     val surfacePresentation: StateFlow<SurfacePresentation> = _surfacePresentation.asStateFlow()
+    /**
+     * 画面摆放结论：视图矩形与黑底都只从这里读，界面不再自行组合判据。
+     *
+     * 与 [surfacePresentation] 同一处派生；几何提交与视口帧就绪各自推进一次。
+     */
+    private val _picturePlacement = MutableStateFlow(PicturePlacement())
+    val picturePlacement: StateFlow<PicturePlacement> = _picturePlacement.asStateFlow()
+    /** 首次撤黑还在等屏幕转向视频方向：由界面喂入，是黑底判据的一部分。 */
+    private var orientationWaitPending = false
 
     /**
      * 当前加载代际：目标、令牌、出声归属、屏上画面与就绪证据都只由它持有。
@@ -460,14 +469,19 @@ class PlaybackController(
     /** 本次 Surface 重挂后是否还在等播放核心的首个新帧；等待期间铺黑底。 */
     private var awaitingSurfaceFrame = false
 
-    /** 本次恢复已经请求过刷新；退后台只收计时，不清它，回前台重进时不再补一次。 */
-    private var refreshRequested = false
+    /** 在途重绘：回执未到之前不重复请求，三个理由共用这一份去重。 */
+    private var redrawInFlight: PictureRedrawReason? = null
 
     /** 挂载后等首个新帧的计时；3 秒仍无帧只翻转一次视频输出。 */
     private var surfaceRestoreJob: Job? = null
 
-    /** 画面容器尺寸变化后的重绘计时；静默窗口内只按最后一次尺寸补一次。 */
-    private var surfaceResizeJob: Job? = null
+    /** 几何稳定窗口的计时：窗口内不再变才提交几何。 */
+    private var geometryWindowJob: Job? = null
+    /** 本段连续尺寸变化的起点；连续变化最长等这么久就按当前尺寸强制提交一次。 */
+    private var geometryBurstStartedAtMillis = 0L
+    /** 刚变化、还没提交的容器尺寸。 */
+    private var pendingContainerWidth = 0
+    private var pendingContainerHeight = 0
 
     /** 本轮加载的目标位置（续播 seek 或恢复起点）；就绪时用它初始化进度，避免界面停在 0:00。 */
     private var loadStartPositionMillis: Long
@@ -854,47 +868,110 @@ class PlaybackController(
     }
 
     /**
-     * 视频区容器尺寸变化：暂停态在变化停止后补一次位置中性重绘。
+     * 视频区容器尺寸变化：先进几何稳定窗口，窗口内不再变才提交几何。
      *
+     * 第一次拿到的尺寸当场提交，窗口只作用于变化，否则画面要等一段本来不必要的空白。
+     * 连续变化最长等 [PICTURE_GEOMETRY_MAX_WAIT_MILLIS] 就按当前尺寸提交一次：分屏拖拽时画面跟手、不冻住。
+     * 转屏的中间尺寸因此不进入几何，画面视图矩形与播放核心视口都只按提交后的容器算。
      * 画面视图矩形随比例变化不属于容器尺寸变化：它只改视图几何，不重解当前帧。
-     * 播放态尺寸变化由播放推进自然出新帧，不补。
-     * 暂停态没有新解码帧，播放核心不会按新视口重画，旧缓冲会被拉伸到新视口，所以停下后补一次。
-     * 静默窗口 [SURFACE_RESIZE_SILENCE_MILLIS] 内只按最后一次尺寸补一次，同一段变化至多一次；
-     * 不改播放位置、不重新出声。片尾暂停、已到结尾与切集仍在等目标帧时不刷新。
      */
-    fun onPictureContainerResized() {
-        surfaceResizeJob?.cancel()
-        surfaceResizeJob = scope.launch {
+    fun onPictureContainerResized(width: Int, height: Int) {
+        if (width <= 0 || height <= 0) return
+        val committed = _picturePlacement.value
+        // 同一尺寸不算变化：界面每次重组都会上报当前约束，重复上报不能重开窗口。
+        if (committed.containerWidth == width.toFloat() && committed.containerHeight == height.toFloat()) return
+        pendingContainerWidth = width
+        pendingContainerHeight = height
+        if (committed.containerWidth <= 0f) {
+            commitPictureGeometry()
+            return
+        }
+        if (geometryWindowJob == null) geometryBurstStartedAtMillis = nowMillis()
+        geometryWindowJob?.cancel()
+        geometryWindowJob = scope.launch {
             try {
-                delay(SURFACE_RESIZE_SILENCE_MILLIS)
-                repaintPausedFrameAfterResize()
+                val dueAtMillis = minOf(
+                    nowMillis() + PICTURE_GEOMETRY_STABLE_MILLIS,
+                    geometryBurstStartedAtMillis + PICTURE_GEOMETRY_MAX_WAIT_MILLIS,
+                )
+                delay((dueAtMillis - nowMillis()).coerceAtLeast(0L))
+                commitPictureGeometry()
             } finally {
                 val runningJob = coroutineContext[Job]
-                if (surfaceResizeJob === runningJob) surfaceResizeJob = null
+                if (geometryWindowJob === runningJob) geometryWindowJob = null
             }
         }
     }
 
     /**
-     * 尺寸变化静默后补一次重绘：只在暂停态、有可渲染画面、且没有别的流程占着屏上画面时发。
-     * 恢复正在等新帧时不补：那次恢复自己发过刷新，同一次恢复只发一次。
+     * 提交几何：视图矩形换到新容器，视口帧就绪作废。
+     *
+     * 暂停态没有新解码帧，播放核心不会按新视口重画，几何提交后补一次位置中性重绘；
+     * 播放态由播放推进自然出新帧，不补。不改播放位置、不重新出声。
      */
-    private fun repaintPausedFrameAfterResize() {
-        if (!active || !paused || !rendersPicture || awaitingSurfaceFrame) return
-        if (!pausedFrameRefreshAllowed()) return
-        engine.refreshFrame()
+    private fun commitPictureGeometry() {
+        val current = _picturePlacement.value
+        // 变化回到提交前的尺寸：几何没变，不作废视口帧就绪，也不重绘。
+        if (current.containerWidth == pendingContainerWidth.toFloat() &&
+            current.containerHeight == pendingContainerHeight.toFloat()
+        ) {
+            return
+        }
+        _picturePlacement.value = current.withGeometry(
+            containerWidth = pendingContainerWidth.toFloat(),
+            containerHeight = pendingContainerHeight.toFloat(),
+        )
+        if (_picturePlacement.value.needsRedraw(paused, canRedrawPausedFrame())) {
+            requestRedraw(PictureRedrawReason.Geometry)
+        }
     }
 
     /**
-     * 暂停态补一次位置中性刷新的放行判据：没有加载占着画面，不是片尾暂停或已到结尾，
-     * 也不在等切集目标帧。
+     * 补一次重绘的放行判据：有可渲染画面、没有加载占着画面、不是片尾暂停或已到结尾，
+     * 也不在等切集目标帧。恢复与几何变化共用这一处。
      */
-    private fun pausedFrameRefreshAllowed(): Boolean =
-        loadPhase == LoadPhase.None &&
+    private fun canRedrawPausedFrame(): Boolean =
+        active &&
+            rendersPicture &&
+            loadPhase == LoadPhase.None &&
             !holdBlack &&
             !pausedAtEpisodeEnd &&
             !reachedEnd() &&
             !switchFramePending
+
+    /**
+     * 统一重绘通道：所有「让播放核心按当前视口重画」的请求都从这里下发。
+     *
+     * 理由只决定请求时机与撤黑条件，回执与去重只有这一份：上一次重绘的帧回执未到之前不重复请求，
+     * 同一次几何变化至多一次重绘。回执是「播放核心出过一帧」这个事实，由画面载体的帧回调与
+     * 控件的帧上屏回执共同证明。
+     */
+    private fun requestRedraw(reason: PictureRedrawReason): Boolean {
+        if (redrawInFlight != null) return false
+        redrawInFlight = reason
+        diagnostics.log { "重绘: ${reason.label}" }
+        engine.refreshFrame()
+        return true
+    }
+    /**
+     * 画面载体出过一帧：视口帧就绪的唯一证据，同时是重绘回执。
+     *
+     * 这条回调每帧都来，热路径只看两个事实就返回，不做任何派生。
+     */
+    fun onPictureFrameDrawn() {
+        val placement = _picturePlacement.value
+        if (placement.viewportFrameReady && redrawInFlight == null) return
+        redrawInFlight = null
+        if (!placement.viewportFrameReady) {
+            _picturePlacement.value = placement.withViewportFrame()
+        }
+    }
+    /** 界面喂入「首次撤黑还在等屏幕转向视频方向」：黑底判据的一部分。 */
+    fun setOrientationWaitPending(pending: Boolean) {
+        if (orientationWaitPending == pending) return
+        orientationWaitPending = pending
+        settlePresentation()
+    }
 
     /**
      * 关闭视频轨只保留音频，或重新选回视频轨。
@@ -922,7 +999,6 @@ class PlaybackController(
         // 等待还在但计时已收（比如当时没有 Surface、或退后台收掉了计时）：允许重新进入，
         // 重挂后仍有 3 秒兜底，但已经发过的刷新不再补一次。
         if (awaitingSurfaceFrame && surfaceRestoreJob != null) return false
-        val refreshed = refreshRequested
         cancelSurfaceRestore()
         if (!active) return false
         // 加载仍在等新帧时沿用加载的等待，不覆盖加载的就绪状态。
@@ -930,7 +1006,6 @@ class PlaybackController(
         // 片尾黑底不显示画面，不需要恢复。
         if (holdBlack) return false
         awaitingSurfaceFrame = true
-        refreshRequested = refreshed
         diagnostics.log {
             "$reason: 等待新帧 | 播放状态: ${_state.value} | 暂停: ${if (paused) "是" else "否"} | " +
                 "阶段: ${loadPhaseLabel(loadPhase)}"
@@ -939,10 +1014,7 @@ class PlaybackController(
         // 片尾不刷新，避免 seek 重新触发 eof；切集还在等目标帧时交给原看护，不插刷新；
         // 本次恢复只发一次。
         if (paused) {
-            if (!refreshRequested && pausedFrameRefreshAllowed()) {
-                refreshRequested = true
-                engine.refreshFrame()
-            }
+            if (canRedrawPausedFrame()) requestRedraw(PictureRedrawReason.Restore)
         } else {
             // 播放态靠位置前进证明新帧上屏：武装引擎的下一条回报，不 seek。
             engine.awaitFramePresentation()
@@ -957,8 +1029,8 @@ class PlaybackController(
                 if (!active || !rendersPicture || !foreground) return@launch
                 if (loadPhase != LoadPhase.None || !awaitingSurfaceFrame) return@launch
                 awaitingSurfaceFrame = false
-                // 本次恢复到此收尾：下一次恢复重新允许一次刷新。
-                refreshRequested = false
+                // 这次重绘的回执不会来了：清掉在途，下一次恢复重新允许一次刷新。
+                redrawInFlight = null
                 engine.flipVideoOutput()
                 diagnostics.log {
                     "Surface 恢复: ${SURFACE_RESTORE_WAIT_MILLIS / 1_000} 秒无新帧，翻转视频输出 | " +
@@ -977,7 +1049,6 @@ class PlaybackController(
     private fun cancelSurfaceRestore() {
         cancelSurfaceRestoreTimer()
         awaitingSurfaceFrame = false
-        refreshRequested = false
     }
 
     /** 只收翻转计时：恢复本身没结束，等待与已发出的刷新都留着。 */
@@ -1115,13 +1186,19 @@ class PlaybackController(
      * 「撤旧帧」与「比例采纳」都只在这里一起发生。
      */
     private fun settlePresentation() {
-        _surfacePresentation.value = deriveSurfacePresentation(
+        val presentation = deriveSurfacePresentation(
             screenFrame = screenFrame,
             targetHasVideo = targetHasVideo,
             holdBlack = holdBlack,
             originAspectRatio = originAspectRatio,
             targetAspectRatio = _videoAspectRatio.value,
             quietBlack = quietBlack,
+        )
+        _surfacePresentation.value = presentation
+        _picturePlacement.value = _picturePlacement.value.withFacts(
+            videoAspectRatio = presentation.aspectRatio,
+            showsPicture = presentation.showsPicture,
+            orientationPending = orientationWaitPending,
         )
     }
 
@@ -1805,6 +1882,8 @@ class PlaybackController(
     private fun confirmFrame(loadToken: Int) {
         val current = generation ?: return
         if (!current.accepts(loadToken, null)) return
+        // 帧上屏回执到了：在途重绘到此结算。
+        redrawInFlight = null
         if (awaitingSurfaceFrame) {
             cancelSurfaceRestore()
             diagnostics.log("Surface 恢复: 新帧已上屏")
@@ -1849,8 +1928,10 @@ class PlaybackController(
         if (!resumeLookupDone || seekPendingForReady) return
         if (switchTargetRepainted) return
         if (originAspectRatio == _surfacePresentation.value.aspectRatio) return
+        // 先占住这一次机会再发：刷新的回执可能同步到达并重入这里。
+        // 请求没发出去（上一次重绘的回执还在路上）时不占机会，下次采纳再试。
         switchTargetRepainted = true
-        engine.refreshFrame()
+        if (!requestRedraw(PictureRedrawReason.SwitchRect)) switchTargetRepainted = false
     }
 
     override fun onPauseChanged(paused: Boolean) {
@@ -2868,6 +2949,8 @@ class PlaybackController(
     /** 开始一轮加载：续播位置未查明前不允许判定就绪，seek 序号从零比较。 */
     private fun beginLoadTracking() {
         loadGeneration++
+        // 新加载会换掉屏上那一帧，旧重绘的回执不会再回来。
+        redrawInFlight = null
         generation?.resetReadyForLoad(resumeLookupDone = _resumeMode.value == ResumeMode.FromStart)
         beginReadyTracking()
         loadStartPositionMillis = 0
@@ -3097,8 +3180,10 @@ class PlaybackController(
         /** 挂载后等播放核心首个新帧的时长；仍无新帧只翻转一次视频输出。 */
         const val SURFACE_RESTORE_WAIT_MILLIS = 3_000L
 
-        /** 画面容器尺寸变化的静默窗口：停止这么久之后补一次位置中性重绘。 */
-        const val SURFACE_RESIZE_SILENCE_MILLIS = 300L
+        /** 几何稳定窗口：容器尺寸停在这个值上满这么久才提交几何。 */
+        const val PICTURE_GEOMETRY_STABLE_MILLIS = 100L
+        /** 连续尺寸变化最长等这么久就按当前尺寸提交一次，分屏拖拽时画面不冻住。 */
+        const val PICTURE_GEOMETRY_MAX_WAIT_MILLIS = 250L
 
         /** 切集结束、状态已就绪却还没上屏时，等新帧的总窗口。 */
         const val NO_FRAME_WINDOW_MILLIS = 60_000L
