@@ -38,6 +38,7 @@ class SurfaceRemountRecoveryTest {
         resize = { width, height -> events += "size=${width}x$height" },
         openOutput = { events += "output" },
         onAvailabilityChanged = { availability += it },
+        onSizeApplied = { events += "size-applied" },
     )
 
     private fun runPending() {
@@ -55,9 +56,24 @@ class SurfaceRemountRecoveryTest {
 
         runPending()
 
-        assertEquals(listOf("mount", "size=1920x1080", "output"), events)
+        assertEquals(listOf("mount", "size=1920x1080", "size-applied", "output"), events)
         assertEquals(listOf(true), availability)
         assertTrue(recovery.available)
+    }
+
+    @Test
+    fun `尺寸先下发给播放核心，下发完成才通知`() {
+        val recovery = recovery(queue())
+        recovery.setSurfaceSize(1920, 1080)
+        recovery.attach(surface)
+        runPending()
+        assertEquals(listOf("mount", "size=1920x1080", "size-applied", "output"), events)
+        // 同一尺寸再下发一次：尺寸与通知各一次，不缺不重。
+        events.clear()
+        recovery.setSurfaceSize(1280, 720)
+        assertEquals(emptyList<String>(), events)
+        runPending()
+        assertEquals(listOf("size=1280x720", "size-applied"), events)
     }
 
     @Test

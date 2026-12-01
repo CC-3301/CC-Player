@@ -215,6 +215,8 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback, PlayerActions
             onAvailabilityChanged = { available ->
                 runOnUiThread { playback?.controller?.setRenderSurfaceAvailable(available) }
             },
+            // 尺寸下发落在视频输出线程：几何变化的重绘仍在主线程收。
+            onSizeApplied = { runOnUiThread { playback?.controller?.onViewportSizeApplied() } },
             onDiagnostic = { message -> diagnostics.log { message } },
         )
     }
