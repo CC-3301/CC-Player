@@ -469,8 +469,10 @@ class PlaybackController(
     /** 本次 Surface 重挂后是否还在等播放核心的首个新帧；等待期间铺黑底。 */
     private var awaitingSurfaceFrame = false
 
-    /** 在途重绘：回执未到之前不重复请求，三个理由共用这一份去重。 */
+    /** 在途重绘：回执未到之前不重复请求，三个理由共用这一份去重；Surface 销毁时作废。 */
     private var redrawInFlight: PictureRedrawReason? = null
+    /** 几何变化欠一次重绘，等新视口尺寸下发给播放核心之后再发。 */
+    private var geometryRedrawPending = false
 
     /** 挂载后等首个新帧的计时；3 秒仍无帧只翻转一次视频输出。 */
     private var surfaceRestoreJob: Job? = null
@@ -861,6 +863,9 @@ class PlaybackController(
             generation?.dropFrame()
             settlePresentation()
             cancelSurfaceRestore()
+            // 这一块 Surface 上的在途重绘与欠着的几何重绘都作废：重新挂载是另一次恢复。
+            redrawInFlight = null
+            geometryRedrawPending = false
         }
         updateLoadTimers()
         finishLoadWithoutSurface()
@@ -917,13 +922,16 @@ class PlaybackController(
         ) {
             return
         }
+        val before = current.viewport
         _picturePlacement.value = current.withGeometry(
             containerWidth = pendingContainerWidth.toFloat(),
             containerHeight = pendingContainerHeight.toFloat(),
         )
-        if (_picturePlacement.value.needsRedraw(paused, canRedrawPausedFrame())) {
-            requestRedraw(PictureRedrawReason.Geometry)
-        }
+        val after = _picturePlacement.value.viewport
+        // 播放核心的视口只跟画面矩形的尺寸有关，只挪位置不需要重解。
+        if (before.width == after.width && before.height == after.height) return
+        // 新尺寸还要经重组、画面载体与视频输出线程才下发；在那之前刷新必然按旧视口重解。
+        geometryRedrawPending = true
     }
 
     /**
@@ -965,6 +973,16 @@ class PlaybackController(
         if (!placement.viewportFrameReady) {
             _picturePlacement.value = placement.withViewportFrame()
         }
+    }
+    /**
+     * 新视口尺寸已经下发给播放核心：几何变化欠的那次重绘排在这之后发。
+     *
+     * 同一段几何变化只欠一次，重复回调不再补；回执未到仍按统一通道去重。
+     */
+    fun onViewportSizeApplied() {
+        if (!geometryRedrawPending) return
+        geometryRedrawPending = false
+        if (paused && canRedrawPausedFrame()) requestRedraw(PictureRedrawReason.Geometry)
     }
     /** 界面喂入「首次撤黑还在等屏幕转向视频方向」：黑底判据的一部分。 */
     fun setOrientationWaitPending(pending: Boolean) {

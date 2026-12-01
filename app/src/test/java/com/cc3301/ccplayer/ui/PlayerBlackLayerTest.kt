@@ -47,6 +47,25 @@ class PlayerBlackLayerTest {
     }
 
     @Test
+    fun `比例到达让矩形从铺满变内接，黑底等新矩形出过一帧`() = runTest {
+        val controller = controller()
+        controller.onPictureContainerResized(1600, 1000)
+        engine.reportMediaLoaded()
+        runCurrent()
+        // 比例未知：播放核心按铺满容器出过一帧，此刻仍铺黑。
+        controller.onPictureFrameDrawn()
+        assertTrue(controller.picturePlacement.value.blackLayer)
+        // 比例到达：视图从铺满换成内接矩形，矩形变了，视口帧就绪随之作废。
+        engine.reportVideoSizeChanged(1920, 1080)
+        runCurrent()
+        assertTrue(controller.surfacePresentation.value.showsPicture)
+        assertTrue(controller.picturePlacement.value.blackLayer)
+        // 按新矩形出过一帧才撤黑。
+        controller.onPictureFrameDrawn()
+        assertFalse(controller.picturePlacement.value.blackLayer)
+    }
+
+    @Test
     fun `比例未知时铺黑`() = runTest {
         val controller = controller()
         engine.reportMediaLoaded()

@@ -66,8 +66,8 @@ fun pictureViewport(
  * 界面只读 [viewport] 与 [blackLayer]，不自行组合判据。
  *
  * 黑底是闸：该铺的条件（没画面、等方向、比例未知）成立就铺；已经铺着时，撤黑要等 [viewportFrameReady]，
- * 否则会露出按旧视口渲染的那一帧。几何每次变化都作废视口帧就绪，但不因此把没盖着的画面盖黑：
- * 转屏过程中画面只等比缩放，不黑屏。
+ * 否则会露出按旧视口渲染的那一帧。视图矩形每次变化都作废视口帧就绪，判据是矩形值本身，
+ * 不按变化来源分别处理；但不因此把没盖着的画面盖黑：转屏过程中画面只等比缩放，不黑屏。
  */
 data class PicturePlacement(
     /** 已提交的容器尺寸：由几何稳定窗口决定，转屏的中间尺寸不进这里。 */
@@ -87,34 +87,37 @@ data class PicturePlacement(
     val viewport: PictureViewport
         get() = pictureViewport(containerWidth, containerHeight, videoAspectRatio)
 
-    /** 喂入除几何以外的事实；黑底闸随之推进一次。 */
+    /** 喂入除容器尺寸以外的事实：视图矩形随之变化时作废视口帧就绪。 */
     fun withFacts(
         videoAspectRatio: Double?,
         showsPicture: Boolean,
         orientationPending: Boolean,
-    ): PicturePlacement = copy(
-        videoAspectRatio = videoAspectRatio,
-        showsPicture = showsPicture,
-        orientationPending = orientationPending,
-    ).settleBlack()
-
-    /** 提交几何：作废视口帧就绪，黑底闸随之推进一次。 */
-    fun withGeometry(containerWidth: Float, containerHeight: Float): PicturePlacement =
+    ): PicturePlacement = settle(
         copy(
-            containerWidth = containerWidth,
-            containerHeight = containerHeight,
-            viewportFrameReady = false,
-        ).settleBlack()
+            videoAspectRatio = videoAspectRatio,
+            showsPicture = showsPicture,
+            orientationPending = orientationPending,
+        ),
+    )
+
+    /** 提交容器尺寸：视图矩形随之变化时作废视口帧就绪。 */
+    fun withGeometry(containerWidth: Float, containerHeight: Float): PicturePlacement = settle(
+        copy(containerWidth = containerWidth, containerHeight = containerHeight),
+    )
 
     /** 播放核心按当前几何出过一帧：视口帧就绪。 */
-    fun withViewportFrame(): PicturePlacement =
-        copy(viewportFrameReady = true).settleBlack()
+    fun withViewportFrame(): PicturePlacement = copy(viewportFrameReady = true).settleBlack()
 
     /**
-     * 几何提交后是否要补一次重绘：暂停态没有新解码帧，只能由外部触发一次出帧把缓冲换成新视口的画面。
-     * 播放态由播放推进自然出新帧，不补；没有可渲染画面、片尾与等目标帧由控制层排除。
+     * 推进一次：视图矩形变了就作废视口帧就绪，再推进黑底闸。
+     *
+     * 比例从未知到已知会让矩形从铺满换成内接，容器尺寸变化也会让矩形换掉；
+     * 两条都按矩形值判，不为变化来源各写一次。
      */
-    fun needsRedraw(paused: Boolean, canRedraw: Boolean): Boolean = paused && canRedraw
+    private fun settle(next: PicturePlacement): PicturePlacement {
+        val moved = next.viewport != viewport
+        return next.copy(viewportFrameReady = next.viewportFrameReady && !moved).settleBlack()
+    }
 
     private fun settleBlack(): PicturePlacement {
         val wanted = !showsPicture || orientationPending || !hasKnownVideoAspectRatio(videoAspectRatio)

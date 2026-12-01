@@ -658,8 +658,7 @@ fun PlayerScreen(
         }) {
         val density = LocalDensity.current
         // 视频区容器尺寸取容器约束，不取按比例算出的画面视图矩形。
-        // 每次重组都上报当前约束：控制层把同一尺寸当不变，并决定何时提交几何。
-        // 用副作用而不是键控效应，服务晚于播放页挂上时也能补上第一次尺寸。
+        // 每次重组都上报当前约束；控制层把同一尺寸当不变，并决定何时提交几何。
         SideEffect {
             access.onPictureContainerResized(
                 with(density) { maxWidth.toPx() }.roundToInt(),

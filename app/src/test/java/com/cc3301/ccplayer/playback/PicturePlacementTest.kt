@@ -122,14 +122,41 @@ class PicturePlacementTest {
     }
 
     @Test
-    fun `暂停态几何提交才要求补一次重绘`() {
-        val placement = placement(1600f, 900f, 16.0 / 9.0)
+    fun `比例到达让矩形从铺满变内接时作废视口帧就绪`() {
+        // 加载中比例未知：视图铺满容器，播放核心已经按这个矩形出过帧。
+        val playingFullBleed = PicturePlacement()
+            .withGeometry(1600f, 1000f)
+            .withFacts(videoAspectRatio = null, showsPicture = true, orientationPending = false)
+            .withViewportFrame()
+        // 比例到达：视图从铺满换成 16:9 内接矩形，矩形变了，就绪随之作废。
+        val measured = playingFullBleed.withFacts(
+            videoAspectRatio = 16.0 / 9.0,
+            showsPicture = true,
+            orientationPending = false,
+        )
+        assertTrue(measured.blackLayer)
+        assertEquals(900f, measured.viewport.height, TOLERANCE)
+        assertEquals(50f, measured.viewport.top, TOLERANCE)
+        // 按新矩形出过一帧才撤。
+        assertFalse(measured.withViewportFrame().blackLayer)
+    }
+
+    @Test
+    fun `矩形没变的重复提交不作废视口帧就绪`() {
+        val ready = PicturePlacement()
+            .withGeometry(1600f, 900f)
             .withFacts(videoAspectRatio = 16.0 / 9.0, showsPicture = true, orientationPending = false)
-        assertTrue(placement.needsRedraw(paused = true, canRedraw = true))
-        // 播放态由播放推进自然出新帧。
-        assertFalse(placement.needsRedraw(paused = false, canRedraw = true))
-        // 没有可渲染画面、片尾或等目标帧由控制层排除。
-        assertFalse(placement.needsRedraw(paused = true, canRedraw = false))
+            .withViewportFrame()
+        assertFalse(ready.blackLayer)
+        // 同一容器尺寸、同一比例：矩形没变，就绪保留。
+        assertFalse(ready.withGeometry(1600f, 900f).blackLayer)
+        assertFalse(
+            ready.withFacts(
+                videoAspectRatio = 16.0 / 9.0,
+                showsPicture = true,
+                orientationPending = false,
+            ).blackLayer,
+        )
     }
 
     private fun placement(width: Float, height: Float, ratio: Double?): PicturePlacement =
