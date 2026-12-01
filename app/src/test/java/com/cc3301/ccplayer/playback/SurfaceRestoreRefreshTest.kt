@@ -11,9 +11,9 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** 统一重绘通道：恢复、切集换矩形与几何变化共用一份回执与去重。 */
+/** Surface 重挂与回前台的恢复：每次恢复只发一次位置中性刷新，回执到达即收尾。 */
 @OptIn(ExperimentalCoroutinesApi::class)
-class PictureRedrawChannelTest {
+class SurfaceRestoreRefreshTest {
     private val engine = FakePlaybackEngine()
     private val progress = FakePlaybackProgressRepository()
 
@@ -56,7 +56,7 @@ class PictureRedrawChannelTest {
         controller.setRenderSurfaceAvailable(true)
         runCurrent()
         assertEquals(1, engine.refreshFrameCalls)
-        // 回帧前 Surface 销毁：这一块 Surface 上的在途重绘作废。
+        // 回帧前 Surface 销毁：这一块 Surface 上的恢复等待作废。
         controller.setRenderSurfaceAvailable(false)
         controller.setRenderSurfaceAvailable(true)
         runCurrent()

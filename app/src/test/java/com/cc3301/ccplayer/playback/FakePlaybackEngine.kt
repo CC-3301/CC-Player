@@ -316,7 +316,12 @@ class FakePlaybackEngine : PlaybackEngine {
         attachedSurface = null
     }
 
-    override fun setSurfaceSize(width: Int, height: Int) = Unit
+    /** 下发给播放核心的视口尺寸：视口固定为视频显示尺寸，容器尺寸变化不下发。 */
+    val surfaceSizes = mutableListOf<Pair<Int, Int>>()
+
+    override fun setSurfaceSize(width: Int, height: Int) {
+        surfaceSizes += width to height
+    }
 
     override fun release() = Unit
 

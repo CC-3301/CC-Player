@@ -35,10 +35,8 @@ class SurfaceRemountRecoveryTest {
             acceptMount
         },
         detachOutput = { events += "detach" },
-        resize = { width, height -> events += "size=${width}x$height" },
         openOutput = { events += "output" },
         onAvailabilityChanged = { availability += it },
-        onSizeApplied = { events += "size-applied" },
     )
 
     private fun runPending() {
@@ -46,34 +44,29 @@ class SurfaceRemountRecoveryTest {
     }
 
     @Test
-    fun `挂载、尺寸与开输出由同一组合按序下发`() {
+    fun `挂载与开输出由同一组合按序下发`() {
         val recovery = recovery(queue())
 
-        recovery.setSurfaceSize(1920, 1080)
         recovery.attach(surface)
         // 开输出排在视频输出队列上，尚未执行。
         assertEquals(listOf("mount"), events)
 
         runPending()
 
-        assertEquals(listOf("mount", "size=1920x1080", "size-applied", "output"), events)
+        assertEquals(listOf("mount", "output"), events)
         assertEquals(listOf(true), availability)
         assertTrue(recovery.available)
     }
 
     @Test
-    fun `尺寸先下发给播放核心，下发完成才通知`() {
+    fun `视口尺寸不由挂载恢复下发`() {
         val recovery = recovery(queue())
-        recovery.setSurfaceSize(1920, 1080)
+
         recovery.attach(surface)
         runPending()
-        assertEquals(listOf("mount", "size=1920x1080", "size-applied", "output"), events)
-        // 同一尺寸再下发一次：尺寸与通知各一次，不缺不重。
-        events.clear()
-        recovery.setSurfaceSize(1280, 720)
-        assertEquals(emptyList<String>(), events)
-        runPending()
-        assertEquals(listOf("size=1280x720", "size-applied"), events)
+
+        // 只有挂载与开输出：播放核心视口固定为视频显示尺寸，由引擎在挂载时自己下发。
+        assertEquals(listOf("mount", "output"), events)
     }
 
     @Test
