@@ -29,6 +29,8 @@ data class PlayerScreenState(
 /** 播放进度组：播放状态、位置、拖动预览与屏幕呈现。 */
 data class PlayerProgressFacts(
     val state: PlaybackState = PlaybackState.Idle,
+    /** 播放意图：暂停为真。播放/暂停键的图标判它，不判 [state] 回声。 */
+    val playPauseIntentPaused: Boolean = false,
     val progress: PlaybackProgress = PlaybackProgress(),
     val seekPreviewMillis: Long? = null,
     val seekSettlement: SeekSettlement? = null,

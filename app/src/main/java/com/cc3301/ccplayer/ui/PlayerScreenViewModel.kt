@@ -36,6 +36,7 @@ class PlayerScreenViewModel : ViewModel() {
     private var collection: Job? = null
 
     private var playbackStateValue by mutableStateOf<PlaybackState>(PlaybackState.Idle)
+    private var playPauseIntentPausedValue by mutableStateOf(false)
     private var progressValue by mutableStateOf(PlaybackProgress())
     private var seekPreviewMillisValue by mutableStateOf<Long?>(null)
     private var seekSettlementValue by mutableStateOf<SeekSettlement?>(null)
@@ -87,6 +88,9 @@ class PlayerScreenViewModel : ViewModel() {
         sync(controller)
         collection = viewModelScope.launch {
             launch { controller.state.collect { value -> playbackStateValue = value } }
+            launch {
+                controller.playPauseIntentPaused.collect { value -> playPauseIntentPausedValue = value }
+            }
             launch { controller.progress.collect { value -> progressValue = value } }
             launch { controller.seekPreviewMillis.collect { value -> seekPreviewMillisValue = value } }
             launch { controller.seekSettlement.collect { value -> seekSettlementValue = value } }
@@ -136,6 +140,7 @@ class PlayerScreenViewModel : ViewModel() {
         collection = null
         controller = null
         playbackStateValue = PlaybackState.Idle
+        playPauseIntentPausedValue = false
         progressValue = PlaybackProgress()
         seekPreviewMillisValue = null
         seekSettlementValue = null
@@ -185,6 +190,7 @@ class PlayerScreenViewModel : ViewModel() {
         return PlayerScreenState(
             progress = PlayerProgressFacts(
                 state = playbackStateValue,
+                playPauseIntentPaused = playPauseIntentPausedValue,
                 progress = progressValue,
                 seekPreviewMillis = seekPreviewMillisValue,
                 seekSettlement = seekSettlementValue,
@@ -213,6 +219,7 @@ class PlayerScreenViewModel : ViewModel() {
 
     private fun sync(controller: PlaybackController) {
         playbackStateValue = controller.state.value
+        playPauseIntentPausedValue = controller.playPauseIntentPaused.value
         progressValue = controller.progress.value
         seekPreviewMillisValue = controller.seekPreviewMillis.value
         seekSettlementValue = controller.seekSettlement.value
