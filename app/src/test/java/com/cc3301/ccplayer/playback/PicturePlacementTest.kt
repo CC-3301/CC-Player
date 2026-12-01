@@ -142,6 +142,30 @@ class PicturePlacementTest {
     }
 
     @Test
+    fun `画面矩形只位移不作废视口帧就绪`() {
+        // 16:9 的画面在 1600x1000 的容器里是 1600x900，上下各留 50；黑底盖着等屏幕方向。
+        val covered = PicturePlacement()
+            .withGeometry(1600f, 1000f)
+            .withFacts(videoAspectRatio = 16.0 / 9.0, showsPicture = true, orientationPending = true)
+            .withViewportFrame()
+        assertTrue(covered.blackLayer)
+        // 容器变高但画面矩形尺寸不变：只是上下留白变多，缓冲仍然有效。
+        val shifted = covered.withGeometry(1600f, 1100f)
+        assertEquals(50f, covered.viewport.top, TOLERANCE)
+        assertEquals(100f, shifted.viewport.top, TOLERANCE)
+        assertEquals(900f, shifted.viewport.height, TOLERANCE)
+        assertTrue(shifted.viewportFrameReady)
+        // 方向等到了：按已有就绪撤黑，不需要再出一帧。
+        assertFalse(
+            shifted.withFacts(
+                videoAspectRatio = 16.0 / 9.0,
+                showsPicture = true,
+                orientationPending = false,
+            ).blackLayer,
+        )
+    }
+
+    @Test
     fun `矩形没变的重复提交不作废视口帧就绪`() {
         val ready = PicturePlacement()
             .withGeometry(1600f, 900f)

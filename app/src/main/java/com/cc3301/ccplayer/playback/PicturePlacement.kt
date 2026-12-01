@@ -109,14 +109,16 @@ data class PicturePlacement(
     fun withViewportFrame(): PicturePlacement = copy(viewportFrameReady = true).settleBlack()
 
     /**
-     * 推进一次：视图矩形变了就作废视口帧就绪，再推进黑底闸。
+     * 推进一次：画面矩形的尺寸变了就作废视口帧就绪，再推进黑底闸。
      *
      * 比例从未知到已知会让矩形从铺满换成内接，容器尺寸变化也会让矩形换掉；
-     * 两条都按矩形值判，不为变化来源各写一次。
+     * 两条都按矩形值判，不为变化来源各写一次。只挪位置不改变渲染尺寸，缓冲仍然有效，就绪保持。
      */
     private fun settle(next: PicturePlacement): PicturePlacement {
-        val moved = next.viewport != viewport
-        return next.copy(viewportFrameReady = next.viewportFrameReady && !moved).settleBlack()
+        val before = viewport
+        val after = next.viewport
+        val resized = before.width != after.width || before.height != after.height
+        return next.copy(viewportFrameReady = next.viewportFrameReady && !resized).settleBlack()
     }
 
     private fun settleBlack(): PicturePlacement {

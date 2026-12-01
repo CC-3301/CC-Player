@@ -157,6 +157,26 @@ class PlaybackControllerSurfaceResizeTest {
     }
 
     @Test
+    fun `纯位移不欠重绘，盖着的黑底按已有就绪撤`() = runTest {
+        val controller = pausedController()
+        controller.onPictureFrameDrawn()
+        assertFalse(controller.picturePlacement.value.blackLayer)
+        // 等屏幕方向：黑底盖起来，已经出过的那一帧仍就绪。
+        controller.setOrientationWaitPending(true)
+        assertTrue(controller.picturePlacement.value.blackLayer)
+        // 容器变高但画面矩形尺寸不变：只是位置变了，缓冲仍然有效。
+        controller.onPictureContainerResized(CONTAINER_WIDTH, CONTAINER_HEIGHT + 100)
+        advanceTimeBy(PlaybackController.PICTURE_GEOMETRY_MAX_WAIT_MILLIS)
+        runCurrent()
+        assertEquals((CONTAINER_HEIGHT + 100).toFloat(), controller.picturePlacement.value.containerHeight)
+        // 方向等到了：不需要新帧，黑底当即撤掉，也不欠重绘。
+        controller.setOrientationWaitPending(false)
+        assertFalse(controller.picturePlacement.value.blackLayer)
+        controller.onViewportSizeApplied()
+        assertEquals(0, engine.refreshFrameCalls)
+    }
+
+    @Test
     fun `播放态尺寸变化不补重绘`() = runTest {
         val controller = playingController()
         controller.onPictureContainerResized(RESIZED_WIDTH, RESIZED_HEIGHT)
