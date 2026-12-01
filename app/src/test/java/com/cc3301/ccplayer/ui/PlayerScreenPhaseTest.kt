@@ -352,7 +352,7 @@ class PlayerScreenPhaseTest {
             val loading: PlayerLoadingFacts,
             val playbackState: PlaybackState,
             val buffering: Boolean,
-            val playPauseAllowed: Boolean,
+            val restrictedControlsAllowed: Boolean,
             val back: PlayerBackAction,
         )
 
@@ -366,7 +366,7 @@ class PlayerScreenPhaseTest {
                 ),
                 playbackState = PlaybackState.Playing,
                 buffering = true,
-                playPauseAllowed = false,
+                restrictedControlsAllowed = false,
                 back = PlayerBackAction.CancelOpening,
             ),
             Scenario(
@@ -378,7 +378,7 @@ class PlayerScreenPhaseTest {
                 ),
                 playbackState = PlaybackState.Loading,
                 buffering = true,
-                playPauseAllowed = false,
+                restrictedControlsAllowed = false,
                 back = PlayerBackAction.StopAndLeave,
             ),
             Scenario(
@@ -390,7 +390,7 @@ class PlayerScreenPhaseTest {
                 ),
                 playbackState = PlaybackState.Loading,
                 buffering = true,
-                playPauseAllowed = false,
+                restrictedControlsAllowed = false,
                 back = PlayerBackAction.CancelSwitch,
             ),
             Scenario(
@@ -402,7 +402,7 @@ class PlayerScreenPhaseTest {
                 ),
                 playbackState = PlaybackState.Paused,
                 buffering = false,
-                playPauseAllowed = false,
+                restrictedControlsAllowed = false,
                 back = PlayerBackAction.StopAndLeave,
             ),
             Scenario(
@@ -410,17 +410,19 @@ class PlayerScreenPhaseTest {
                 loading = loadingOf(playbackState = PlaybackState.Playing),
                 playbackState = PlaybackState.Playing,
                 buffering = false,
-                playPauseAllowed = true,
+                restrictedControlsAllowed = true,
                 back = PlayerBackAction.LeaveAndContinue,
             ),
         )
 
         scenarios.forEach { scenario ->
             assertEquals(scenario.name, scenario.buffering, scenario.loading.buffering)
+            // 传输键不判阶段，其余被拦控件只在就绪时可用。
+            assertTrue(scenario.name, actionAllowed(PlayerAction.PlayPause, scenario.loading.phase))
             assertEquals(
                 scenario.name,
-                scenario.playPauseAllowed,
-                actionAllowed(PlayerAction.PlayPause, scenario.loading.phase),
+                scenario.restrictedControlsAllowed,
+                actionAllowed(PlayerAction.Seek, scenario.loading.phase),
             )
             assertEquals(
                 scenario.name,

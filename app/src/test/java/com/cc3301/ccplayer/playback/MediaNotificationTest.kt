@@ -58,7 +58,6 @@ class MediaNotificationTest {
     @Test
     fun `notification content uses the title duration and position from current media`() {
         val content = content(
-            state = PlaybackState.Playing,
             media = MediaFile(name = "第 1 集.mkv", location = "root/第 1 集.mkv"),
             progress = PlaybackProgress(positionMillis = 12_000, durationMillis = 93_000),
         )
@@ -70,7 +69,7 @@ class MediaNotificationTest {
 
     @Test
     fun `missing media falls back to the app title`() {
-        assertEquals("CC Player", content(state = PlaybackState.Idle, media = null).title)
+        assertEquals("CC Player", content(media = null).title)
     }
 
     @Test
@@ -79,7 +78,7 @@ class MediaNotificationTest {
         val saved = cache.save(systemCoverKey(media), byteArrayOf(1, 2, 3))
         val covers = NotificationCoverCache(cache)
 
-        val content = content(state = PlaybackState.Playing, media = media, coverFile = covers.file(media))
+        val content = content(media = media, coverFile = covers.file(media))
 
         assertEquals(saved, content.coverFile)
     }
@@ -96,7 +95,7 @@ class MediaNotificationTest {
     fun `cover falls back when the system cover is missing`() = runBlocking {
         val media = MediaFile(name = "a.mkv", location = "root/a.mkv", lastModified = 100)
 
-        val content = content(state = PlaybackState.Playing, media = media, coverFile = NotificationCoverCache(cache).file(media))
+        val content = content(media = media, coverFile = NotificationCoverCache(cache).file(media))
 
         assertNull(content.coverFile)
     }
@@ -160,7 +159,6 @@ class MediaNotificationTest {
         assertEquals(
             2_000L,
             content(
-                state = PlaybackState.Paused,
                 media = MediaFile(name = "a.mkv", location = "root/a.mkv"),
                 progress = current,
             ).positionMillis,
@@ -204,25 +202,34 @@ class MediaNotificationTest {
     }
 
     @Test
-    fun `background playback off keeps the pause action during loading gates`() {
+    fun `后台关闭时通知栏只留暂停`() {
         val media = MediaFile(name = "a.mkv", location = "root/a.mkv")
 
-        listOf(
-            content(
-                state = PlaybackState.Loading,
-                media = media,
-                initialLoading = true,
-                blocksBackgroundPlayback = true,
-            ),
-            content(
-                state = PlaybackState.Loading,
-                media = media,
-                initialLoading = false,
-                blocksBackgroundPlayback = true,
-            ),
-        ).forEach { content ->
-            assertEquals(listOf(MediaSessionAction.Pause), content.actions)
+        listOf(false, true).forEach { playPauseIntentPaused ->
+            assertEquals(
+                "$playPauseIntentPaused",
+                listOf(MediaSessionAction.Pause),
+                content(
+                    media = media,
+                    playPauseIntentPaused = playPauseIntentPaused,
+                    blocksBackgroundPlayback = true,
+                ).actions,
+            )
         }
+    }
+
+    @Test
+    fun `通知栏播放键跟播放意图不跟加载阶段`() {
+        val media = MediaFile(name = "a.mkv", location = "root/a.mkv")
+
+        assertEquals(
+            listOf(MediaSessionAction.Previous, MediaSessionAction.Pause, MediaSessionAction.Next),
+            content(media = media, playPauseIntentPaused = false).actions,
+        )
+        assertEquals(
+            listOf(MediaSessionAction.Previous, MediaSessionAction.Play, MediaSessionAction.Next),
+            content(media = media, playPauseIntentPaused = true).actions,
+        )
     }
 
     @Test
@@ -247,17 +254,15 @@ class MediaNotificationTest {
     )
 
     private fun content(
-        state: PlaybackState,
         media: MediaFile?,
         progress: PlaybackProgress = PlaybackProgress(),
-        initialLoading: Boolean = false,
+        playPauseIntentPaused: Boolean = false,
         blocksBackgroundPlayback: Boolean = false,
         coverFile: File? = null,
     ): MediaNotificationContent = mediaNotificationContent(
-        state = state,
         media = media,
         progress = progress,
-        initialLoading = initialLoading,
+        playPauseIntentPaused = playPauseIntentPaused,
         blocksBackgroundPlayback = blocksBackgroundPlayback,
         coverFile = coverFile,
         fallbackTitle = "CC Player",

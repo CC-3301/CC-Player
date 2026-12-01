@@ -44,16 +44,9 @@ class BackgroundPlaybackPolicy(
         if (allows(action)) apply(action)
     }
 
-    /**
-     * 通知栏动作集合：后台关闭时只剩暂停，同时按当前加载阶段收窄，
-     * 避免显示点了没反应的按钮。
-     */
-    fun notificationActions(
-        state: PlaybackState,
-        initialLoading: Boolean = false,
-    ): List<MediaSessionAction> = mediaNotificationActions(
-        state = state,
-        initialLoading = initialLoading,
+    /** 通知栏动作集合：后台关闭时只剩暂停，播放键跟播放意图。 */
+    fun notificationActions(playPauseIntentPaused: Boolean): List<MediaSessionAction> = mediaNotificationActions(
+        playPauseIntentPaused = playPauseIntentPaused,
         blocksBackgroundPlayback = blocksBackgroundPlayback,
     )
 

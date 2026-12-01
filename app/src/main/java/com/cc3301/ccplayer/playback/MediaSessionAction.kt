@@ -31,53 +31,34 @@ enum class MediaSessionAction(
     }
 }
 
-/** 通知栏播放/暂停按钮的动作：播放中显示暂停，其余状态显示播放。 */
-fun mediaSessionActionFor(state: PlaybackState): MediaSessionAction =
-    if (state == PlaybackState.Playing) MediaSessionAction.Pause else MediaSessionAction.Play
+/** 通知栏播放/暂停按钮的动作：播放意图是暂停时显示播放，否则显示暂停。 */
+fun mediaSessionActionFor(playPauseIntentPaused: Boolean): MediaSessionAction =
+    if (playPauseIntentPaused) MediaSessionAction.Play else MediaSessionAction.Pause
 
-/**
- * 媒体会话动作的可用性：后台关闭时只放行暂停；首次加载全部禁用；
- * 目标加载与恢复原片与播放页同一套边界，四个动作全部放行
- * （播放/暂停按起播暂停意图排队，上一集/下一集每击前移目标），这两段加载态不再收窄动作集。
- */
+/** 媒体会话动作的可用性：后台关闭时只放行暂停，其余情况四个动作全部放行。 */
 fun mediaActionAllowed(
     action: MediaSessionAction,
-    initialLoading: Boolean,
     blocksBackgroundPlayback: Boolean = false,
-): Boolean = when {
-    blocksBackgroundPlayback -> action == MediaSessionAction.Pause
-    initialLoading -> false
-    else -> true
-}
+): Boolean = !blocksBackgroundPlayback || action == MediaSessionAction.Pause
 
-/**
- * 通知栏与系统媒体控制的统一下发入口：动作在当前加载阶段不可用时不下发。
- * [state] 来自播放控制层；[switching] 决定当前是否仍算首次加载。
- */
+/** 通知栏与系统媒体控制的统一下发入口：动作在后台策略不允许时不下发。 */
 fun dispatchMediaAction(
     action: MediaSessionAction,
-    state: PlaybackState,
-    switching: Boolean,
     blocksBackgroundPlayback: Boolean = false,
     apply: (MediaSessionAction) -> Unit,
 ) {
-    val initialLoading = isInitialLoading(state, switching)
-    if (mediaActionAllowed(action, initialLoading, blocksBackgroundPlayback)) {
-        apply(action)
-    }
+    if (mediaActionAllowed(action, blocksBackgroundPlayback)) apply(action)
 }
 
-/** 通知栏动作集合：后台关闭时只保留暂停，其余情况按加载阶段收窄。 */
+/** 通知栏动作集合：后台关闭时只保留暂停，其余情况为上一集、播放/暂停、下一集。 */
 fun mediaNotificationActions(
-    state: PlaybackState,
-    initialLoading: Boolean,
+    playPauseIntentPaused: Boolean,
     blocksBackgroundPlayback: Boolean,
 ): List<MediaSessionAction> =
     if (blocksBackgroundPlayback) {
         listOf(MediaSessionAction.Pause)
     } else {
-        listOf(MediaSessionAction.Previous, mediaSessionActionFor(state), MediaSessionAction.Next)
-            .filter { mediaActionAllowed(it, initialLoading) }
+        listOf(MediaSessionAction.Previous, mediaSessionActionFor(playPauseIntentPaused), MediaSessionAction.Next)
     }
 
 /** 拖动定位只在正常播放或暂停且未被加载阶段、后台策略限制时可用。 */
