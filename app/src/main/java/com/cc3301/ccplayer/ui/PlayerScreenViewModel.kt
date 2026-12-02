@@ -41,6 +41,8 @@ class PlayerScreenViewModel : ViewModel() {
     private var seekSettlementValue by mutableStateOf<SeekSettlement?>(null)
     private var currentIndexValue by mutableStateOf(-1)
     private var picturePlacementValue by mutableStateOf(PicturePlacement())
+    private var quietBlackValue by mutableStateOf(false)
+    private var targetHasVideoValue by mutableStateOf(true)
     private var videoDisplaySizeValue by mutableStateOf<VideoDisplaySize?>(null)
     private var menuFacts by mutableStateOf(PlayerMenuFacts())
     private var contentState by mutableStateOf(PlayerScreenContent())
@@ -71,6 +73,9 @@ class PlayerScreenViewModel : ViewModel() {
 
     /** 画面摆放结论：屏幕上该显示什么、视图矩形与是否铺黑。 */
     val picturePlacement: PicturePlacement get() = picturePlacementValue
+
+    /** 当前加载目标有没有视频轨：没有视频轨的条目按屏幕方向档处理。 */
+    val targetHasVideo: Boolean get() = targetHasVideoValue
 
     /** 视频显示尺寸：画面载体的缓冲按它分配；未知时为 null。 */
     val videoDisplaySize: VideoDisplaySize? get() = videoDisplaySizeValue
@@ -117,6 +122,8 @@ class PlayerScreenViewModel : ViewModel() {
             launch { controller.playbackFailed.collect { value -> failed = value } }
             launch { controller.playbackFailures.collect { value -> _failures.tryEmit(value) } }
             launch { controller.picturePlacement.collect { value -> picturePlacementValue = value } }
+            launch { controller.quietBlack.collect { value -> quietBlackValue = value } }
+            launch { controller.targetHasVideo.collect { value -> targetHasVideoValue = value } }
             launch { controller.videoDisplaySize.collect { value -> videoDisplaySizeValue = value } }
             launch {
                 controller.subtitleTracks.collect { value ->
@@ -143,6 +150,8 @@ class PlayerScreenViewModel : ViewModel() {
         seekSettlementValue = null
         currentIndexValue = -1
         picturePlacementValue = PicturePlacement()
+        quietBlackValue = false
+        targetHasVideoValue = true
         videoDisplaySizeValue = null
         menuFacts = PlayerMenuFacts()
         contentState = PlayerScreenContent()
@@ -203,6 +212,7 @@ class PlayerScreenViewModel : ViewModel() {
                 seekSettlement = seekSettlementValue,
                 currentIndex = currentIndexValue,
                 picturePlacement = picturePlacementValue,
+                quietBlack = quietBlackValue,
                 audioTarget = media != null && mediaKindOf(media.name) == MediaKind.Audio,
             ),
             loading = loading(entryPhase = entryPhase, preparesInPage = preparesInPage),
@@ -221,6 +231,8 @@ class PlayerScreenViewModel : ViewModel() {
         seekSettlementValue = controller.seekSettlement.value
         currentIndexValue = controller.currentIndex.value
         picturePlacementValue = controller.picturePlacement.value
+        quietBlackValue = controller.quietBlack.value
+        targetHasVideoValue = controller.targetHasVideo.value
         videoDisplaySizeValue = controller.videoDisplaySize.value
         menuFacts = menuFacts.copy(
             decodeMode = controller.decodeMode.value,

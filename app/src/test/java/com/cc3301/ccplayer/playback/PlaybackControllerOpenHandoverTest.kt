@@ -63,7 +63,7 @@ class PlaybackControllerOpenHandoverTest {
         controller.beginOpenHandover()
 
         assertFalse(controller.picturePlacement.value.showsPicture)
-        assertTrue(controller.picturePlacement.value.quietBlack)
+        assertTrue(controller.quietBlack.value)
         // 旧目标的比例不再挂在屏上：方向按新目标判定。
         assertNull(controller.picturePlacement.value.aspectRatio)
     }
@@ -79,7 +79,7 @@ class PlaybackControllerOpenHandoverTest {
         engine.reportFramePresented(loadToken = oldToken)
 
         assertFalse(controller.picturePlacement.value.showsPicture)
-        assertTrue(controller.picturePlacement.value.quietBlack)
+        assertTrue(controller.quietBlack.value)
         assertEquals(listOf(true), engine.muteCalls)
     }
 
@@ -110,7 +110,7 @@ class PlaybackControllerOpenHandoverTest {
         controller.openPlaylistForTest(TEST_ENTRY_GENERATION, listOf(mediaFile("c.mkv")), mediaFile("c.mkv"))
 
         assertFalse(controller.picturePlacement.value.showsPicture)
-        assertTrue(controller.picturePlacement.value.quietBlack)
+        assertTrue(controller.quietBlack.value)
         // loadfile 之后仍保持静音：播放核心处理替换之前旧片不能漏出残音。
         assertEquals(listOf(true), engine.muteCalls)
 
@@ -121,7 +121,7 @@ class PlaybackControllerOpenHandoverTest {
         engine.reportMediaLoaded()
 
         assertTrue(controller.picturePlacement.value.showsPicture)
-        assertFalse(controller.picturePlacement.value.quietBlack)
+        assertFalse(controller.quietBlack.value)
         assertEquals(listOf(true, false), engine.muteCalls)
     }
 
@@ -217,7 +217,7 @@ class PlaybackControllerOpenHandoverTest {
 
         assertEquals(PlaybackState.Playing, controller.state.value)
         assertTrue(controller.picturePlacement.value.showsPicture)
-        assertFalse(controller.picturePlacement.value.quietBlack)
+        assertFalse(controller.quietBlack.value)
     }
 
     @Test
@@ -229,7 +229,7 @@ class PlaybackControllerOpenHandoverTest {
 
         assertTrue(engine.muteCalls.isEmpty())
         assertTrue(controller.picturePlacement.value.showsPicture)
-        assertFalse(controller.picturePlacement.value.quietBlack)
+        assertFalse(controller.quietBlack.value)
     }
 
     @Test
@@ -281,7 +281,7 @@ class PlaybackControllerOpenHandoverTest {
         assertEquals(listOf(true, false), engine.muteCalls)
         // 画面按交接前的帧状态恢复，不依赖下一帧。
         assertTrue(controller.picturePlacement.value.showsPicture)
-        assertFalse(controller.picturePlacement.value.quietBlack)
+        assertFalse(controller.quietBlack.value)
         assertEquals(1920.0 / 1080.0, controller.picturePlacement.value.aspectRatio!!, 0.0001)
         assertEquals(0, engine.awaitFramePresentationCalls)
     }
@@ -294,7 +294,7 @@ class PlaybackControllerOpenHandoverTest {
 
         // 切集维持现状：旧画面留到目标首帧，且不是静默黑屏。
         assertTrue(controller.picturePlacement.value.showsPicture)
-        assertFalse(controller.picturePlacement.value.quietBlack)
+        assertFalse(controller.quietBlack.value)
         assertEquals(1920.0 / 1080.0, controller.picturePlacement.value.aspectRatio!!, 0.0001)
     }
 
