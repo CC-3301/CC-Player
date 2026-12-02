@@ -11,6 +11,7 @@ import com.cc3301.ccplayer.library.SafMediaFileTree
 import com.cc3301.ccplayer.network.DataStoreBookmarkStore
 import com.cc3301.ccplayer.network.EncryptedCredentialStore
 import com.cc3301.ccplayer.network.MediaSources
+import com.cc3301.ccplayer.network.NetworkProtocol
 import com.cc3301.ccplayer.network.NetworkSourceRepository
 import com.cc3301.ccplayer.network.ProtocolSources
 import com.cc3301.ccplayer.playback.SubtitleFonts
@@ -88,30 +89,33 @@ class CcPlayerApplication : Application() {
     val mediaPreview: MediaPreviewSource get() = previewHolder.instance
 
     /**
-     * 各协议一项：目录、预览读、播放打开器与地址校验在这里捆一次，回环代理按播放会话另建。
+     * 每个协议一项：目录、预览读、播放打开器与地址校验在这里捆一次，回环代理按播放会话另建。
      * WebDAV 的四个接缝共用同一个 OkHttp 传输，连接池只有一份。
      */
     private fun createMediaSources(): MediaSources {
         val smbLocator = SmbLocator(sourceRepository)
         val webDavTransport = OkHttpWebDavTransport()
         val webDavLocator = WebDavLocator(sourceRepository)
-        val webDavSources = ProtocolSources(
-            tree = WebDavMediaFileTree(webDavTransport, webDavLocator),
-            reads = WebDavMediaReads(webDavTransport, webDavLocator),
-            verifier = WebDavSourceVerifier(webDavTransport),
-            openPlayback = { server -> WebDavStreams(webDavTransport, webDavLocator, server) },
-        )
         return MediaSources(
             localTree = SafMediaFileTree(this),
-            byScheme = mapOf(
-                SmbLocation.SCHEME to ProtocolSources(
+            protocols = mapOf(
+                NetworkProtocol.Smb to ProtocolSources(
                     tree = SmbMediaFileTree(smbSessions, smbLocator),
                     reads = SmbMediaReads(smbSessions, smbLocator),
                     verifier = SmbSourceVerifier(smbConnector),
                     openPlayback = { _ -> SmbStreams(smbSessions, smbLocator) },
                 ),
-                WebDavAddress.SCHEME_HTTP to webDavSources,
-                WebDavAddress.SCHEME_HTTPS to webDavSources,
+                NetworkProtocol.WebDav to ProtocolSources(
+                    tree = WebDavMediaFileTree(webDavTransport, webDavLocator),
+                    reads = WebDavMediaReads(webDavTransport, webDavLocator),
+                    verifier = WebDavSourceVerifier(webDavTransport),
+                    openPlayback = { server -> WebDavStreams(webDavTransport, webDavLocator, server) },
+                ),
+            ),
+            schemes = mapOf(
+                SmbLocation.SCHEME to NetworkProtocol.Smb,
+                WebDavAddress.SCHEME_HTTP to NetworkProtocol.WebDav,
+                WebDavAddress.SCHEME_HTTPS to NetworkProtocol.WebDav,
             ),
             diagnostics = diagnostics,
         )

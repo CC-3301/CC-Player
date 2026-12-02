@@ -24,47 +24,50 @@ class ProtocolSources(
 )
 
 /**
- * 媒体来源装配：本地一项，网络方案各一项，协议到实现的映射只有这一张表。
+ * 媒体来源装配：一张按协议索引的实现表，每项打包该协议的文件树、预览读、播放打开器与地址校验。
  *
- * 目录、预览读、播放打开器与地址校验都从这里按方案分派；各协议用哪套实现在应用启动处
- * 装配一次。回环代理按播放会话建立，因此表里存播放打开器的构造而不是现成实例；
- * 同一协议登记在它的多个方案下时共用一条回环服务端。
+ * 同一协议登记在多个方案下时只占一项，实现与回环服务端都由表结构保证只有一份；方案到协议的
+ * 映射另存一张表，文件树、预览读、播放打开器与地址校验都从这里按方案分派。各协议用哪套实现
+ * 在应用启动处装配一次，本地 SAF 只参与文件树分派，不进网络表；回环代理按播放会话另建。
  */
 class MediaSources(
     private val localTree: MediaFileTree,
-    private val byScheme: Map<String, ProtocolSources>,
+    private val protocols: Map<NetworkProtocol, ProtocolSources>,
+    private val schemes: Map<String, NetworkProtocol>,
     private val diagnostics: DiagnosticsLog = NoDiagnosticsLog,
 ) : MediaFileTree, NetworkMediaReads, NetworkSourceVerifier {
 
-    override suspend fun resolve(location: String): MediaFile? = treeFor(location)?.resolve(location)
+    override suspend fun resolve(location: String): MediaFile? =
+        treeFor(schemeOf(location)).resolve(location)
 
     override suspend fun children(directory: MediaFile): List<MediaFile> =
-        treeFor(directory.location)?.children(directory)
-            ?: throw MediaSourceException(MediaFailure.NotFound, "没有能处理这个位置的文件树：${directory.location}")
+        treeFor(schemeOf(directory.location)).children(directory)
 
     override suspend fun openRead(location: String, size: Long): ByteSource =
-        byScheme[schemeOf(location)]?.reads?.openRead(location, size)
-            ?: throw MediaSourceException(MediaFailure.NotFound, "没有能处理这个位置的网络源：$location")
+        sourcesFor(schemeOf(location)).reads.openRead(location, size)
 
-    override suspend fun verify(url: String, username: String, password: String) {
-        val sources = byScheme[schemeOf(url)]
-            ?: throw MediaSourceException(MediaFailure.NotFound, "不支持的网络源地址：$url")
-        sources.verifier.verify(url, username, password)
-    }
+    override suspend fun verify(url: String, username: String, password: String) =
+        sourcesFor(schemeOf(url)).verifier.verify(url, username, password)
 
-    /** 一段播放会话的回环代理：每段播放一条，离开播放页关闭。 */
+    /** 一段播放会话的回环代理：每段播放一条，离开播放页关闭；同一协议只有一条回环服务端。 */
     fun playbackStreams(): NetworkStreams {
-        val servers = byScheme.values.distinct().associateWith { LoopbackStreamServer(diagnostics = diagnostics) }
-        return LoopbackNetworkStreams(
-            byScheme.mapValues { (_, sources) ->
-                val server = servers.getValue(sources)
-                ProtocolStreams(sources.openPlayback(server), server)
-            },
-        )
+        val streamsByProtocol = protocols.mapValues { (_, sources) ->
+            val server = LoopbackStreamServer(diagnostics = diagnostics)
+            ProtocolStreams(sources.openPlayback(server), server)
+        }
+        return LoopbackNetworkStreams(schemes.mapValues { (_, protocol) -> streamsByProtocol.getValue(protocol) })
     }
 
-    private fun treeFor(location: String): MediaFileTree? =
-        if (schemeOf(location) == SAF_SCHEME) localTree else byScheme[schemeOf(location)]?.tree
+    /** 位置所属的文件树：本地方案走本地树，网络方案取它所属协议那一份。 */
+    private fun treeFor(scheme: String): MediaFileTree =
+        if (scheme == SAF_SCHEME) localTree else sourcesFor(scheme).tree
+
+    /** 网络实现：方案查出协议，再取表里那唯一一份；四个接缝共用这一条，未登记的方案按找不到处理。 */
+    private fun sourcesFor(scheme: String): ProtocolSources {
+        val protocol = schemes[scheme]
+            ?: throw MediaSourceException(MediaFailure.NotFound, "没有能处理这个方案的网络源：$scheme")
+        return protocols.getValue(protocol)
+    }
 
     private companion object {
         /** 本地 SAF 位置的方案名。 */
