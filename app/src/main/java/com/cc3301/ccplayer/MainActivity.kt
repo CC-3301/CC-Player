@@ -64,7 +64,6 @@ import com.cc3301.ccplayer.network.NetworkStreams
 import com.cc3301.ccplayer.network.ProtocolStreams
 import com.cc3301.ccplayer.network.SourceProtocol
 import com.cc3301.ccplayer.playback.OPEN_PLAYER_ACTION
-import com.cc3301.ccplayer.playback.PlaybackController
 import com.cc3301.ccplayer.playback.PlaybackService
 import com.cc3301.ccplayer.playback.PlaybackState
 import com.cc3301.ccplayer.playback.SurfaceMountRecovery
@@ -93,6 +92,7 @@ import com.cc3301.ccplayer.ui.NotificationOpenAction
 import com.cc3301.ccplayer.ui.OpeningHandover
 import com.cc3301.ccplayer.ui.PlaybackEntryOpener
 import com.cc3301.ccplayer.ui.PlayerActions
+import com.cc3301.ccplayer.ui.PlayerActionsAdapter
 import com.cc3301.ccplayer.ui.PlayerBackAction
 import com.cc3301.ccplayer.ui.PlayerHostMenuFacts
 import com.cc3301.ccplayer.ui.PlayerLevelControls
@@ -129,7 +129,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-class MainActivity : ComponentActivity(), MpvTextureView.Callback, PlayerActions {
+class MainActivity : ComponentActivity(), MpvTextureView.Callback {
 
     private val navigation: NavigationViewModel by viewModels {
         NavigationViewModel.factory(applicationContext, diagnostics)
@@ -590,7 +590,7 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback, PlayerActions
                         Box(modifier = Modifier.fillMaxSize()) {
                             PlayerScreen(
                                 session = playerSession,
-                                actions = this@MainActivity,
+                                actions = playerActions,
                                 content = playerContent,
                                 access = playerAccess,
                                 visible = playerVisible,
@@ -653,30 +653,32 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback, PlayerActions
         }
     }
 
-    /** 播放控制层能力：宿主在这一处接入，动作接口按方法转发。 */
-    override val controller: PlaybackController?
-        get() = playback?.controller
-
-    /** 控制层动作无处可发：播放会话已断开。 */
-    override fun reportUnavailable(action: String) {
-        diagnostics.log { "$action 未执行: 播放会话已断开" }
+    /** 播放页动作：宿主在这一处接入播放控制层与自身动作，界面只调动作接口。 */
+    private val playerActions: PlayerActions by lazy {
+        PlayerActionsAdapter(
+            controller = { playback?.controller },
+            progress = { playerScreen.progress },
+            onDiagnostic = { message -> diagnostics.log { message } },
+            onSelectOrientationMode = ::selectOrientationMode,
+            onToggleAutoPlayNext = ::toggleAutoPlayNext,
+            onToggleRotation = ::toggleRotation,
+            onBack = ::handlePlayerTopBarBack,
+        )
     }
 
-    override fun selectOrientationMode(mode: OrientationMode) {
+    /** 方向设置：清掉本次转屏结果并写回设置。 */
+    private fun selectOrientationMode(mode: OrientationMode) {
         sessionOrientation.clearOverride()
         lifecycleScope.launch { settings.setOrientationMode(mode) }
     }
 
-    override fun toggleAutoPlayNext() {
+    private fun toggleAutoPlayNext() {
         lifecycleScope.launch { settings.setAutoPlayNext(!settings.autoPlayNext.first()) }
     }
 
-    override fun toggleRotation() {
+    /** 转屏：只影响本次播放，不改设置。 */
+    private fun toggleRotation() {
         sessionOrientation.toggle(currentScreenOrientation())
-    }
-
-    override fun back() {
-        handlePlayerTopBarBack()
     }
 
     /** 汇总轮转日志为一个纯文本文件，交给系统分享面板。 */
