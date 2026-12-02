@@ -11,7 +11,6 @@ import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
 
 /** 记录打开位置的假读取接缝。 */
@@ -57,24 +56,32 @@ class MediaSourcesTest {
     private val smbVerified = mutableListOf<String>()
     private val webDavVerified = mutableListOf<String>()
 
-    private val webDav = ProtocolSources(
-        tree = webDavTree,
-        reads = webDavReads,
-        verifier = NetworkSourceVerifier { url, _, _ -> webDavVerified += url },
-        openPlayback = { webDavSource },
-    )
+    /** WebDAV 播放打开器的构造次数：http 与 https 只应开一份。 */
+    private var webDavPlaybackBuilds = 0
 
     private val sources = MediaSources(
         localTree = local,
-        byScheme = mapOf(
-            "smb" to ProtocolSources(
+        protocols = mapOf(
+            NetworkProtocol.Smb to ProtocolSources(
                 tree = smbTree,
                 reads = smbReads,
                 verifier = NetworkSourceVerifier { url, _, _ -> smbVerified += url },
-                openPlayback = { smbSource },
+                openPlayback = { _ -> smbSource },
             ),
-            "http" to webDav,
-            "https" to webDav,
+            NetworkProtocol.WebDav to ProtocolSources(
+                tree = webDavTree,
+                reads = webDavReads,
+                verifier = NetworkSourceVerifier { url, _, _ -> webDavVerified += url },
+                openPlayback = { _ ->
+                    webDavPlaybackBuilds++
+                    webDavSource
+                },
+            ),
+        ),
+        schemes = mapOf(
+            "smb" to NetworkProtocol.Smb,
+            "http" to NetworkProtocol.WebDav,
+            "https" to NetworkProtocol.WebDav,
         ),
     )
 
@@ -125,16 +132,12 @@ class MediaSourcesTest {
     }
 
     @Test
-    fun `未知方案解析为空`() = runTest {
-        assertNull(sources.resolve("ftp://nas/media"))
-        assertNull(sources.resolve("root/媒体"))
-    }
+    fun `方案没有登记时按找不到处理`() = runTest {
+        val tree = runCatching { sources.children(testDirectory("media", "ftp://nas/media")) }.exceptionOrNull()
+        val reads = runCatching { sources.openRead("ftp://nas/media/电影.mkv", 0) }.exceptionOrNull()
 
-    @Test
-    fun `未知方案读目录给出找不到原因`() = runTest {
-        val exception = runCatching { sources.children(testDirectory("media", "ftp://nas/media")) }.exceptionOrNull()
-
-        assertEquals(MediaFailure.NotFound, (exception as MediaSourceException).failure)
+        assertEquals(MediaFailure.NotFound, (tree as MediaSourceException).failure)
+        assertEquals(MediaFailure.NotFound, (reads as MediaSourceException).failure)
     }
 
     @Test
@@ -147,27 +150,12 @@ class MediaSourcesTest {
     }
 
     @Test
-    fun `未知方案预览读给出来源失败`() = runTest {
-        val exception = runCatching { sources.openRead("ftp://nas/media/电影.mkv", 0) }.exceptionOrNull()
-
-        assertEquals(MediaFailure.NotFound, (exception as MediaSourceException).failure)
-    }
-
-    @Test
     fun `地址校验按方案分派`() = runTest {
         sources.verify(url = "smb://nas/media", username = "cc", password = "secret")
         sources.verify(url = "HTTPS://dav.example.com/dav", username = "cc", password = "secret")
 
         assertEquals(listOf("smb://nas/media"), smbVerified)
         assertEquals(listOf("HTTPS://dav.example.com/dav"), webDavVerified)
-    }
-
-    @Test
-    fun `未知方案校验给出找不到原因`() = runTest {
-        val exception = runCatching { sources.verify(url = "ftp://nas/media", username = "cc", password = "secret") }
-            .exceptionOrNull()
-
-        assertEquals(MediaFailure.NotFound, (exception as MediaSourceException).failure)
     }
 
     @Test
@@ -183,16 +171,16 @@ class MediaSourcesTest {
     }
 
     @Test
-    fun `同一协议登记在多个方案下共用一条回环服务端`() {
+    fun `同一协议登记在多个方案下共用一份实现与一条回环服务端`() {
         val proxy = sources.playbackStreams()
         streams = proxy
 
         val http = proxy.urlFor("http://dav.example.com/dav/电影.mkv")
         val https = proxy.urlFor("https://dav.example.com/dav/歌.mp3")
-        val smb = proxy.urlFor(smbMovie)
 
         assertEquals(portOf(http), portOf(https))
-        assertNotEquals(portOf(smb), portOf(http))
+        assertNotEquals(portOf(proxy.urlFor(smbMovie)), portOf(http))
+        assertEquals(1, webDavPlaybackBuilds)
     }
 
     private fun portOf(url: String): String =
