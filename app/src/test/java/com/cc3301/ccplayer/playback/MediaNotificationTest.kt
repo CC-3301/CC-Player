@@ -122,6 +122,25 @@ class MediaNotificationTest {
     }
 
     @Test
+    fun `当前媒体没有系统封面时是补发目标`() {
+        val media = MediaFile(name = "a.mkv", location = "root/a.mkv")
+
+        assertEquals(media, systemCoverRetryTarget(media, coverFile = null))
+    }
+
+    @Test
+    fun `没有当前媒体时不补发`() {
+        assertNull(systemCoverRetryTarget(null, coverFile = null))
+    }
+
+    @Test
+    fun `已有系统封面时不补发`() {
+        val media = MediaFile(name = "a.mkv", location = "root/a.mkv")
+
+        assertNull(systemCoverRetryTarget(media, coverFile = File("cover.jpg")))
+    }
+
+    @Test
     fun `progress refreshes every second while playing`() {
         assertEquals(1_000L, notificationRefreshIntervalMillis(PlaybackState.Playing))
     }

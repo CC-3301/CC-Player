@@ -326,7 +326,7 @@ class PlaybackService : Service() {
         mediaSession.setMetadata(mediaMetadata(content, coverUri(content.coverFile)))
         mediaSession.setPlaybackState(playbackState(state, content))
         startForeground(NOTIFICATION_ID, buildNotification(content, coverBitmap))
-        if (media != null && coverFile == null) requestSystemCoverRetry(media)
+        systemCoverRetryTarget(media, coverFile)?.let(::requestSystemCoverRetry)
     }
 
     private fun currentMedia(): MediaFile? {
