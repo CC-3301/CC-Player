@@ -284,7 +284,7 @@ class LoadGenerationTest {
         generation.noteMediaLoaded(hasVideo = false)
         generation.showTargetFrame()
         generation.noteResumeSeek(requiredSeekSerial = 2)
-        generation.noteOutputLive()
+        generation.noteOutputLive(atMillis = 100)
 
         generation.resetReadyForLoad(resumeLookupDone = false)
 
@@ -360,7 +360,7 @@ class LoadGenerationTest {
             quietBlack = true,
         )
 
-        generation.noteOutputLive()
+        generation.noteOutputLive(atMillis = 100)
 
         assertTrue(generation.outputLive)
     }
@@ -440,5 +440,80 @@ class LoadGenerationTest {
         nowMillis = 350
 
         assertEquals(250, generation.elapsed.elapsedMillis())
+    }
+
+    @Test
+    fun `目标前移保留事件时间线而新的一次加载清空它`() {
+        val generation = generation()
+        generation.beginSwitch(0, "root/a.mkv", inheritOrigin = false, originAspectRatio = null, quietBlack = false)
+        generation.noteRetarget("b.mkv", atMillis = 10)
+        generation.noteSourceDiscarded(discarded = true)
+        generation.noteRetryIssued(atMillis = 20)
+
+        // 目标前移：同一轮加载的经过还要留在失败行里。
+        generation.beginGuardTracking(newLoad = false)
+        assertEquals(listOf("目标前移@10ms(b.mkv)"), generation.retargets)
+        assertEquals(1, generation.byteSourceRebuilds)
+        assertFalse(generation.guardRetried)
+        assertNull(generation.retriedAtMillis)
+
+        generation.beginGuardTracking(newLoad = true)
+        assertTrue(generation.retargets.isEmpty())
+        assertEquals(0, generation.byteSourceRebuilds)
+        assertFalse(generation.discardSkipped)
+    }
+
+    @Test
+    fun `进展与事件时刻只记第一次`() {
+        val generation = generation()
+
+        generation.noteLoadCompleted(atMillis = 10)
+        generation.noteLoadCompleted(atMillis = 20)
+        generation.noteOutputLive(atMillis = 30)
+        generation.noteOutputLive(atMillis = 40)
+        generation.noteFirstFrame(atMillis = 50)
+        generation.noteFirstFrame(atMillis = 60)
+        generation.notePositionAdvanced(atMillis = 70)
+        generation.notePositionAdvanced(atMillis = 80)
+
+        assertEquals(10L, generation.completedAtMillis)
+        assertEquals(30L, generation.outputLiveAtMillis)
+        assertEquals(50L, generation.firstFrameAtMillis)
+        assertEquals(70L, generation.positionAdvancedAtMillis)
+        assertTrue(generation.outputLive)
+    }
+
+    @Test
+    fun `换传输恢复后连续次数清零并记下新传输结果`() {
+        val generation = generation()
+        generation.beginGuardTracking(newLoad = true)
+        generation.beginTransportSwitch()
+        generation.beginTransportSwitch()
+
+        assertEquals(2, generation.transportSwitches)
+        assertNull(generation.transportResult)
+
+        generation.noteTransportRecovered()
+
+        assertEquals(0, generation.transportSwitches)
+        assertEquals("新传输已恢复", generation.transportResult)
+    }
+
+    @Test
+    fun `换传输沿用同一目标的预算`() {
+        val previous = generation()
+        previous.beginTransportSwitch()
+        previous.noteTransportResult("仍是本地 SMB 异常")
+
+        val current = generation()
+        current.carryTransportBudgetFrom(previous)
+
+        assertEquals(previous.transportSwitches, current.transportSwitches)
+        assertEquals("仍是本地 SMB 异常", current.transportResult)
+
+        val fresh = generation()
+        fresh.carryTransportBudgetFrom(null)
+        assertEquals(0, fresh.transportSwitches)
+        assertNull(fresh.transportResult)
     }
 }

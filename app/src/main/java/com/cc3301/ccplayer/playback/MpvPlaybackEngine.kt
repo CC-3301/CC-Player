@@ -790,7 +790,7 @@ class MpvPlaybackEngine(
 
     private fun isPaused(): Boolean = MPVLib.getPropertyBoolean(PAUSE_PROPERTY) == true
 
-    /** 替换与失败由 [MpvFileEvents] 判定；自然播完只由 eof-reached 上报。 */
+    /** 替换与失败由 [MpvLoadCoordinator] 判定；自然播完只由 eof-reached 上报。 */
     private fun onEndFile() {
         discardRefreshSeek()
         val end = loadCoordinator.onEndFile()
@@ -1168,7 +1168,7 @@ internal class MpvErrorLogBridge(
             }
             // 旧文件卸载日志可能已按 start 后的新令牌入桶：START_FILE 前把它们清掉，
             // 否则新加载无 START_FILE 失败时会把旧卸载文本当成本轮错误。
-            if (end.end == MpvFileEvents.End.Replaced && !startFileSeen && token != startedToken) {
+            if (end.end == MpvLoadCoordinator.End.Replaced && !startFileSeen && token != startedToken) {
                 errors.values.forEach { entries ->
                     entries.removeAll { it.sequence > startedAfterSequence }
                 }
@@ -1192,7 +1192,7 @@ internal class MpvErrorLogBridge(
             errors.entries.removeAll { it.value.isEmpty() }
             value
         }
-        if (end.end == MpvFileEvents.End.Failed && token != null) onFailure(token, text)
+        if (end.end == MpvLoadCoordinator.End.Failed && token != null) onFailure(token, text)
     }
 }
 
@@ -1315,7 +1315,7 @@ internal class MpvSeekDiagnostics(
     }
 
     fun onSeekEvent() {
-        // 与 MpvReadySignals 同规则：每个事件消费队首；剩余排队数写进行内。
+        // 与 [MpvLoadCoordinator] 的 seek 序号同规则：每个事件消费队首；剩余排队数写进行内。
         val consumed = synchronized(lock) {
             pending.removeFirstOrNull()?.let { it to pending.size }
         }
