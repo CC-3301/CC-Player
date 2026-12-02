@@ -67,10 +67,10 @@ interface MediaPreviewSource {
     fun beginVisiblePreview(file: MediaFile) = Unit
 
     /**
-     * 该条目本次运行内的抽帧状态；没有记录时返回 null。
+     * 该条目本次运行内的抽帧状态：未碰、已淘汰与有记录各有取值。
      * 可见请求调度器读同一份决定失败重试的间隔与次数。
      */
-    fun previewEntryState(file: MediaFile): PreviewEntryState? = null
+    fun previewEntryState(file: MediaFile): PreviewEntryLookup = PreviewEntryLookup.Untouched
 
     /**
      * 该条目是否已经开始解码。可见范围变化时，已开始的这一张跑完再走，
@@ -260,8 +260,8 @@ class CachedMediaPreviewSource(
         entryState(previewKey(file))?.resetAttempts()
     }
 
-    /** 该条目本次运行的抽帧状态；没有记录时返回 null。 */
-    override fun previewEntryState(file: MediaFile): PreviewEntryState? = entryState(previewKey(file))
+    /** 该条目本次运行的抽帧状态。 */
+    override fun previewEntryState(file: MediaFile): PreviewEntryLookup = entries.lookup(previewKey(file))
 
     /** 该条目是否已经开始解码。 */
     override fun isPreviewExtracting(file: MediaFile): Boolean =
@@ -737,18 +737,21 @@ class CachedMediaPreviewSource(
 
     /**
      * 上次运行的失败记录是否还在退避窗口内。
-     * 只在本次运行还没碰过这个条目（没有抽帧状态）时按落盘记录跳过；
+     * 只在本次运行还没碰过这个条目时按落盘记录跳过；淘汰掉的条目仍算碰过，重新可见时按现有规则重新抽取。
      * 本次运行内的重试节奏仍由抽帧状态与可见请求调度器安排。
      */
     private fun isPersistedFailureBackedOff(key: String, cached: CachedThumbnail?): Boolean =
-        cached?.failure != null && entryState(key) == null && cached.failure.isWithinBackoff(wallClockMillis())
+        cached?.failure != null &&
+            entries.lookup(key) == PreviewEntryLookup.Untouched &&
+            cached.failure.isWithinBackoff(wallClockMillis())
 
     /** 条目在缓存与抽帧状态里用的键。 */
     private fun previewKey(file: MediaFile): String =
         thumbnailCacheKey(file, policy, previewTargetWidth(file, policy))
 
-    /** 条目本次运行的抽帧状态；没有记录时返回 null。 */
-    private fun entryState(key: String): PreviewEntryState? = entries.state(key)
+    /** 条目本次运行的抽帧状态；未碰与已淘汰都没有记录。 */
+    private fun entryState(key: String): PreviewEntryState? =
+        (entries.lookup(key) as? PreviewEntryLookup.Recorded)?.state
 
     /** 取条目本次运行的抽帧状态，没有记录时新建。 */
     private fun stateFor(key: String): PreviewEntryState = entries.stateFor(key)

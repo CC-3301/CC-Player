@@ -368,10 +368,10 @@ class VisiblePreviewScheduler(
         // 等几秒读抽帧状态里的已试次数：第 n 次失败等递进档里的第 n 档。
         val attempts = synchronized(lock) {
             if (closed || request.deferred.isCompleted) return
-            source.previewEntryState(request.file)?.attempts
+            source.previewEntryState(request.file).attemptsOrNull
         }
         if (attempts == null) {
-            // 状态记录已被容量淘汰：这一项没有可再试的余量，按占位图收尾。
+            // 未碰过或记录已被容量淘汰：这一项没有可再试的余量，按占位图收尾。
             synchronized(lock) { completeLocked(request, EMPTY_PREVIEW) }
             resumeAfterAttempt()
             return
@@ -408,7 +408,7 @@ class VisiblePreviewScheduler(
 
     /** 还能不能排下一次重试：已试次数读抽帧状态，超过重试次数上限就不再排。 */
     private fun canRetryLocked(request: Request): Boolean {
-        val attempts = source.previewEntryState(request.file)?.attempts ?: return false
+        val attempts = source.previewEntryState(request.file).attemptsOrNull ?: return false
         return attempts <= PreviewRetryPolicy.maxRetries
     }
 
