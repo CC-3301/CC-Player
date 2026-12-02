@@ -76,7 +76,7 @@ internal class NotificationProgressTrigger {
 
 /**
  * 系统媒体封面读取：每次都按缓存键向缓存查询，命中不跨刷新复用，
- * 文件被淘汰时能及时退回应用图标。只读缓存，生成由播放服务在换媒体时单独发起。
+ * 文件被淘汰时能及时退回应用图标。只读缓存，生成由播放服务在换媒体或通知刷新发现缺失时发起。
  */
 internal class NotificationCoverCache(
     private val cache: ThumbnailCache,
@@ -87,6 +87,10 @@ internal class NotificationCoverCache(
         return cache.file(systemCoverCacheKey(media, policy))
     }
 }
+
+/** 通知刷新发现当前媒体没有系统封面时给出补发目标；有封面或没有当前媒体时为空。 */
+internal fun systemCoverRetryTarget(media: MediaFile?, coverFile: File?): MediaFile? =
+    media.takeIf { coverFile == null }
 
 const val NOTIFICATION_REFRESH_INTERVAL_MILLIS = 1_000L
 
