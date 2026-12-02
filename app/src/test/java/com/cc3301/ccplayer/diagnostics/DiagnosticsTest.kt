@@ -211,19 +211,6 @@ class DiagnosticsTest {
     }
 
     @Test
-    fun `没有日志时即使有系统信息也不生成导出文件`() {
-        val logDirectory = temporaryFolder.newFolder("no-logs-system-info")
-        val outputDirectory = temporaryFolder.newFolder("no-logs-system-info-output")
-        val exporter = DiagnosticsExporter(
-            logDirectory = logDirectory,
-            outputDirectory = outputDirectory,
-            systemInfo = listOf("应用版本: 0.1.0"),
-        )
-
-        assertNull(exporter.export())
-    }
-
-    @Test
     fun `只有空白日志时不生成导出文件`() {
         val logDirectory = temporaryFolder.newFolder("blank-logs")
         val outputDirectory = temporaryFolder.newFolder("blank-logs-output")

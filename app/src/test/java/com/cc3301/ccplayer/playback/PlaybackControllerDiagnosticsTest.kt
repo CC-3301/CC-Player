@@ -198,23 +198,6 @@ class PlaybackControllerDiagnosticsTest {
     }
 
     @Test
-    fun `无进展超时与播放核心报错可区分`() = runTest {
-        val sink = MemoryDiagnosticsSink()
-        val diagnostics = diagnostics(sink, enabled = true)
-        val controller = controller(diagnostics)
-        open(controller)
-
-        advanceTimeBy(PlaybackController.LOAD_FAIL_DELAY_MILLIS)
-        runCurrent()
-
-        val text = sink.lines.joinToString("\n")
-        assertTrue(text.contains("加载失败: ep1.mkv"))
-        assertTrue(text.contains("目标: root/ep1.mkv"))
-        assertTrue(text.contains("阶段: 首次加载"))
-        assertTrue(text.contains("失败来源: 无进展超时"))
-    }
-
-    @Test
     fun `无进展超时与播放核心报错记录可区分的来源与完整定位字段`() = runTest {
         val watchdogSink = MemoryDiagnosticsSink()
         val watchdogController = controller(diagnostics(watchdogSink, enabled = true))

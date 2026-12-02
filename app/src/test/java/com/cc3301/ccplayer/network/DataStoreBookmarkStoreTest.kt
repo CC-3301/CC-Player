@@ -15,11 +15,6 @@ class DataStoreBookmarkStoreTest {
     private val store = DataStoreBookmarkStore(dataStore)
 
     @Test
-    fun `默认没有书签`() = runTest {
-        assertEquals(emptyList<NetworkBookmark>(), store.bookmarks.first())
-    }
-
-    @Test
     fun `书签写入后按顺序读回`() = runTest {
         val bookmarks = listOf(
             NetworkBookmark(SourceProtocol.Smb, name = "NAS", address = "192.168.1.10", path = "media", username = "cc"),

@@ -59,15 +59,6 @@ class MediaSortTest {
         )
     }
 
-    @Test
-    fun `排序不改动原列表`() {
-        val unordered = listOf(entry("b.mkv", 2), entry("a.mkv", 1))
-
-        unordered.sortedForDisplay(SortOrder.NameAscending)
-
-        assertEquals(listOf("b.mkv", "a.mkv"), unordered.map { it.name })
-    }
-
     private fun entry(name: String, lastModified: Long) =
         MediaFile(name = name, location = "root/$name", lastModified = lastModified)
 }

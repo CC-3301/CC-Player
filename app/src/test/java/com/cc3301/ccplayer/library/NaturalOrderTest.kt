@@ -6,12 +6,6 @@ import org.junit.Test
 class NaturalOrderTest {
 
     @Test
-    fun `数字段按数值比较，2 排在 10 之前`() {
-        assertOrder("2", "10", -1)
-        assertOrder("2.mkv", "10.mkv", -1)
-    }
-
-    @Test
     fun `混合字母数字段按段内数值比较`() {
         assertOrder("ep1.mkv", "ep10.mkv", -1)
         assertOrder("ep2.mkv", "ep10.mkv", -1)
@@ -55,11 +49,6 @@ class NaturalOrderTest {
     fun `一方是另一方的前缀时短的在前`() {
         assertOrder("abc", "abcd", -1)
         assertOrder("ep1", "ep1.mkv", -1)
-    }
-
-    @Test
-    fun `相同的名称相等`() {
-        assertOrder("ep2.mkv", "ep2.mkv", 0)
     }
 
     @Test

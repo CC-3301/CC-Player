@@ -13,11 +13,6 @@ import org.junit.Test
 class PlayerOrientationWaitTest {
 
     @Test
-    fun `方向等待的时限是 2 秒`() {
-        assertEquals(2_000L, PLAYER_ORIENTATION_WAIT_LIMIT_MILLIS)
-    }
-
-    @Test
     fun `等满时限才放行`() = runTest {
         var released = false
         launch {

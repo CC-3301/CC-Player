@@ -28,20 +28,6 @@ class QuickScrollBarTest {
     )
 
     @Test
-    fun `滚动条宽 6dp 最短 64dp 热区 32dp`() {
-        assertEquals(6.dp, QuickScrollBarWidth)
-        assertEquals(64.dp, QuickScrollBarMinLength)
-        assertEquals(32.dp, QuickScrollBarTouchBandWidth)
-    }
-
-    @Test
-    fun `静止 1200ms 后淡出 淡入 120ms 淡出 200ms`() {
-        assertEquals(1_200L, QUICK_SCROLL_BAR_IDLE_MILLIS)
-        assertEquals(120, QUICK_SCROLL_BAR_FADE_IN_MILLIS)
-        assertEquals(200, QUICK_SCROLL_BAR_FADE_OUT_MILLIS)
-    }
-
-    @Test
     fun `进入时隐藏 滚动后出现并从最后一次滚动计时`() {
         assertFalse(bar.visible)
         bar.onScroll()

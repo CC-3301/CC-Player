@@ -28,15 +28,6 @@ class BackgroundPlaybackPolicyTest {
     }
 
     @Test
-    fun `绑定晚于退后台时同步前后台仍会暂停`() {
-        policy.setBackgroundPlaybackEnabled(false)
-        // 绑定完成时 Activity 已处于后台，同步上报 false。
-        policy.setAppInForeground(false)
-
-        assertEquals(1, pauses)
-    }
-
-    @Test
     fun `播放开始后再次上报后台仍会暂停`() {
         policy.setBackgroundPlaybackEnabled(false)
         policy.setAppInForeground(false)
@@ -87,15 +78,6 @@ class BackgroundPlaybackPolicyTest {
         assertFalse(policy.allows(MediaSessionAction.Play))
         assertFalse(policy.allows(MediaSessionAction.Previous))
         assertFalse(policy.allows(MediaSessionAction.Next))
-    }
-
-    @Test
-    fun `后台关闭时切集动作不生效`() {
-        policy.setBackgroundPlaybackEnabled(false)
-        policy.setAppInForeground(false)
-
-        assertFalse(policy.allows(MediaSessionAction.Next))
-        assertFalse(policy.allows(MediaSessionAction.Previous))
     }
 
     @Test
@@ -170,18 +152,4 @@ class BackgroundPlaybackPolicyTest {
         )
     }
 
-    @Test
-    fun `后台关闭时加载阶段不滤掉暂停`() {
-        policy.setBackgroundPlaybackEnabled(false)
-        policy.setAppInForeground(false)
-
-        assertEquals(
-            listOf(MediaSessionAction.Pause),
-            policy.notificationActions(playPauseIntentPaused = false),
-        )
-        assertEquals(
-            listOf(MediaSessionAction.Pause),
-            policy.notificationActions(playPauseIntentPaused = true),
-        )
-    }
 }

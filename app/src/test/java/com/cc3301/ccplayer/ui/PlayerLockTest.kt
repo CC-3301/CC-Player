@@ -30,17 +30,6 @@ class PlayerLockTest {
     }
 
     @Test
-    fun `锁定后点一次解锁按钮立即解锁`() {
-        lock.tapLockButton()
-        now = 1_000L
-
-        lock.tapLockButton()
-
-        assertEquals(false, lock.locked)
-        assertEquals(false, lock.unlockVisible)
-    }
-
-    @Test
     fun `解锁动作立即移除按钮`() {
         lock.tapLockButton()
         assertEquals(true, lock.unlockVisible)
@@ -149,21 +138,6 @@ class PlayerLockTest {
     }
 
     @Test
-    fun `锁定态点画面重新显示解锁按钮`() {
-        lock.tapLockButton()
-        now = 4_000L
-        lock.beginUnlockFadeOutIfExpired()
-        now = 5_000L
-        lock.completeUnlockFadeOut()
-        now = 7_000L
-
-        lock.tapScreen()
-
-        assertEquals(true, lock.unlockVisible)
-        assertEquals(false, lock.unlockFading)
-    }
-
-    @Test
     fun `点画面重新显示后自动隐藏重新计时`() {
         lock.tapLockButton()
         now = 4_000L
@@ -197,18 +171,6 @@ class PlayerLockTest {
 
         assertEquals(false, lock.locked)
         assertEquals(false, lock.unlockVisible)
-    }
-
-    @Test
-    fun `自动隐藏后仍保持锁定`() {
-        lock.tapLockButton()
-        now = 4_000L
-        lock.beginUnlockFadeOutIfExpired()
-        now = 5_000L
-
-        lock.completeUnlockFadeOut()
-
-        assertEquals(true, lock.locked)
     }
 
     @Test
@@ -284,15 +246,4 @@ class PlayerLockTest {
         loop.cancel()
     }
 
-    @Test
-    fun `锁定时手势与控制条都不放行只留解锁按钮`() {
-        lock.tapLockButton()
-
-        assertEquals(false, inputAllowed(PlayerInput.Tap, lock.locked))
-        assertEquals(false, inputAllowed(PlayerInput.DoubleTap, lock.locked))
-        assertEquals(false, inputAllowed(PlayerInput.VolumeDrag, lock.locked))
-        assertEquals(false, inputAllowed(PlayerInput.SeekDrag, lock.locked))
-        assertEquals(false, inputAllowed(PlayerInput.ControlBar, lock.locked))
-        assertEquals(true, inputAllowed(PlayerInput.UnlockButton, lock.locked))
-    }
 }

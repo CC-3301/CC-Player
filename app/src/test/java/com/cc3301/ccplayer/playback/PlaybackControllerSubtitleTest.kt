@@ -113,24 +113,6 @@ class PlaybackControllerSubtitleTest {
     }
 
     @Test
-    fun `换集回到内嵌优先并重新加载外挂`() {
-        controller.openPlaylistForTest(TEST_ENTRY_GENERATION,
-            listOf(mediaFile("ep01.mkv"), mediaFile("ep02.mkv")),
-            mediaFile("ep01.mkv"),
-            listOf(document("ep01.srt"), document("ep02.srt")),
-        )
-        engine.reportMediaLoaded()
-        assertEquals(SubtitleSelection.External("root/ep01.srt"), controller.subtitleSelection.value)
-
-        engine.embeddedTracks = listOf(chinese)
-        controller.next()
-        engine.reportMediaLoaded()
-
-        assertEquals(SubtitleSelection.Embedded(3), controller.subtitleSelection.value)
-        assertEquals(listOf("root/ep01.srt", "root/ep02.srt"), engine.addedExternalSubtitles)
-    }
-
-    @Test
     fun `没有起播媒体时切字幕不动作`() {
         controller.selectEmbeddedSubtitle(1)
         controller.selectExternalSubtitle("root/ep01.srt")

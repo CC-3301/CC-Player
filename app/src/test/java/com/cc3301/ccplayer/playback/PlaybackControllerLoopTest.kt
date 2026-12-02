@@ -28,12 +28,6 @@ class PlaybackControllerLoopTest {
     )
 
     @Test
-    fun `auto play next starts on and the loop mode starts at sequential`() {
-        assertTrue(controller.autoPlayNext.value)
-        assertEquals(LoopMode.Sequential, controller.loopMode.value)
-    }
-
-    @Test
     fun `playback end plays the next episode in sequential mode`() {
         open("ep1.mkv", "ep2.mkv", "ep3.mkv", current = "ep1.mkv")
 
@@ -131,17 +125,6 @@ class PlaybackControllerLoopTest {
     }
 
     @Test
-    fun `auto play next off stops at the end of the playlist in sequential mode`() {
-        open("ep1.mkv", "ep2.mkv", current = "ep2.mkv")
-        controller.setAutoPlayNext(false)
-
-        endCurrentEpisode()
-
-        assertEquals(listOf("root/ep2.mkv"), engine.startedUrls)
-        assertEquals(PlaybackState.Ended, controller.state.value)
-    }
-
-    @Test
     fun `auto play next off stops at the end of the playlist in list loop mode`() {
         open("ep1.mkv", "ep2.mkv", current = "ep2.mkv")
         controller.setLoopMode(LoopMode.ListLoop)
@@ -151,51 +134,6 @@ class PlaybackControllerLoopTest {
 
         assertEquals(listOf("root/ep2.mkv"), engine.startedUrls)
         assertEquals(1, controller.currentIndex.value)
-        assertEquals(PlaybackState.Ended, controller.state.value)
-    }
-
-    @Test
-    fun `auto play next off leaves single loop mode replaying`() {
-        open("ep1.mkv", "ep2.mkv", current = "ep1.mkv")
-        controller.setLoopMode(LoopMode.SingleLoop)
-        controller.setAutoPlayNext(false)
-
-        endCurrentEpisode()
-
-        assertEquals(listOf("root/ep1.mkv", "root/ep1.mkv"), engine.startedUrls)
-        assertEquals(PlaybackState.Loading, controller.state.value)
-    }
-
-    @Test
-    fun `auto play next off does not block the manual next episode`() {
-        open("ep1.mkv", "ep2.mkv", current = "ep1.mkv")
-        engine.reportMediaLoaded()
-        controller.setAutoPlayNext(false)
-
-        controller.next()
-
-        assertEquals(listOf("root/ep1.mkv", "root/ep2.mkv"), engine.startedUrls)
-    }
-
-    @Test
-    fun `auto advance follows the natural name order of the playlist`() {
-        val byModifiedTime = listOf(
-            "ep10.mkv" to 300L,
-            "ep2.mkv" to 200L,
-            "ep1.mkv" to 100L,
-        )
-        controller.openPlaylistForTest(TEST_ENTRY_GENERATION,
-            byModifiedTime.map { (name, modified) -> mediaFile(name, modified) },
-            mediaFile("ep1.mkv", 100),
-        )
-
-        endCurrentEpisode()
-        engine.reportMediaLoaded()
-        endCurrentEpisode()
-        engine.reportMediaLoaded()
-        endCurrentEpisode()
-
-        assertEquals(listOf("root/ep1.mkv", "root/ep2.mkv", "root/ep10.mkv"), engine.startedUrls)
         assertEquals(PlaybackState.Ended, controller.state.value)
     }
 

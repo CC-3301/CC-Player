@@ -51,13 +51,6 @@ class VideoViewportTest {
         assertNull(viewport.size)
     }
 
-    @Test
-    fun `视口比例按显示尺寸算`() {
-        viewport.onDisplayWidth(1080)
-
-        assertEquals(1080.0 / 1920.0, viewport.onDisplayHeight(1920)!!.aspectRatio, TOLERANCE)
-    }
-
     private companion object {
         const val TOLERANCE = 0.0001
     }

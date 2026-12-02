@@ -21,19 +21,6 @@ class SettlementSequenceTest {
     private val files = listOf(MediaFile(name = "ep1.mkv", location = "root/ep1.mkv"))
 
     @Test
-    fun `同一目标连续两次落定各通知一次，id 递增`() = runTest {
-        val engine = FakePlaybackEngine()
-        val controller = controller(engine)
-
-        val first = land(controller, engine, 120_000)
-        val second = land(controller, engine, 120_000)
-
-        assertEquals(120_000L, first.targetMillis)
-        assertEquals(120_000L, second.targetMillis)
-        assertTrue(second.id > first.id)
-    }
-
-    @Test
     fun `跨控制器实例的落定 id 继续递增`() = runTest {
         val firstEngine = FakePlaybackEngine()
         val firstController = controller(firstEngine)

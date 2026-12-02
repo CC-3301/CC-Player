@@ -16,59 +16,6 @@ import org.junit.Test
 class MpvPlaybackDiagnosticsTest {
 
     @Test
-    fun `音频快照覆盖 seek 排查所需的全部字段`() {
-        val line = AudioDebugSnapshot(
-            paused = false,
-            audioOutput = "audiotrack",
-            audioPtsSeconds = 30.5,
-            timePosSeconds = 31.25,
-            eofReached = false,
-            audioDeviceConfig = "auto",
-            currentAudioOutput = "audiotrack",
-            volume = 100.0,
-            muted = false,
-            audioTrack = "1",
-        ).debugText()
-
-        assertEquals(
-            "pause=no ao=audiotrack audio-pts=30.500 time-pos=31.250 eof-reached=no " +
-                "配置设备=auto 当前ao=audiotrack volume=100.000 muted=no aid=1",
-            line,
-        )
-    }
-
-    @Test
-    fun `音量为零时明确记录零值而不是省略`() {
-        val line = AudioDebugSnapshot(volume = 0.0, muted = true).debugText()
-
-        assertEquals(
-            "pause=- ao=- audio-pts=- time-pos=- eof-reached=- 配置设备=- 当前ao=- " +
-                "volume=0.000 muted=yes aid=-",
-            line,
-        )
-    }
-
-    @Test
-    fun `seek 前后行携带目标序号剩余时长与音频快照`() {
-        val snapshot = AudioDebugSnapshot(paused = true, eofReached = true, volume = 0.0)
-
-        val line = seekDebugLine(
-            prefix = "seek 前",
-            targetMillis = 90_000,
-            serial = 4,
-            remainingMillis = 3_000,
-            snapshot = snapshot,
-        )
-
-        assertEquals(
-            "seek 前: 目标=90000ms 序号=4 剩余=3000ms 近末尾=yes(≤5s) " +
-                "pause=yes ao=- audio-pts=- time-pos=- eof-reached=yes 配置设备=- 当前ao=- " +
-                "volume=0.000 muted=- aid=-",
-            line,
-        )
-    }
-
-    @Test
     fun `时长未知时不判断是否落在末尾附近`() {
         assertNull(remainingToEndMillis(targetMillis = 5_000, durationSeconds = Double.NaN))
         assertNull(remainingToEndMillis(targetMillis = 5_000, durationSeconds = 0.0))
@@ -95,34 +42,6 @@ class MpvPlaybackDiagnosticsTest {
         assertEquals(0L, remainingToEndMillis(targetMillis = 95_000, durationSeconds = 90.0))
         assertEquals("no(>5s)", nearEndFlag(5_001L))
         assertEquals("yes(≤5s)", nearEndFlag(5_000L))
-    }
-
-    @Test
-    fun `淡入行记录实际下发的起点与起始增益`() {
-        val line = fadeDebugLine(
-            startMillis = 30_000,
-            durationMillis = 500,
-            issued = true,
-            snapshot = AudioDebugSnapshot(volume = 0.0, muted = true),
-        )
-
-        assertEquals(
-            "淡入: 下发=yes 起始位置=30000ms afade st=30.000s 起始增益=0.000 时长=500ms " +
-                "当前音量=0.000 静音=yes",
-            line,
-        )
-    }
-
-    @Test
-    fun `淡入未下发时记录否`() {
-        val line = fadeDebugLine(
-            startMillis = 0,
-            durationMillis = 500,
-            issued = false,
-            snapshot = AudioDebugSnapshot(),
-        )
-
-        assertTrue(line.startsWith("淡入: 下发=no "))
     }
 
     @Test

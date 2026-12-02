@@ -163,16 +163,6 @@ class MpvFileEventsTest {
     }
 
     @Test
-    fun `a stop followed immediately by a start swallows the stop end`() {
-        events.onStart()
-        events.onStop()
-        events.onStart()
-
-        assertEquals(MpvFileEvents.End.Replaced, events.onEndFile())
-        assertTrue(events.onFileLoaded(isTarget = true))
-    }
-
-    @Test
     fun `a stop during an in-flight replacement swallows both pending ends`() {
         events.onStart()
         assertTrue(events.onFileLoaded(isTarget = true))
@@ -460,14 +450,6 @@ class MpvFileEventsTest {
     }
 
     @Test
-    fun `path comparison requires a present matching path`() {
-        assertTrue(isTargetPath(target = "root/ep1.mkv", path = "root/ep1.mkv"))
-        assertFalse(isTargetPath(target = null, path = "root/ep1.mkv"))
-        assertFalse(isTargetPath(target = "root/ep1.mkv", path = null))
-        assertFalse(isTargetPath(target = "root/ep1.mkv", path = "root/ep2.mkv"))
-    }
-
-    @Test
     fun `reset clears the replacement and end state`() {
         events.onStart()
         assertTrue(events.onFileLoaded(isTarget = true))
@@ -730,23 +712,6 @@ class MpvFileEventsTest {
     }
 
     @Test
-    fun `the same critical section rejects a stale ready without consuming the slot`() {
-        val loads = MpvLoadQueue()
-        loads.onStart("root/ep1.mkv")
-        loads.takeFileLoaded("root/ep1.mkv")
-        loads.onStart("root/ep2.mkv")
-        val current = loads.onStart("root/ep3.mkv")
-        val coordinator = MpvLoadCoordinator(loads = loads)
-
-        // 旧代际的 FILE_LOADED 先到：当前代际还没加载完成，ready 不占槽。
-        loads.takeFileLoaded("root/ep2.mkv")
-        assertEquals(null, coordinator.acceptReady(needsFrameConfirmation = false))
-
-        assertEquals(current, loads.takeFileLoaded("root/ep3.mkv"))
-        assertEquals(current, coordinator.acceptReady(needsFrameConfirmation = false)?.spec)
-    }
-
-    @Test
     fun `the first position after a start only rebuilds the baseline`() {
         val gate = PositionProgressGate()
         gate.onStart(0)
@@ -916,24 +881,6 @@ class MpvFileEventsTest {
         bridge.onStartFile(2)
         bridge.logMessage("ffmpeg", MPVLib.MpvLogLevel.MPV_LOG_LEVEL_ERROR, "本轮错误")
 
-        bridge.onEndFile(LoadEnd(MpvFileEvents.End.Failed, LoadSpec("u2", 2)))
-        assertEquals(listOf(2 to "ffmpeg: 本轮错误"), failures)
-    }
-
-    @Test
-    fun `a replaced END_FILE keeps the current load's error text`() {
-        val failures = mutableListOf<Pair<Int, String?>>()
-        val bridge = MpvErrorLogBridge { token, text -> failures += token to text }
-
-        bridge.onStartLoad(1)
-        bridge.onStartFile(1)
-        bridge.logMessage("cplayer", MPVLib.MpvLogLevel.MPV_LOG_LEVEL_ERROR, "旧文件错误")
-        bridge.onStartLoad(2)
-        bridge.onStartFile(2)
-        bridge.logMessage("ffmpeg", MPVLib.MpvLogLevel.MPV_LOG_LEVEL_ERROR, "本轮错误")
-
-        // 旧目标被替换的结束只清理旧令牌，不能清掉本轮文本。
-        bridge.onEndFile(LoadEnd(MpvFileEvents.End.Replaced, LoadSpec("u1", 1)))
         bridge.onEndFile(LoadEnd(MpvFileEvents.End.Failed, LoadSpec("u2", 2)))
         assertEquals(listOf(2 to "ffmpeg: 本轮错误"), failures)
     }

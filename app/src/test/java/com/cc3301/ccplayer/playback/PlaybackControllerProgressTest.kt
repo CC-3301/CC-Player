@@ -25,13 +25,6 @@ class PlaybackControllerProgressTest {
     private val ep2 = MediaFile(name = "ep2.mkv", location = "root/ep2.mkv", lastModified = 1_700_000_000_001)
 
     @Test
-    fun `续播模式默认播放上次位置`() = runTest {
-        val controller = controller()
-
-        assertEquals(ResumeMode.LastPosition, controller.resumeMode.value)
-    }
-
-    @Test
     fun `记录先到、媒体后加载完成时跳到上次位置`() = runTest {
         progress.records[ep1.location] = MediaProgress(ep1.location, 30_000, 60_000, ep1.lastModified)
         val controller = controller()

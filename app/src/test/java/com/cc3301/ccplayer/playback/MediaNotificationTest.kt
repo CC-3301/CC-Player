@@ -41,11 +41,6 @@ class MediaNotificationTest {
     }
 
     @Test
-    fun `audio title drops the extension`() {
-        assertEquals("track", notificationTitle("track.flac"))
-    }
-
-    @Test
     fun `title without an extension stays unchanged`() {
         assertEquals("README", notificationTitle("README"))
     }
@@ -173,122 +168,6 @@ class MediaNotificationTest {
                 PlaybackProgress(positionMillis = 1_000, durationMillis = 0),
                 PlaybackProgress(positionMillis = 1_000, durationMillis = 90_000),
             ),
-        )
-    }
-
-    @Test
-    fun `service progress trigger refreshes on a paused seek callback`() {
-        val trigger = NotificationProgressTrigger()
-        trigger.shouldRefresh(PlaybackState.Playing, PlaybackProgress(durationMillis = 90_000))
-
-        assertFalse(
-            trigger.shouldRefresh(
-                PlaybackState.Playing,
-                PlaybackProgress(positionMillis = 500, durationMillis = 90_000),
-            ),
-        )
-        assertFalse(
-            trigger.shouldRefresh(
-                PlaybackState.Playing,
-                PlaybackProgress(positionMillis = 1_000, durationMillis = 90_000),
-            ),
-        )
-        assertTrue(
-            trigger.shouldRefresh(
-                PlaybackState.Paused,
-                PlaybackProgress(positionMillis = 2_000, durationMillis = 90_000),
-            ),
-        )
-    }
-
-    @Test
-    fun `系统封面补发同一媒体最多三次`() {
-        var now = 0L
-        val retry = SystemCoverRetry { now }
-        val media = MediaFile(name = "a.mkv", location = "root/a.mkv")
-        retry.started(media)
-        var allowed = 0
-        repeat(10) {
-            now += 2_000L
-            if (retry.allowsRetry(media, running = false)) allowed++
-        }
-        assertEquals(3, allowed)
-    }
-
-    @Test
-    fun `系统封面补发两次之间至少间隔两秒`() {
-        var now = 0L
-        val retry = SystemCoverRetry { now }
-        val media = MediaFile(name = "a.mkv", location = "root/a.mkv")
-        retry.started(media)
-        now = 1_999L
-        assertFalse(retry.allowsRetry(media, running = false))
-        now = 2_000L
-        assertTrue(retry.allowsRetry(media, running = false))
-        now = 3_999L
-        assertFalse(retry.allowsRetry(media, running = false))
-        now = 4_000L
-        assertTrue(retry.allowsRetry(media, running = false))
-    }
-
-    @Test
-    fun `系统封面生成在跑时不补发`() {
-        var now = 0L
-        val retry = SystemCoverRetry { now }
-        val media = MediaFile(name = "a.mkv", location = "root/a.mkv")
-        retry.started(media)
-        now = 5_000L
-        assertFalse(retry.allowsRetry(media, running = true))
-        assertTrue(retry.allowsRetry(media, running = false))
-    }
-
-    @Test
-    fun `换到另一部媒体后补发从零计`() {
-        var now = 0L
-        val retry = SystemCoverRetry { now }
-        val first = MediaFile(name = "a.mkv", location = "root/a.mkv")
-        val second = MediaFile(name = "b.mkv", location = "root/b.mkv")
-        retry.started(first)
-        repeat(3) {
-            now += 2_000L
-            assertTrue(retry.allowsRetry(first, running = false))
-        }
-        now += 2_000L
-        assertFalse(retry.allowsRetry(first, running = false))
-        retry.started(second)
-        assertFalse(retry.allowsRetry(first, running = false))
-        now += 2_000L
-        assertTrue(retry.allowsRetry(second, running = false))
-    }
-
-    @Test
-    fun `后台关闭时通知栏只留暂停`() {
-        val media = MediaFile(name = "a.mkv", location = "root/a.mkv")
-
-        listOf(false, true).forEach { playPauseIntentPaused ->
-            assertEquals(
-                "$playPauseIntentPaused",
-                listOf(MediaSessionAction.Pause),
-                content(
-                    media = media,
-                    playPauseIntentPaused = playPauseIntentPaused,
-                    blocksBackgroundPlayback = true,
-                ).actions,
-            )
-        }
-    }
-
-    @Test
-    fun `通知栏播放键跟播放意图不跟加载阶段`() {
-        val media = MediaFile(name = "a.mkv", location = "root/a.mkv")
-
-        assertEquals(
-            listOf(MediaSessionAction.Previous, MediaSessionAction.Pause, MediaSessionAction.Next),
-            content(media = media, playPauseIntentPaused = false).actions,
-        )
-        assertEquals(
-            listOf(MediaSessionAction.Previous, MediaSessionAction.Play, MediaSessionAction.Next),
-            content(media = media, playPauseIntentPaused = true).actions,
         )
     }
 

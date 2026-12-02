@@ -169,17 +169,9 @@ class PlayerGestureStateTest {
     }
 
     @Test
-    fun `位移未过死区不下发`() {
+    fun `死区边界：未过死区不下发，等于或超过死区才下发`() {
         assertFalse(dragBeyondDeadZone(previousPx = 100f, currentPx = 102.9f, deadZonePx = 3f))
-    }
-
-    @Test
-    fun `位移恰好等于死区就下发`() {
         assertTrue(dragBeyondDeadZone(previousPx = 100f, currentPx = 103f, deadZonePx = 3f))
-    }
-
-    @Test
-    fun `位移超过死区就下发`() {
         assertTrue(dragBeyondDeadZone(previousPx = 100f, currentPx = 104f, deadZonePx = 3f))
     }
 

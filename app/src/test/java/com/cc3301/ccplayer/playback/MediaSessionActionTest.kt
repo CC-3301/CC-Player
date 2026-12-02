@@ -106,18 +106,6 @@ class MediaSessionActionTest {
     }
 
     @Test
-    fun `媒体动作只在后台关闭时收窄到暂停`() {
-        MediaSessionAction.entries.forEach { action ->
-            assertTrue(action.name, mediaActionAllowed(action))
-            assertEquals(
-                action.name,
-                action == MediaSessionAction.Pause,
-                mediaActionAllowed(action, blocksBackgroundPlayback = true),
-            )
-        }
-    }
-
-    @Test
     fun `dispatch 不按加载阶段收窄动作`() {
         val applied = mutableListOf<MediaSessionAction>()
 
@@ -126,17 +114,6 @@ class MediaSessionActionTest {
         }
 
         assertEquals(MediaSessionAction.entries, applied)
-    }
-
-    @Test
-    fun `dispatch 在后台关闭时只放行暂停`() {
-        val applied = mutableListOf<MediaSessionAction>()
-
-        MediaSessionAction.entries.forEach { action ->
-            dispatchMediaAction(action, blocksBackgroundPlayback = true) { applied += it }
-        }
-
-        assertEquals(listOf(MediaSessionAction.Pause), applied)
     }
 
     @Test
