@@ -7,9 +7,10 @@ import com.cc3301.ccplayer.library.ProgressCleanupMediaLibrary
 import com.cc3301.ccplayer.network.FakeBookmarkStore
 import com.cc3301.ccplayer.network.FakeCredentialStore
 import com.cc3301.ccplayer.network.NetworkBookmark
+import com.cc3301.ccplayer.network.LoopbackNetworkStreams
 import com.cc3301.ccplayer.network.NetworkSourceRepository
 import com.cc3301.ccplayer.network.NetworkStreams
-import com.cc3301.ccplayer.network.RoutingNetworkStreams
+import com.cc3301.ccplayer.network.ProtocolStreams
 import com.cc3301.ccplayer.network.withPlaybackLocation
 import com.cc3301.ccplayer.progress.FakePlaybackProgressRepository
 import com.cc3301.ccplayer.progress.MediaProgress
@@ -20,6 +21,7 @@ import com.cc3301.ccplayer.smb.SmbMediaFileTree
 import com.cc3301.ccplayer.smb.SmbSessions
 import com.cc3301.ccplayer.smb.SmbStreams
 import com.cc3301.ccplayer.smb.fileEntry
+import com.cc3301.ccplayer.streaming.LoopbackStreamServer
 import com.cc3301.ccplayer.webdav.FakeWebDavTransport
 import com.cc3301.ccplayer.webdav.WebDavAddress
 import com.cc3301.ccplayer.webdav.WebDavLocator
@@ -147,12 +149,21 @@ class NetworkPlaybackProgressTest {
 
     private fun playable(media: MediaFile): MediaFile = media.withPlaybackLocation(newStreams())
 
-    private fun newStreams(): NetworkStreams = RoutingNetworkStreams(
-        mapOf(
-            SmbLocation.SCHEME to SmbStreams(SmbSessions(smbConnector), SmbLocator(sources)),
-            WebDavAddress.SCHEME_HTTPS to WebDavStreams(webDavTransport, WebDavLocator(sources)),
-        ),
-    ).also { openedStreams += it }
+    private fun newStreams(): NetworkStreams {
+        val webDavServer = LoopbackStreamServer()
+        return LoopbackNetworkStreams(
+            mapOf(
+                SmbLocation.SCHEME to ProtocolStreams(
+                    SmbStreams(SmbSessions(smbConnector), SmbLocator(sources)),
+                    LoopbackStreamServer(),
+                ),
+                WebDavAddress.SCHEME_HTTPS to ProtocolStreams(
+                    WebDavStreams(webDavTransport, WebDavLocator(sources), webDavServer),
+                    webDavServer,
+                ),
+            ),
+        ).also { openedStreams += it }
+    }
 
     private companion object {
         const val LOOPBACK_PREFIX = "http://127.0.0.1:"

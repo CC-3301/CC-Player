@@ -14,9 +14,7 @@ import com.cc3301.ccplayer.playback.PlaybackProgress
 import com.cc3301.ccplayer.playback.PicturePlacement
 import com.cc3301.ccplayer.playback.PlaybackState
 import com.cc3301.ccplayer.playback.SeekSettlement
-import com.cc3301.ccplayer.playback.SurfacePresentation
 import com.cc3301.ccplayer.playback.VideoDisplaySize
-import com.cc3301.ccplayer.settings.OrientationMode
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -41,8 +39,9 @@ class PlayerScreenViewModel : ViewModel() {
     private var seekPreviewMillisValue by mutableStateOf<Long?>(null)
     private var seekSettlementValue by mutableStateOf<SeekSettlement?>(null)
     private var currentIndexValue by mutableStateOf(-1)
-    private var surfacePresentationValue by mutableStateOf(SurfacePresentation())
     private var picturePlacementValue by mutableStateOf(PicturePlacement())
+    private var quietBlackValue by mutableStateOf(false)
+    private var targetHasVideoValue by mutableStateOf(true)
     private var videoDisplaySizeValue by mutableStateOf<VideoDisplaySize?>(null)
     private var menuFacts by mutableStateOf(PlayerMenuFacts())
     private var contentState by mutableStateOf(PlayerScreenContent())
@@ -71,8 +70,11 @@ class PlayerScreenViewModel : ViewModel() {
     /** 当前目标条目；没有条目时为 null。 */
     val currentMedia: MediaFile? get() = contentState.playlist.getOrNull(currentIndexValue)
 
-    /** 屏幕上现在该显示什么。 */
-    val targetSurface: SurfacePresentation get() = surfacePresentationValue
+    /** 画面摆放结论：屏幕上该显示什么、视图矩形与是否铺黑。 */
+    val picturePlacement: PicturePlacement get() = picturePlacementValue
+
+    /** 当前加载目标有没有视频轨：没有视频轨的条目按屏幕方向档处理。 */
+    val targetHasVideo: Boolean get() = targetHasVideoValue
 
     /** 视频显示尺寸：画面载体的缓冲按它分配；未知时为 null。 */
     val videoDisplaySize: VideoDisplaySize? get() = videoDisplaySizeValue
@@ -118,8 +120,9 @@ class PlayerScreenViewModel : ViewModel() {
             launch { controller.buffering.collect { value -> engineBuffering = value } }
             launch { controller.playbackFailed.collect { value -> failed = value } }
             launch { controller.playbackFailures.collect { value -> _failures.tryEmit(value) } }
-            launch { controller.surfacePresentation.collect { value -> surfacePresentationValue = value } }
             launch { controller.picturePlacement.collect { value -> picturePlacementValue = value } }
+            launch { controller.quietBlack.collect { value -> quietBlackValue = value } }
+            launch { controller.targetHasVideo.collect { value -> targetHasVideoValue = value } }
             launch { controller.videoDisplaySize.collect { value -> videoDisplaySizeValue = value } }
             launch {
                 controller.subtitleTracks.collect { value ->
@@ -145,8 +148,9 @@ class PlayerScreenViewModel : ViewModel() {
         seekPreviewMillisValue = null
         seekSettlementValue = null
         currentIndexValue = -1
-        surfacePresentationValue = SurfacePresentation()
         picturePlacementValue = PicturePlacement()
+        quietBlackValue = false
+        targetHasVideoValue = true
         videoDisplaySizeValue = null
         menuFacts = PlayerMenuFacts()
         contentState = PlayerScreenContent()
@@ -177,14 +181,13 @@ class PlayerScreenViewModel : ViewModel() {
         ),
     )
 
-    /** 组装当前会话事实；入口事实与来自设置的菜单事实由界面在这一帧同步传入。 */
+    /**
+     * 组装当前会话事实：入口阶段来自打开交接，方向与连播按当帧取值传入，其余取自这里收集的取值。
+     */
     fun session(
         entryPhase: EntryPhase?,
         preparesInPage: Boolean,
-        orientationMode: OrientationMode,
-        orientationOverride: ScreenOrientation?,
-        screenOrientation: ScreenOrientation,
-        autoPlayNext: Boolean,
+        host: PlayerHostMenuFacts,
     ): PlayerScreenState {
         val media = currentMedia
         return PlayerScreenState(
@@ -194,22 +197,12 @@ class PlayerScreenViewModel : ViewModel() {
                 seekPreviewMillis = seekPreviewMillisValue,
                 seekSettlement = seekSettlementValue,
                 currentIndex = currentIndexValue,
-                surfacePresentation = surfacePresentationValue,
                 picturePlacement = picturePlacementValue,
+                quietBlack = quietBlackValue,
                 audioTarget = media != null && mediaKindOf(media.name) == MediaKind.Audio,
             ),
             loading = loading(entryPhase = entryPhase, preparesInPage = preparesInPage),
-            menu = PlayerMenuFacts(
-                decodeMode = menuFacts.decodeMode,
-                loopMode = menuFacts.loopMode,
-                orientationMode = orientationMode,
-                orientationOverride = orientationOverride,
-                screenOrientation = screenOrientation,
-                autoPlayNext = autoPlayNext,
-                sleepTimerState = menuFacts.sleepTimerState,
-                sleepTimerOption = menuFacts.sleepTimerOption,
-                subtitleSelection = menuFacts.subtitleSelection,
-            ),
+            menu = menuFacts.copy(host = host),
         )
     }
 
@@ -223,10 +216,11 @@ class PlayerScreenViewModel : ViewModel() {
         seekPreviewMillisValue = controller.seekPreviewMillis.value
         seekSettlementValue = controller.seekSettlement.value
         currentIndexValue = controller.currentIndex.value
-        surfacePresentationValue = controller.surfacePresentation.value
         picturePlacementValue = controller.picturePlacement.value
+        quietBlackValue = controller.quietBlack.value
+        targetHasVideoValue = controller.targetHasVideo.value
         videoDisplaySizeValue = controller.videoDisplaySize.value
-        menuFacts = PlayerMenuFacts(
+        menuFacts = menuFacts.copy(
             decodeMode = controller.decodeMode.value,
             loopMode = controller.loopMode.value,
             sleepTimerState = controller.sleepTimerState.value,

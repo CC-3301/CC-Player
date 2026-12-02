@@ -28,11 +28,11 @@ class PlaybackControllerBackgroundTest {
 
         reattach(controller)
         // 回执按引擎事件链异步到达：刷新刚下发时画面还没撤黑。
-        assertFalse(controller.surfacePresentation.value.showsPicture)
+        assertFalse(controller.picturePlacement.value.showsPicture)
         runCurrent()
 
         // 暂停态发一次位置中性刷新，播放核心补报帧上屏后撤黑。
-        assertTrue(controller.surfacePresentation.value.showsPicture)
+        assertTrue(controller.picturePlacement.value.showsPicture)
         assertTrue(engine.seekPositions.isEmpty())
         assertEquals(1, engine.refreshFrameCalls)
         assertEquals(PlaybackState.Paused, controller.state.value)
@@ -55,7 +55,7 @@ class PlaybackControllerBackgroundTest {
         runCurrent()
         // 暂停态先请求播放核心重解当前帧，回执没来才走翻转兜底。
         assertEquals(1, engine.refreshFrameCalls)
-        assertFalse(controller.surfacePresentation.value.showsPicture)
+        assertFalse(controller.picturePlacement.value.showsPicture)
         advanceTimeBy(PlaybackController.SURFACE_RESTORE_WAIT_MILLIS - 1)
         runCurrent()
         assertEquals(0, engine.flipVideoOutputCalls)
@@ -80,7 +80,7 @@ class PlaybackControllerBackgroundTest {
 
         reattach(controller)
         runCurrent()
-        assertFalse(controller.surfacePresentation.value.showsPicture)
+        assertFalse(controller.picturePlacement.value.showsPicture)
         assertEquals(1, engine.refreshFrameCalls)
 
         advanceTimeBy(PlaybackController.SURFACE_RESTORE_WAIT_MILLIS)
@@ -88,7 +88,7 @@ class PlaybackControllerBackgroundTest {
 
         // 回执没来：只做一次翻转兜底，画面保持黑底。
         assertEquals(1, engine.flipVideoOutputCalls)
-        assertFalse(controller.surfacePresentation.value.showsPicture)
+        assertFalse(controller.picturePlacement.value.showsPicture)
 
         // 下一次重挂重新请求一次精确刷新；刷新序号归属由引擎单测覆盖。
         controller.setRenderSurfaceAvailable(false)
@@ -108,7 +108,7 @@ class PlaybackControllerBackgroundTest {
         runCurrent()
 
         assertEquals(1, engine.refreshFrameCalls)
-        assertTrue(controller.surfacePresentation.value.showsPicture)
+        assertTrue(controller.picturePlacement.value.showsPicture)
         assertEquals(42_000L, controller.progress.value.positionMillis)
         assertEquals(PlaybackState.Paused, controller.state.value)
         assertTrue(engine.seekPositions.isEmpty())
@@ -163,7 +163,7 @@ class PlaybackControllerBackgroundTest {
 
         assertEquals(0, engine.flipVideoOutputCalls)
         assertTrue(engine.seekPositions.isEmpty())
-        assertTrue(controller.surfacePresentation.value.showsPicture)
+        assertTrue(controller.picturePlacement.value.showsPicture)
     }
 
     @Test
@@ -237,12 +237,12 @@ class PlaybackControllerBackgroundTest {
         engine.reportPlaybackFailed()
         engine.reportFileLoaded()
         // 片尾自动恢复：黑底保持到用户操作。
-        assertFalse(controller.surfacePresentation.value.showsPicture)
+        assertFalse(controller.picturePlacement.value.showsPicture)
 
         reattach(controller)
         runCurrent()
         // 片尾黑底没有画面可露：不进入恢复等待，也不铺任何画面。
-        assertFalse(controller.surfacePresentation.value.showsPicture)
+        assertFalse(controller.picturePlacement.value.showsPicture)
 
         advanceTimeBy(PlaybackController.SURFACE_RESTORE_WAIT_MILLIS * 2)
         runCurrent()
@@ -269,7 +269,7 @@ class PlaybackControllerBackgroundTest {
         // 回前台走重挂后的出帧路径：位置前进过一次，不再 seek、不翻转。
         engine.reportPositionChanged(31_000, 600_000)
         engine.reportFramePresented()
-        assertTrue(controller.surfacePresentation.value.showsPicture)
+        assertTrue(controller.picturePlacement.value.showsPicture)
         advanceTimeBy(PlaybackController.SURFACE_RESTORE_WAIT_MILLIS * 2)
         runCurrent()
         assertTrue(engine.seekPositions.isEmpty())
@@ -308,29 +308,29 @@ class PlaybackControllerBackgroundTest {
         engine.reportPlaybackFailed()
         engine.reportFileLoaded()
         // 片尾自动恢复：黑底保持到用户操作。
-        assertFalse(controller.surfacePresentation.value.showsPicture)
+        assertFalse(controller.picturePlacement.value.showsPicture)
 
         controller.pauseForBackground()
 
-        assertFalse(controller.surfacePresentation.value.showsPicture)
+        assertFalse(controller.picturePlacement.value.showsPicture)
     }
 
     @Test
     fun `播放态回前台撤掉旧画面并等新帧`() = runTest {
         val controller = playingController()
         engine.reportPositionChanged(30_000, 600_000)
-        assertTrue(controller.surfacePresentation.value.showsPicture)
+        assertTrue(controller.picturePlacement.value.showsPicture)
 
         controller.setAppInForeground(false)
         controller.setAppInForeground(true)
 
         // 旧画面不保留：纯黑等下一个新帧，不 seek。
-        assertFalse(controller.surfacePresentation.value.showsPicture)
+        assertFalse(controller.picturePlacement.value.showsPicture)
         assertEquals(1, engine.awaitFramePresentationCalls)
         assertTrue(engine.seekPositions.isEmpty())
 
         engine.reportFramePresented()
-        assertTrue(controller.surfacePresentation.value.showsPicture)
+        assertTrue(controller.picturePlacement.value.showsPicture)
     }
 
     @Test
@@ -341,7 +341,7 @@ class PlaybackControllerBackgroundTest {
         controller.setAppInForeground(false)
         controller.setAppInForeground(true)
 
-        assertTrue(controller.surfacePresentation.value.showsPicture)
+        assertTrue(controller.picturePlacement.value.showsPicture)
         assertEquals(0, engine.awaitFramePresentationCalls)
         assertTrue(engine.seekPositions.isEmpty())
     }
@@ -350,17 +350,17 @@ class PlaybackControllerBackgroundTest {
     fun `后台切集不继承屏上旧画面`() = runTest {
         val controller = playingController()
         engine.reportPositionChanged(30_000, 600_000)
-        assertTrue(controller.surfacePresentation.value.showsPicture)
+        assertTrue(controller.picturePlacement.value.showsPicture)
 
         controller.setAppInForeground(false)
         controller.next()
 
-        assertFalse(controller.surfacePresentation.value.showsPicture)
+        assertFalse(controller.picturePlacement.value.showsPicture)
         assertEquals(0, engine.awaitFramePresentationCalls)
 
         // 回前台播放态同样不保留旧画面。
         controller.setAppInForeground(true)
-        assertFalse(controller.surfacePresentation.value.showsPicture)
+        assertFalse(controller.picturePlacement.value.showsPicture)
         assertTrue(engine.seekPositions.isEmpty())
     }
 
@@ -371,7 +371,7 @@ class PlaybackControllerBackgroundTest {
         controller.setAppInForeground(false)
         controller.setAppInForeground(true)
 
-        assertFalse(controller.surfacePresentation.value.showsPicture)
+        assertFalse(controller.picturePlacement.value.showsPicture)
         advanceTimeBy(PlaybackController.SURFACE_RESTORE_WAIT_MILLIS - 1)
         runCurrent()
         assertEquals(0, engine.flipVideoOutputCalls)
@@ -383,7 +383,7 @@ class PlaybackControllerBackgroundTest {
         advanceTimeBy(PlaybackController.SURFACE_RESTORE_WAIT_MILLIS * 3)
         runCurrent()
         assertEquals(1, engine.flipVideoOutputCalls)
-        assertFalse(controller.surfacePresentation.value.showsPicture)
+        assertFalse(controller.picturePlacement.value.showsPicture)
     }
 
     @Test
@@ -393,14 +393,14 @@ class PlaybackControllerBackgroundTest {
         controller.setAppInForeground(false)
         controller.setAppInForeground(true)
         // 回前台播放态撤帧，进入等新帧。
-        assertFalse(controller.surfacePresentation.value.showsPicture)
+        assertFalse(controller.picturePlacement.value.showsPicture)
 
         // 3 秒没到就退后台：等待取消，后台不翻转（翻转等于重建整条视频输出）。
         controller.setAppInForeground(false)
         advanceTimeBy(PlaybackController.SURFACE_RESTORE_WAIT_MILLIS * 2)
         runCurrent()
         assertEquals(0, engine.flipVideoOutputCalls)
-        assertFalse(controller.surfacePresentation.value.showsPicture)
+        assertFalse(controller.picturePlacement.value.showsPicture)
 
         // 回前台重新进入等待，3 秒仍无新帧才翻转一次。
         controller.setAppInForeground(true)
@@ -453,8 +453,8 @@ class PlaybackControllerBackgroundTest {
 
         // 切集缓冲灯照常亮起，但屏上旧画面已撤：黑屏期间不显示提示。
         assertTrue(controller.buffering.value)
-        assertFalse(controller.surfacePresentation.value.showsPicture)
-        assertTrue(controller.surfacePresentation.value.quietBlack)
+        assertFalse(controller.picturePlacement.value.showsPicture)
+        assertTrue(controller.quietBlack.value)
     }
 
     @Test
@@ -463,15 +463,15 @@ class PlaybackControllerBackgroundTest {
         engine.reportPositionChanged(30_000, 600_000)
         // Surface 销毁只撤帧，不改这次黑屏是否显示提示。
         reattach(controller)
-        assertFalse(controller.surfacePresentation.value.showsPicture)
-        assertFalse(controller.surfacePresentation.value.quietBlack)
+        assertFalse(controller.picturePlacement.value.showsPicture)
+        assertFalse(controller.quietBlack.value)
 
         controller.setAppInForeground(false)
         controller.setAppInForeground(true)
 
         // 本来就没有画面但确实进入等新帧：同样按黑屏无提示处理。
-        assertFalse(controller.surfacePresentation.value.showsPicture)
-        assertTrue(controller.surfacePresentation.value.quietBlack)
+        assertFalse(controller.picturePlacement.value.showsPicture)
+        assertTrue(controller.quietBlack.value)
 
         advanceTimeBy(PlaybackController.SURFACE_RESTORE_WAIT_MILLIS)
         runCurrent()
@@ -486,7 +486,7 @@ class PlaybackControllerBackgroundTest {
         controller.setAppInForeground(false)
         controller.setAppInForeground(true)
 
-        assertFalse(controller.surfacePresentation.value.quietBlack)
+        assertFalse(controller.quietBlack.value)
     }
 
     private fun TestScope.controller(): PlaybackController {

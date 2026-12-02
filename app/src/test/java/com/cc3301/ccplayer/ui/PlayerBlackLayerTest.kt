@@ -38,14 +38,14 @@ class PlayerBlackLayerTest {
     fun `没有可显示画面时铺黑`() = runTest {
         val controller = controller()
         runCurrent()
-        assertFalse(controller.surfacePresentation.value.showsPicture)
+        assertFalse(controller.picturePlacement.value.showsPicture)
         assertTrue(controller.picturePlacement.value.blackLayer)
     }
 
     @Test
     fun `比例到达让矩形从铺满变内接，黑底当即撤掉`() = runTest {
         val controller = controller()
-        controller.onPictureContainerResized(1600, 1000)
+        controller.onPicturePlacementFacts(1600, 1000, orientationPending = false)
         engine.reportMediaLoaded()
         runCurrent()
         // 比例未知：即便画面可显示，黑底仍盖着（视图此刻铺满容器）。
@@ -54,7 +54,7 @@ class PlayerBlackLayerTest {
         engine.reportVideoSizeChanged(1920, 1080)
         runCurrent()
 
-        assertTrue(controller.surfacePresentation.value.showsPicture)
+        assertTrue(controller.picturePlacement.value.showsPicture)
         assertFalse(controller.picturePlacement.value.blackLayer)
     }
 
@@ -65,9 +65,9 @@ class PlayerBlackLayerTest {
         engine.reportVideoSizeChanged(1920, 1080)
         runCurrent()
         assertFalse(controller.picturePlacement.value.blackLayer)
-        controller.setOrientationWaitPending(true)
+        controller.onPicturePlacementFacts(1600, 1000, orientationPending = true)
         assertTrue(controller.picturePlacement.value.blackLayer)
-        controller.setOrientationWaitPending(false)
+        controller.onPicturePlacementFacts(1600, 1000, orientationPending = false)
         assertFalse(controller.picturePlacement.value.blackLayer)
     }
 

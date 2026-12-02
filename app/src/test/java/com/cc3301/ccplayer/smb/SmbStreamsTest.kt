@@ -4,8 +4,12 @@ import com.cc3301.ccplayer.library.MediaFailure
 import com.cc3301.ccplayer.library.MediaSourceException
 import com.cc3301.ccplayer.network.FakeBookmarkStore
 import com.cc3301.ccplayer.network.FakeCredentialStore
+import com.cc3301.ccplayer.network.LoopbackNetworkStreams
 import com.cc3301.ccplayer.network.NetworkBookmark
 import com.cc3301.ccplayer.network.NetworkSourceRepository
+import com.cc3301.ccplayer.network.NetworkStreams
+import com.cc3301.ccplayer.network.ProtocolStreams
+import com.cc3301.ccplayer.streaming.LoopbackStreamServer
 import com.cc3301.ccplayer.streaming.httpRequest
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -17,7 +21,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** 一次准备加一次试连：测试只关心试连结果时用。 */
-private suspend fun SmbStreams.probeForTest(location: String) {
+private suspend fun NetworkStreams.probeForTest(location: String) {
     prepare(location).probe(location)
 }
 
@@ -26,7 +30,7 @@ class SmbStreamsTest {
     private val connector = FakeSmbConnector()
     private val sources = NetworkSourceRepository(FakeBookmarkStore(), FakeCredentialStore())
     private val sessions = SmbSessions(connector)
-    private val streams = SmbStreams(sessions, SmbLocator(sources))
+    private val streams = smbStreams(SmbStreams(sessions, SmbLocator(sources)))
 
     private val root = "smb://nas/media"
     private val movie = "$root/电影.mkv"
@@ -36,6 +40,11 @@ class SmbStreamsTest {
     fun tearDown() {
         streams.close()
     }
+
+    private fun smbStreams(source: SmbStreams): NetworkStreams =
+        LoopbackNetworkStreams(
+            mapOf(SmbLocation.SCHEME to ProtocolStreams(source, LoopbackStreamServer())),
+        )
 
     private suspend fun addSource(url: String, username: String = "cc") {
         sources.add(NetworkBookmark.fromUrl(url, username)!!, password = "secret")
@@ -85,10 +94,11 @@ class SmbStreamsTest {
         addSource(root)
         connector.addFile("media", "电影.mkv", payload)
         val sessions = SmbSessions(connector, scope = this, idleMillis = 1_000)
-        val stopsWithSources = SmbStreams(sessions, SmbLocator(sources))
+        val stopsWithSources = smbStreams(SmbStreams(sessions, SmbLocator(sources)))
         val url = stopsWithSources.urlFor(movie)
 
         httpRequest(url)
+        stopsWithSources.retain(setOf(movie))
         stopsWithSources.retain(emptySet())
         awaitClosed(connector.handles.getValue("media/电影.mkv"))
         advanceTimeBy(1_001)
