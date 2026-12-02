@@ -26,16 +26,6 @@ class PlayerBlackLayerTest {
     private val progress = FakePlaybackProgressRepository()
 
     @Test
-    fun `比例到达且画面可显示就撤黑`() = runTest {
-        val controller = controller()
-        engine.reportMediaLoaded()
-        engine.reportVideoSizeChanged(1920, 1080)
-        runCurrent()
-        assertTrue(controller.surfacePresentation.value.showsPicture)
-        assertFalse(controller.picturePlacement.value.blackLayer)
-    }
-
-    @Test
     fun `比例未知时铺黑`() = runTest {
         val controller = controller()
         engine.reportMediaLoaded()

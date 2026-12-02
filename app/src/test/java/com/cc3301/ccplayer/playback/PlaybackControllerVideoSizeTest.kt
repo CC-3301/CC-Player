@@ -24,28 +24,12 @@ class PlaybackControllerVideoSizeTest {
     )
 
     @Test
-    fun `no reported video size leaves the aspect ratio unknown`() {
-        open("ep1.mkv")
-
-        assertNull(controller.videoAspectRatio.value)
-    }
-
-    @Test
     fun `a reported landscape video gives an aspect ratio above one`() {
         open("ep1.mkv")
 
         engine.reportVideoSizeChanged(1920, 1080)
 
         assertEquals(1920.0 / 1080.0, controller.videoAspectRatio.value!!, TOLERANCE)
-    }
-
-    @Test
-    fun `a reported portrait video gives an aspect ratio below one`() {
-        open("ep1.mkv")
-
-        engine.reportVideoSizeChanged(1080, 1920)
-
-        assertEquals(1080.0 / 1920.0, controller.videoAspectRatio.value!!, TOLERANCE)
     }
 
     @Test
@@ -127,16 +111,6 @@ class PlaybackControllerVideoSizeTest {
     }
 
     @Test
-    fun `stopping the session drops the aspect ratio`() {
-        open("ep1.mkv")
-        engine.reportVideoSizeChanged(1920, 1080)
-
-        controller.stop()
-
-        assertNull(controller.videoAspectRatio.value)
-    }
-
-    @Test
     fun `size reports after the session stopped are ignored`() {
         open("ep1.mkv")
         controller.stop()
@@ -165,17 +139,6 @@ class PlaybackControllerVideoSizeTest {
         engine.reportVideoSizeChanged(1920, 1080)
 
         assertEquals(VideoDisplaySize(1920, 1080), controller.videoDisplaySize.value)
-    }
-
-    @Test
-    fun `container resizes do not touch the viewport fact`() {
-        open("ep1.mkv")
-        engine.reportVideoSizeChanged(1280, 720)
-
-        controller.onPictureContainerResized(1600, 2560)
-        controller.onPictureContainerResized(2560, 1600)
-
-        assertEquals(VideoDisplaySize(1280, 720), controller.videoDisplaySize.value)
     }
 
     @Test

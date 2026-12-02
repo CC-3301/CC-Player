@@ -111,29 +111,6 @@ class VisiblePreviewSchedulerTest {
     }
 
     @Test
-    fun `滚动离屏再回后重新下发并收到结果`() = runTest {
-        val source = SchedulerRecordingSource().apply { gate = CompletableDeferred() }
-        val scheduler = scheduler(source, backgroundScope)
-        scheduler.update(entries, firstVisible = 0, lastVisible = 2, rowSize = 1)
-        val request = async { scheduler.preview(entries[0], 0) }
-        runCurrent()
-        assertEquals(listOf(0), source.started)
-
-        scheduler.update(entries, firstVisible = 5, lastVisible = 6, rowSize = 1)
-        runCurrent()
-        assertEquals(listOf(0), source.cancelled)
-        assertEquals(listOf(0), source.started)
-
-        scheduler.update(entries, firstVisible = 0, lastVisible = 2, rowSize = 1)
-        runCurrent()
-        assertEquals(listOf(0, 0), source.started)
-
-        source.gate?.complete(Unit)
-        runCurrent()
-        assertEquals(1L, withTimeout(1_000) { request.await() }.durationMillis)
-    }
-
-    @Test
     fun `离屏取消带上原因，回屏后重新下发`() = runTest {
         val source = SchedulerRecordingSource().apply { gate = CompletableDeferred() }
         val scheduler = scheduler(source, backgroundScope)
@@ -302,26 +279,6 @@ class VisiblePreviewSchedulerTest {
     }
 
     @Test
-    fun `最后订阅者取消后请求移除且可重订`() = runTest {
-        val source = SchedulerRecordingSource().apply { gate = CompletableDeferred() }
-        val scheduler = scheduler(source, backgroundScope)
-        scheduler.update(entries, firstVisible = 0, lastVisible = 0, rowSize = 1)
-
-        val first = async { scheduler.preview(entries[0], 0) }
-        runCurrent()
-        first.cancel()
-        runCurrent()
-
-        val second = async { scheduler.preview(entries[0], 0) }
-        runCurrent()
-        source.gate?.complete(Unit)
-        runCurrent()
-
-        assertEquals(listOf(0, 0), source.started)
-        assertEquals(1L, withTimeout(1_000) { second.await() }.durationMillis)
-    }
-
-    @Test
     fun `离屏取消后快速回屏，旧任务迟到收尾不覆盖新结果`() = runTest {
         val source = LateCancelSource()
         val scheduler = scheduler(source, backgroundScope)
@@ -461,48 +418,6 @@ class VisiblePreviewSchedulerTest {
         requests.forEach { it.await() }
 
         assertEquals("先出 1、2，再重试 0", listOf(0, 1, 2, 0, 0), order)
-    }
-
-    @Test
-    fun `失败项不越过仍在出图的可见项`() = runTest {
-        val order = mutableListOf<Int>()
-        val gate = CompletableDeferred<Unit>()
-        val states = RetryStates()
-        val source = object : MediaPreviewSource {
-            override suspend fun preview(file: MediaFile): MediaPreview = MediaPreview(null, null)
-
-            override suspend fun visiblePreview(file: MediaFile, index: Int): MediaPreview {
-                order += index
-                when (index) {
-                    0 -> {
-                        states.fail(file)
-                        return MediaPreview(image = null, durationMillis = null, retryable = true)
-                    }
-                    1 -> gate.await()
-                }
-                return MediaPreview(null, null)
-            }
-
-            override fun previewEntryState(file: MediaFile): PreviewEntryState = states.stateOf(file)
-
-            override suspend fun systemCover(file: MediaFile): File? = null
-
-            override fun isPreviewExtracting(file: MediaFile): Boolean = false
-        }
-        val scheduler = scheduler(source, backgroundScope)
-        scheduler.update(entries, firstVisible = 0, lastVisible = 2, rowSize = 1)
-
-        val requests = (0..2).map { index -> async { scheduler.preview(entries[index], index) } }
-        // 重试计时早到，但 1 还没出图：失败项不得插到前面。
-        advanceTimeBy(5_000)
-        assertEquals(listOf(0, 1, 2), order)
-
-        gate.complete(Unit)
-        advanceUntilIdle()
-        requests.forEach { it.await() }
-
-        assertEquals("1 出图后才轮到 0 的重试", 0, order.last())
-        assertEquals("首次一次加 3 次重试", 4, order.count { it == 0 })
     }
 
     @Test

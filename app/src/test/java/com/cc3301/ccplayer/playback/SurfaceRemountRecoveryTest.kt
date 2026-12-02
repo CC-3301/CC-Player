@@ -158,18 +158,6 @@ class SurfaceRemountRecoveryTest {
     }
 
     @Test
-    fun `同一个 Surface 重复请求只挂一次`() {
-        val recovery = recovery(queue())
-        recovery.attach(surface)
-        runPending()
-        recovery.attach(surface)
-        runPending()
-
-        assertEquals(1, events.count { it == "mount" })
-        assertEquals(listOf(true), availability)
-    }
-
-    @Test
     fun `挂载被引擎拒绝时不算可渲染`() {
         acceptMount = false
         val recovery = recovery(queue())

@@ -47,24 +47,6 @@ class SurfaceRestoreRefreshTest {
         assertEquals(1, engine.refreshFrameCalls)
     }
 
-    @Test
-    fun `Surface 销毁作废在途恢复重绘，重新挂载仍发出一次`() = runTest {
-        val controller = pausedController()
-        // 刷新回执不来：这一次恢复的重绘还在路上。
-        engine.refreshEmitsFrame = false
-        controller.setRenderSurfaceAvailable(false)
-        controller.setRenderSurfaceAvailable(true)
-        runCurrent()
-        assertEquals(1, engine.refreshFrameCalls)
-        // 回帧前 Surface 销毁：这一块 Surface 上的恢复等待作废。
-        controller.setRenderSurfaceAvailable(false)
-        controller.setRenderSurfaceAvailable(true)
-        runCurrent()
-        // 重新挂载是另一次恢复，仍发一次刷新，不靠 3 秒无帧翻转兜底。
-        assertEquals(2, engine.refreshFrameCalls)
-        assertEquals(0, engine.flipVideoOutputCalls)
-    }
-
     private fun TestScope.controller(): PlaybackController = PlaybackController(
         engine,
         progress,

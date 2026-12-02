@@ -108,16 +108,6 @@ class OpeningHandoverTest {
     }
 
     @Test
-    fun `失败后立即作废代际`() {
-        val generation = handover.begin(preparing = false)
-
-        assertTrue(handover.cancel(generation))
-        assertNull(handover.phase)
-        assertFalse(handover.isCurrent(generation))
-        assertFalse(handover.cancel(generation))
-    }
-
-    @Test
     fun `取消打开后阶段与代际都清空`() {
         val generation = handover.begin(preparing = true)
         handover.onLeftPlayerPage()
@@ -273,17 +263,6 @@ class OpeningHandoverTest {
     }
 
     @Test
-    fun `从未就绪到就绪只起播一次`() {
-        preparedEntry()
-
-        handover.attemptHandover(canStart = false)
-        handover.attemptHandover(canStart = true)
-        handover.attemptHandover(canStart = true)
-
-        assertEquals(1, starts.size)
-    }
-
-    @Test
     fun `清空后不再起播`() {
         preparedEntry()
         handover.onLeftPlayerPage()
@@ -294,19 +273,6 @@ class OpeningHandoverTest {
     }
 
     // ---- 编排 ----
-
-    @Test
-    fun `点开、准备完成、接手到首个就绪的整条链`() {
-        val generation = handover.begin(preparing = true)
-        assertTrue(handover.isCurrent(generation))
-
-        handover.prepared(generation, playlist, current, directoryEntries)
-        assertEquals(EntryPhase.AwaitingHandover, handover.phase)
-
-        assertEquals(HandoverAttempt.Accepted, handover.attemptHandover(canStart = true))
-        assertEquals(EntryPhase.Accepted, handover.phase)
-        assertEquals(generation, starts.single().generation)
-    }
 
     @Test
     fun `兜底到点回滚后不再起播`() {

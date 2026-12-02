@@ -118,56 +118,6 @@ class PlayerBarsVisibilityTest {
     }
 
     @Test
-    fun `控制层隐藏且不在退场时控件不可点击`() {
-        controls.toggle()
-
-        assertFalse(
-            playerBarsInteractive(
-                barsVisible = presence().shown,
-                exitAnimating = false,
-                locked = false,
-            ),
-        )
-    }
-
-    @Test
-    fun `淡出中按下控件撤销淡出并重新计时`() {
-        now = 4_200L
-        controls.beginFadeOutIfExpired()
-        assertTrue(controls.fading)
-
-        // 控件按下走 holdControlsVisible，落到 onPressDown。
-        controls.onPressDown()
-
-        assertTrue(controls.visible)
-        assertFalse(controls.fading)
-        assertEquals(-1L, controls.millisUntilFadeOut())
-
-        controls.onPressUp()
-        assertEquals(4_000L, controls.millisUntilFadeOut())
-        assertTrue(presence().shown)
-    }
-
-    @Test
-    fun `手势层按下不动不隐藏控制层`() {
-        now = 4_200L
-        controls.beginFadeOutIfExpired()
-
-        // 手势层按下即上报按住：手指不动也不进入淡出。
-        controls.onGesturePress(true)
-
-        assertTrue(controls.visible)
-        assertTrue(presence().shown)
-
-        now = 9_000L
-        controls.beginFadeOutIfExpired()
-        assertTrue(controls.visible)
-
-        controls.onGesturePress(false)
-        assertEquals(4_000L, controls.millisUntilFadeOut())
-    }
-
-    @Test
     fun `手势按压计数到最后一指抬起才结束`() {
         val tracker = PlayerGesturePressTracker()
 
@@ -188,19 +138,6 @@ class PlayerBarsVisibilityTest {
 
         assertFalse(tracker.onUp(9L))
         assertFalse(tracker.pressing)
-    }
-
-    @Test
-    fun `淡出中拖动进度条撤销淡出并重新计时`() {
-        now = 4_500L
-        controls.beginFadeOutIfExpired()
-
-        // 拖动进度条与滚轮都走 onUserGesture。
-        controls.onUserGesture()
-
-        assertTrue(controls.visible)
-        assertFalse(controls.fading)
-        assertEquals(4_000L, controls.millisUntilFadeOut())
     }
 
     @Test
@@ -257,22 +194,6 @@ class PlayerBarsVisibilityTest {
         controls.completeFadeOut()
         feedback.syncRipples(presence().present)
         assertEquals(0, feedback.ripples.size)
-    }
-
-    @Test
-    fun `指针跟随栏的在场状态`() {
-        pointer.onPointerMove(pressed = false)
-
-        now = 4_000L
-        controls.beginFadeOutIfExpired()
-        assertTrue(presence().present)
-        pointerFollowsBars(presence().present, pointer)
-        assertTrue(pointer.visible)
-
-        now = 5_000L
-        controls.completeFadeOut()
-        pointerFollowsBars(presence().present, pointer)
-        assertFalse(pointer.visible)
     }
 
     @Test

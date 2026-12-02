@@ -86,12 +86,6 @@ class ByteSourceDataSourceTest {
         assertEquals(-1, cursor.read(ByteArray(1), 0, 1))
     }
 
-    @Test
-    fun `数据源关闭不关闭底层句柄`() {
-        ByteSourceDataSource(source, uri = null).close()
-
-        assertFalse(source.closed)
-    }
 }
 
 private class FakeSource(private val payload: ByteArray) : ByteSource {

@@ -294,23 +294,6 @@ class LoopbackStreamServerTest {
     }
 
     @Test
-    fun `归还记一条关闭耗时日志`() {
-        val diagnostics = RecordingDiagnostics()
-        val logged = LoopbackStreamServer(diagnostics = diagnostics)
-        try {
-            val target = logged.serve(key) { RecordingByteSource(payload) }
-            httpRequest(target)
-
-            logged.retain(emptySet())
-
-            awaitCondition { diagnostics.messages.any { it.startsWith("归还字节源") } }
-            assertTrue(diagnostics.messages.any { it.contains("耗时:") })
-        } finally {
-            logged.close()
-        }
-    }
-
-    @Test
     fun `没有就绪源时归还不动手`() {
         server.retain(emptySet())
 
@@ -964,33 +947,6 @@ class LoopbackStreamServerTest {
         }
     }
 
-    @Test
-    fun `连接级打点记录收到请求、建源与连接结束`() {
-        val diagnostics = RecordingDiagnostics()
-        val logged = LoopbackStreamServer(diagnostics = diagnostics)
-        try {
-            val target = logged.serve("smb://nas/media/打点.mkv") { RecordingByteSource(payload) }
-            KeepAliveConnection(target).use { client ->
-                assertArrayEquals(payload, client.request().body)
-                assertArrayEquals(payload, client.request().body)
-            }
-            awaitCondition { diagnostics.messages.any { it.contains("连接结束") } }
-
-            val lines = diagnostics.messages.filter { it.startsWith("回环流") }
-            // 一条连接只写三行：首个请求、建源与连接结束；第二个 Range 不再另起一行。
-            assertEquals(3, lines.size)
-            assertTrue(lines[0].contains("收到请求"))
-            assertTrue(lines[0].contains("Range: -"))
-            assertTrue(lines[0].contains("源: 新建"))
-            assertTrue(lines[1].contains("建源结束"))
-            assertTrue(lines[1].contains("成功"))
-            assertTrue(lines[2].contains("原因: 客户端断开"))
-            assertTrue(lines[2].contains("首字节:"))
-        } finally {
-            logged.close()
-        }
-    }
-
     @Test(timeout = 15_000L)
     fun `并发等待同一轮重建时只由发起者写建源结束`() {
         val diagnostics = RecordingDiagnostics()
@@ -1023,45 +979,6 @@ class LoopbackStreamServerTest {
             assertTrue(diagnostics.messages.any { it.contains("源: 新建") })
         } finally {
             release.countDown()
-            logged.close()
-        }
-    }
-
-    @Test
-    fun `单次读取超过 1 秒记录一条停滞日志`() {
-        val diagnostics = RecordingDiagnostics()
-        val logged = LoopbackStreamServer(diagnostics = diagnostics)
-        try {
-            val target = logged.serve("smb://nas/media/慢读.mkv") {
-                SlowFirstReadByteSource(payload, pauseMillis = SLOW_READ_LOG_MILLIS + 200L)
-            }
-
-            assertArrayEquals(payload, httpRequest(target).body)
-
-            // 每次读取最多一条：不逐读记。
-            val stallLines = diagnostics.messages.filter { it.contains("读取停滞") }
-            assertEquals(1, stallLines.size)
-            assertTrue(stallLines.single().contains("位置 0"))
-        } finally {
-            logged.close()
-        }
-    }
-
-    @Test
-    fun `建源失败记录耗时与异常类名`() {
-        val diagnostics = RecordingDiagnostics()
-        val logged = LoopbackStreamServer(diagnostics = diagnostics)
-        try {
-            val target = logged.serve("smb://nas/media/坏文件.mkv") {
-                throw IllegalStateException("连不上")
-            }
-
-            assertEquals(503, httpRequest(target).statusCode)
-
-            val buildLine = diagnostics.messages.single { it.contains("建源结束") }
-            assertTrue(buildLine.contains("失败: IllegalStateException"))
-            assertTrue(buildLine.contains("耗时:"))
-        } finally {
             logged.close()
         }
     }

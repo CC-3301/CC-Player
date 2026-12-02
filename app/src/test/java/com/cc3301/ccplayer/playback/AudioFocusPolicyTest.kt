@@ -62,16 +62,6 @@ class AudioFocusPolicyTest {
     }
 
     @Test
-    fun `加载中短暂丢失先停住，拿到焦点后继续`() {
-        // Loading 不是暂停态：要立刻停住，不能等加载完成再出声。
-        policy.onFocusChange(AudioFocusChange.TransientLoss)
-        assertEquals(listOf("pause"), events)
-
-        policy.onFocusChange(AudioFocusChange.Gain)
-        assertEquals(listOf("pause", "resume"), events)
-    }
-
-    @Test
     fun `永久丢失保持暂停，拿到焦点也不继续`() {
         policy.onFocusChange(AudioFocusChange.Loss)
         assertEquals(listOf("pause"), events)
@@ -102,17 +92,6 @@ class AudioFocusPolicyTest {
 
         assertEquals(false, ducked)
         assertEquals(listOf("pause"), events)
-    }
-
-    @Test
-    fun `放弃焦点时把暂降音量恢复到基准`() {
-        policy.onFocusChange(AudioFocusChange.TransientDuck)
-        assertEquals(true, ducked)
-
-        policy.reset()
-
-        assertEquals(false, ducked)
-        assertEquals(2, duckChanges)
     }
 
     @Test

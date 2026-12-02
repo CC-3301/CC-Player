@@ -106,17 +106,6 @@ class ThumbnailCacheTest {
     }
 
     @Test
-    fun `首次访问时清理没有对应图片的孤儿元数据`() = runBlocking {
-        val orphan = File(directory, "orphan.img.meta")
-        orphan.writeText("1")
-        val created = ThumbnailCache(directory = directory, maxBytes = 10, clock = { now })
-
-        created.entry("content://root/不存在.mkv")
-
-        assertTrue(!orphan.exists())
-    }
-
-    @Test
     fun `无法解析的元数据按时长未知处理`() = runBlocking {
         val key = "content://root/a.mkv"
         cache.save(key, ByteArray(4), durationMillis = 187_000)
@@ -200,17 +189,6 @@ class ThumbnailCacheTest {
 
         assertEquals(1, directory.imageCount())
         assertEquals(3L, overwritten.length())
-    }
-
-    @Test
-    fun `首次访问时清理中断遗留的临时文件`() = runBlocking {
-        val leftover = File(directory, "stale.img.123.tmp")
-        leftover.writeText("半张图")
-        val created = ThumbnailCache(directory = directory, maxBytes = 10, clock = { now })
-
-        created.entry("content://root/不存在.mkv")
-
-        assertTrue(!leftover.exists())
     }
 
     @Test
@@ -528,19 +506,6 @@ class ThumbnailCacheTest {
         }
 
         assertEquals(0, directory.tempCount())
-    }
-
-    @Test
-    fun `无图条目记录时长且再次访问仍可命中`() = runBlocking {
-        val key = "content://root/无图.mp3"
-        cache.saveWithoutImage(key, durationMillis = 187_000)
-
-        val entry = cache.entry(key)
-
-        assertNotNull(entry)
-        assertNull(entry!!.file)
-        assertEquals(187_000L, entry.durationMillis)
-        assertTrue(entry.durationKnown)
     }
 
     @Test

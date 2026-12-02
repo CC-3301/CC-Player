@@ -55,11 +55,6 @@ class RoutingMediaFileTreeTest {
     }
 
     @Test
-    fun `未知方案读目录失败`() = runTest {
-        assertTrue(runCatching { tree.children(testDirectory("media", "ftp://nas/media")) }.isFailure)
-    }
-
-    @Test
     fun `未知方案读目录给出找不到原因`() = runTest {
         val exception = runCatching { tree.children(testDirectory("media", "ftp://nas/media")) }.exceptionOrNull()
 

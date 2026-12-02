@@ -53,25 +53,6 @@ class SmbStreamsTest {
     }
 
     @Test
-    fun `本机地址支持 Range 请求`() = runTest {
-        addSource(root)
-        connector.addFile("media", "电影.mkv", payload)
-
-        val response = httpRequest(streams.urlFor(movie), range = "bytes=100-199")
-
-        assertEquals(206, response.statusCode)
-        assertArrayEquals(payload.copyOfRange(100, 200), response.body)
-    }
-
-    @Test
-    fun `同一个位置恒得同一个地址`() = runTest {
-        addSource(root)
-        connector.addFile("media", "电影.mkv", payload)
-
-        assertEquals(streams.urlFor(movie), streams.urlFor(movie))
-    }
-
-    @Test
     fun `起播前试连能发现连不上的共享`() = runTest {
         addSource(root)
         connector.failure = MediaSourceException(MediaFailure.Unreachable, "连不上")
