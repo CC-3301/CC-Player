@@ -7,23 +7,30 @@ import com.cc3301.ccplayer.diagnostics.SessionFileSink
 import com.cc3301.ccplayer.library.CachedMediaPreviewSource
 import com.cc3301.ccplayer.library.MediaPreviewHolder
 import com.cc3301.ccplayer.library.MediaPreviewSource
-import com.cc3301.ccplayer.library.NetworkMediaReads
+import com.cc3301.ccplayer.library.SafMediaFileTree
 import com.cc3301.ccplayer.network.DataStoreBookmarkStore
 import com.cc3301.ccplayer.network.EncryptedCredentialStore
+import com.cc3301.ccplayer.network.MediaSources
 import com.cc3301.ccplayer.network.NetworkSourceRepository
-import com.cc3301.ccplayer.network.RoutingMediaReads
+import com.cc3301.ccplayer.network.ProtocolSources
 import com.cc3301.ccplayer.playback.SubtitleFonts
 import com.cc3301.ccplayer.playback.SystemCoverRequests
 import com.cc3301.ccplayer.settings.SettingsRepository
 import com.cc3301.ccplayer.smb.SmbJConnector
 import com.cc3301.ccplayer.smb.SmbLocation
 import com.cc3301.ccplayer.smb.SmbLocator
+import com.cc3301.ccplayer.smb.SmbMediaFileTree
 import com.cc3301.ccplayer.smb.SmbMediaReads
 import com.cc3301.ccplayer.smb.SmbSessions
+import com.cc3301.ccplayer.smb.SmbSourceVerifier
+import com.cc3301.ccplayer.smb.SmbStreams
 import com.cc3301.ccplayer.webdav.OkHttpWebDavTransport
 import com.cc3301.ccplayer.webdav.WebDavAddress
 import com.cc3301.ccplayer.webdav.WebDavLocator
+import com.cc3301.ccplayer.webdav.WebDavMediaFileTree
 import com.cc3301.ccplayer.webdav.WebDavMediaReads
+import com.cc3301.ccplayer.webdav.WebDavSourceVerifier
+import com.cc3301.ccplayer.webdav.WebDavStreams
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -37,7 +44,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** 应用进程：持有诊断日志与进程内唯一的预览源，并把 Java 未捕获异常写进日志后交回默认处理器。 */
+/** 应用进程：持有诊断日志、媒体来源装配与进程内唯一的预览源，并把 Java 未捕获异常写进日志后交回默认处理器。 */
 class CcPlayerApplication : Application() {
 
     lateinit var diagnostics: Diagnostics
@@ -54,35 +61,59 @@ class CcPlayerApplication : Application() {
 
     private val settings: SettingsRepository by lazy { SettingsRepository.create(this) }
 
-    /** 网络随机读：封面等预览共用一份，避免各自再建一套会话池。 */
-    val networkReads: NetworkMediaReads by lazy { createNetworkReads() }
+    /** 连接源仓库：目录、封面、播放与地址校验共用一份。 */
+    val sourceRepository: NetworkSourceRepository by lazy {
+        NetworkSourceRepository(
+            store = DataStoreBookmarkStore.create(this),
+            credentials = EncryptedCredentialStore.create(this),
+        )
+    }
+
+    private val smbConnector by lazy { SmbJConnector(diagnostics = diagnostics) }
 
     /** 应用级 SMB 会话：目录浏览、封面与播放共用，闲置回收由会话层负责。 */
     val smbSessions: SmbSessions by lazy {
-        SmbSessions(SmbJConnector(diagnostics = diagnostics), diagnostics = diagnostics)
+        SmbSessions(smbConnector, diagnostics = diagnostics)
     }
+
+    /** 媒体来源装配：本地与各网络协议各一项，整个进程只有这一份。 */
+    val mediaSources: MediaSources by lazy { createMediaSources() }
 
     private val previewHolder = MediaPreviewHolder {
         // 后台范围用进程级 scope：时长补读等任务跟随应用，不随界面重建。
-        CachedMediaPreviewSource.create(this, networkReads, diagnostics, backgroundScope = scope)
+        CachedMediaPreviewSource.create(this, mediaSources, diagnostics, backgroundScope = scope)
     }
 
     /** 缩略图预览源：整个进程只有一份，转屏与界面重建后复用同一个抽帧许可。 */
     val mediaPreview: MediaPreviewSource get() = previewHolder.instance
 
-    /** 随机读直接走各协议，不建回环代理，也不参与播放代理的释放。 */
-    private fun createNetworkReads(): NetworkMediaReads {
-        val sources = NetworkSourceRepository(
-            store = DataStoreBookmarkStore.create(this),
-            credentials = EncryptedCredentialStore.create(this),
+    /**
+     * 各协议一项：目录、预览读、播放打开器与地址校验在这里捆一次，回环代理按播放会话另建。
+     * WebDAV 的四个接缝共用同一个 OkHttp 传输，连接池只有一份。
+     */
+    private fun createMediaSources(): MediaSources {
+        val smbLocator = SmbLocator(sourceRepository)
+        val webDavTransport = OkHttpWebDavTransport()
+        val webDavLocator = WebDavLocator(sourceRepository)
+        val webDavSources = ProtocolSources(
+            tree = WebDavMediaFileTree(webDavTransport, webDavLocator),
+            reads = WebDavMediaReads(webDavTransport, webDavLocator),
+            verifier = WebDavSourceVerifier(webDavTransport),
+            openPlayback = { server -> WebDavStreams(webDavTransport, webDavLocator, server) },
         )
-        val webDavReads = WebDavMediaReads(OkHttpWebDavTransport(), WebDavLocator(sources))
-        return RoutingMediaReads(
-            mapOf(
-                SmbLocation.SCHEME to SmbMediaReads(smbSessions, SmbLocator(sources)),
-                WebDavAddress.SCHEME_HTTP to webDavReads,
-                WebDavAddress.SCHEME_HTTPS to webDavReads,
+        return MediaSources(
+            localTree = SafMediaFileTree(this),
+            byScheme = mapOf(
+                SmbLocation.SCHEME to ProtocolSources(
+                    tree = SmbMediaFileTree(smbSessions, smbLocator),
+                    reads = SmbMediaReads(smbSessions, smbLocator),
+                    verifier = SmbSourceVerifier(smbConnector),
+                    openPlayback = { _ -> SmbStreams(smbSessions, smbLocator) },
+                ),
+                WebDavAddress.SCHEME_HTTP to webDavSources,
+                WebDavAddress.SCHEME_HTTPS to webDavSources,
             ),
+            diagnostics = diagnostics,
         )
     }
 
