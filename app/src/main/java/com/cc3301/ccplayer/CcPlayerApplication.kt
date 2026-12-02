@@ -46,6 +46,8 @@ class CcPlayerApplication : Application() {
     val subtitleFonts: SubtitleFonts by lazy { SubtitleFonts(this, diagnostics) }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    /** 系统媒体封面生成跟随应用进程：播放服务销毁不取消，换集时由调用方取消上一次。 */
+    val systemCoverScope: CoroutineScope get() = scope
 
     private val settings: SettingsRepository by lazy { SettingsRepository.create(this) }
 
