@@ -52,7 +52,7 @@ fun pictureViewport(
  * 画面摆放：屏幕上该显示什么、视图几何与黑底的唯一产出。
  *
  * 输入事实只有这几条：已提交的容器尺寸、屏上有没有画面与该用的比例、是否还在等屏幕方向。
- * 界面只读 [viewport]、[blackLayer] 与 [showsPicture] 这些结论，不自行组合黑底判据。
+ * 界面只读 [viewport] 与 [blackLayer] 这两个结论，不自行组合黑底判据。
  *
  * 黑底是闸：没有可显示画面、还在等屏幕方向、比例未知，任一成立就铺，都不成立就撤。
  * 播放核心视口固定为视频显示尺寸，因此撤黑不需要等播放核心按当前矩形重画。
@@ -65,10 +65,6 @@ data class PicturePlacement(
     val showsPicture: Boolean = false,
     /** 屏上那一帧该用的比例；未知为 null。 */
     val aspectRatio: Double? = null,
-    /** 这次黑屏不显示缓冲提示：只有后台切集与播放态回前台撤帧这两类黑屏。 */
-    val quietBlack: Boolean = false,
-    /** 当前加载是否有视频轨：没有视频轨的条目没有视频方向。 */
-    val targetHasVideo: Boolean = true,
     /** 是否还在等屏幕方向：进页方向等待的输入事实。 */
     val orientationPending: Boolean = false,
 ) {
@@ -84,12 +80,10 @@ data class PicturePlacement(
     internal fun withPresentation(presentation: SurfacePresentation): PicturePlacement = copy(
         showsPicture = presentation.showsPicture,
         aspectRatio = presentation.aspectRatio,
-        quietBlack = presentation.quietBlack,
-        targetHasVideo = presentation.targetHasVideo,
     )
 
     /** 提交容器尺寸：只改视图几何，不动黑底。 */
-    fun withGeometry(containerWidth: Float, containerHeight: Float): PicturePlacement =
+    internal fun withGeometry(containerWidth: Float, containerHeight: Float): PicturePlacement =
         copy(containerWidth = containerWidth, containerHeight = containerHeight)
 
     /** 喂入方向等待事实。 */
