@@ -14,7 +14,6 @@ import com.cc3301.ccplayer.playback.PlaybackProgress
 import com.cc3301.ccplayer.playback.PicturePlacement
 import com.cc3301.ccplayer.playback.PlaybackState
 import com.cc3301.ccplayer.playback.SeekSettlement
-import com.cc3301.ccplayer.playback.SurfacePresentation
 import com.cc3301.ccplayer.playback.VideoDisplaySize
 import com.cc3301.ccplayer.settings.OrientationMode
 import kotlinx.coroutines.Job
@@ -41,7 +40,6 @@ class PlayerScreenViewModel : ViewModel() {
     private var seekPreviewMillisValue by mutableStateOf<Long?>(null)
     private var seekSettlementValue by mutableStateOf<SeekSettlement?>(null)
     private var currentIndexValue by mutableStateOf(-1)
-    private var surfacePresentationValue by mutableStateOf(SurfacePresentation())
     private var picturePlacementValue by mutableStateOf(PicturePlacement())
     private var videoDisplaySizeValue by mutableStateOf<VideoDisplaySize?>(null)
     private var menuFacts by mutableStateOf(PlayerMenuFacts())
@@ -71,8 +69,8 @@ class PlayerScreenViewModel : ViewModel() {
     /** 当前目标条目；没有条目时为 null。 */
     val currentMedia: MediaFile? get() = contentState.playlist.getOrNull(currentIndexValue)
 
-    /** 屏幕上现在该显示什么。 */
-    val targetSurface: SurfacePresentation get() = surfacePresentationValue
+    /** 画面摆放结论：屏幕上该显示什么、视图矩形与是否铺黑。 */
+    val picturePlacement: PicturePlacement get() = picturePlacementValue
 
     /** 视频显示尺寸：画面载体的缓冲按它分配；未知时为 null。 */
     val videoDisplaySize: VideoDisplaySize? get() = videoDisplaySizeValue
@@ -118,7 +116,6 @@ class PlayerScreenViewModel : ViewModel() {
             launch { controller.buffering.collect { value -> engineBuffering = value } }
             launch { controller.playbackFailed.collect { value -> failed = value } }
             launch { controller.playbackFailures.collect { value -> _failures.tryEmit(value) } }
-            launch { controller.surfacePresentation.collect { value -> surfacePresentationValue = value } }
             launch { controller.picturePlacement.collect { value -> picturePlacementValue = value } }
             launch { controller.videoDisplaySize.collect { value -> videoDisplaySizeValue = value } }
             launch {
@@ -145,7 +142,6 @@ class PlayerScreenViewModel : ViewModel() {
         seekPreviewMillisValue = null
         seekSettlementValue = null
         currentIndexValue = -1
-        surfacePresentationValue = SurfacePresentation()
         picturePlacementValue = PicturePlacement()
         videoDisplaySizeValue = null
         menuFacts = PlayerMenuFacts()
@@ -206,7 +202,6 @@ class PlayerScreenViewModel : ViewModel() {
                 seekPreviewMillis = seekPreviewMillisValue,
                 seekSettlement = seekSettlementValue,
                 currentIndex = currentIndexValue,
-                surfacePresentation = surfacePresentationValue,
                 picturePlacement = picturePlacementValue,
                 audioTarget = media != null && mediaKindOf(media.name) == MediaKind.Audio,
             ),
@@ -225,7 +220,6 @@ class PlayerScreenViewModel : ViewModel() {
         seekPreviewMillisValue = controller.seekPreviewMillis.value
         seekSettlementValue = controller.seekSettlement.value
         currentIndexValue = controller.currentIndex.value
-        surfacePresentationValue = controller.surfacePresentation.value
         picturePlacementValue = controller.picturePlacement.value
         videoDisplaySizeValue = controller.videoDisplaySize.value
         menuFacts = menuFacts.copy(

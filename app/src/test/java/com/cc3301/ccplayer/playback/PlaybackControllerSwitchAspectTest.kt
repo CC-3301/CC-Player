@@ -29,7 +29,7 @@ class PlaybackControllerSwitchAspectTest {
         val controller = playingController()
         progress.records["root/ep2.mkv"] = MediaProgress("root/ep2.mkv", 20_000, 600_000, 0)
         progress.holdFinds()
-        assertEquals(1920.0 / 1080.0, controller.surfacePresentation.value.aspectRatio!!, TOLERANCE)
+        assertEquals(1920.0 / 1080.0, controller.picturePlacement.value.aspectRatio!!, TOLERANCE)
 
         controller.next()
         engine.reportFileLoaded()
@@ -38,7 +38,7 @@ class PlaybackControllerSwitchAspectTest {
         // 续播位置还没查明：就绪要等续播 seek，但屏上已经是目标画面，比例当场换新。
         engine.reportFirstFrameReady()
 
-        assertEquals(1080.0 / 1920.0, controller.surfacePresentation.value.aspectRatio!!, TOLERANCE)
+        assertEquals(1080.0 / 1920.0, controller.picturePlacement.value.aspectRatio!!, TOLERANCE)
         assertEquals(PlaybackState.Loading, controller.state.value)
         assertTrue(controller.switching.value)
     }
@@ -68,7 +68,7 @@ class PlaybackControllerSwitchAspectTest {
         assertFalse(controller.switching.value)
         assertEquals(PlaybackState.Playing, controller.state.value)
         assertEquals(20_000L, controller.progress.value.positionMillis)
-        assertEquals(1080.0 / 1920.0, controller.surfacePresentation.value.aspectRatio!!, TOLERANCE)
+        assertEquals(1080.0 / 1920.0, controller.picturePlacement.value.aspectRatio!!, TOLERANCE)
     }
 
     @Test
@@ -83,7 +83,7 @@ class PlaybackControllerSwitchAspectTest {
         engine.reportFirstFrameReady()
 
         // 目标首帧上屏就切到目标比例：只换视图矩形，不请求播放核心重画。
-        assertEquals(1080.0 / 1920.0, controller.surfacePresentation.value.aspectRatio!!, TOLERANCE)
+        assertEquals(1080.0 / 1920.0, controller.picturePlacement.value.aspectRatio!!, TOLERANCE)
         assertEquals(0, engine.refreshFrameCalls)
         // 不因此下发 seek，也不重新淡入。
         assertTrue(engine.seekPositions.isEmpty())
@@ -104,7 +104,7 @@ class PlaybackControllerSwitchAspectTest {
         engine.reportVideoSizeChanged(1080, 1920)
         // 目标首帧已上屏：屏上这一帧属于目标，不是切集起点的旧画面。
         engine.reportFirstFrameReady()
-        assertEquals(1080.0 / 1920.0, controller.surfacePresentation.value.aspectRatio!!, TOLERANCE)
+        assertEquals(1080.0 / 1920.0, controller.picturePlacement.value.aspectRatio!!, TOLERANCE)
 
         engine.reportPlaybackFailed()
         runCurrent()
@@ -113,15 +113,15 @@ class PlaybackControllerSwitchAspectTest {
 
         // 旧画面已不在屏上：回退不把原片比例亮在目标帧上，撤帧铺黑等原片重新出帧。
         assertTrue(controller.restoring.value)
-        assertFalse(controller.surfacePresentation.value.showsPicture)
-        assertNull(controller.surfacePresentation.value.aspectRatio)
+        assertFalse(controller.picturePlacement.value.showsPicture)
+        assertNull(controller.picturePlacement.value.aspectRatio)
 
         // 原片重新出帧：按原片比例显示。
         engine.reportFileLoaded()
         engine.reportVideoSizeChanged(1920, 1080)
         engine.reportFirstFrameReady()
-        assertTrue(controller.surfacePresentation.value.showsPicture)
-        assertEquals(1920.0 / 1080.0, controller.surfacePresentation.value.aspectRatio!!, TOLERANCE)
+        assertTrue(controller.picturePlacement.value.showsPicture)
+        assertEquals(1920.0 / 1080.0, controller.picturePlacement.value.aspectRatio!!, TOLERANCE)
     }
 
     @Test
@@ -137,8 +137,8 @@ class PlaybackControllerSwitchAspectTest {
         runCurrent()
 
         assertTrue(controller.restoring.value)
-        assertTrue(controller.surfacePresentation.value.showsPicture)
-        assertEquals(1920.0 / 1080.0, controller.surfacePresentation.value.aspectRatio!!, TOLERANCE)
+        assertTrue(controller.picturePlacement.value.showsPicture)
+        assertEquals(1920.0 / 1080.0, controller.picturePlacement.value.aspectRatio!!, TOLERANCE)
     }
 
     @Test
@@ -148,18 +148,18 @@ class PlaybackControllerSwitchAspectTest {
         // 片尾自动切集取消：按黑底等原片重新出帧，屏上没有可沿用的画面。
         engine.reportPlaybackEnded()
         assertTrue(controller.cancelSwitch())
-        assertFalse(controller.surfacePresentation.value.showsPicture)
+        assertFalse(controller.picturePlacement.value.showsPicture)
 
         // 黑底期间切到下一集：切集起点没有比例，视图铺满容器。
         controller.next()
-        assertNull(controller.surfacePresentation.value.aspectRatio)
+        assertNull(controller.picturePlacement.value.aspectRatio)
 
         // 目标首帧上屏：矩形从铺满容器换成目标内接矩形，黑底撤掉，不改播放核心。
         engine.reportFileLoaded()
         engine.reportVideoSizeChanged(1080, 1920)
         engine.reportFirstFrameReady()
 
-        assertEquals(1080.0 / 1920.0, controller.surfacePresentation.value.aspectRatio!!, TOLERANCE)
+        assertEquals(1080.0 / 1920.0, controller.picturePlacement.value.aspectRatio!!, TOLERANCE)
         assertEquals(0, engine.refreshFrameCalls)
     }
 

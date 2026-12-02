@@ -13,7 +13,7 @@ enum class PlayerPlacementPhase {
 }
 
 /**
- * 播放页首次撤黑门。
+ * 播放页进页方向等待：是否还在等屏幕转向视频方向，作为画面摆放的输入事实。
  *
  * 进页时盖着黑等屏幕转过来：横向视频落在竖向屏幕上时继续铺黑，
  * 等方向对齐或等满 [PLAYER_ORIENTATION_WAIT_LIMIT_MILLIS] 再撤黑。
@@ -24,7 +24,7 @@ enum class PlayerPlacementPhase {
  */
 data class PlayerPlacementGate(val phase: PlayerPlacementPhase = PlayerPlacementPhase.Idle) {
     /**
-     * 是否还在等方向：为真时继续盖黑。
+     * 是否还在等方向：为真表示这次播放还在等屏幕方向，摆放结论据此盖黑。
      *
      * 比例与首帧都到位、且这次确实要转屏时才开始（见 [awaitsVideoRotation]）；
      * 等待开始后即使首帧短暂消失也按“还在等”处理，计时不重来。

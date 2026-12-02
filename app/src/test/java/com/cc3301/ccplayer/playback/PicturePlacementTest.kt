@@ -6,7 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 画面摆放：视图矩形与黑底的唯一所有者。
+ * 画面摆放：屏幕上该显示什么、视图矩形与黑底的唯一产出。
  *
  * 黑底是闸：没有可显示画面、还在等屏幕方向、比例未知，三者任一成立就铺，都不成立就撤。
  * 视图矩形只按已提交容器与视频比例算，与播放核心出没出帧无关。
@@ -57,55 +57,33 @@ class PicturePlacementTest {
 
     @Test
     fun `没有可显示画面时铺黑`() {
-        val placement = placement(1600f, 900f, 16.0 / 9.0)
-            .withFacts(videoAspectRatio = 16.0 / 9.0, showsPicture = false, orientationPending = false)
-        assertTrue(placement.blackLayer)
+        assertTrue(placement(1600f, 900f, 16.0 / 9.0, showsPicture = false).blackLayer)
     }
 
     @Test
     fun `比例未知时铺黑`() {
-        val placement = placement(1600f, 900f, null)
-            .withFacts(videoAspectRatio = null, showsPicture = true, orientationPending = false)
-        assertTrue(placement.blackLayer)
+        assertTrue(placement(1600f, 900f, null, showsPicture = true).blackLayer)
     }
 
     @Test
     fun `等屏幕方向期间铺黑`() {
-        val placement = placement(1600f, 900f, 16.0 / 9.0)
-            .withFacts(videoAspectRatio = 16.0 / 9.0, showsPicture = true, orientationPending = true)
-        assertTrue(placement.blackLayer)
+        assertTrue(placement(1600f, 900f, 16.0 / 9.0, showsPicture = true, orientationPending = true).blackLayer)
     }
 
     @Test
     fun `三个条件都不成立就撤黑`() {
-        val placement = placement(1600f, 900f, null)
-            .withFacts(videoAspectRatio = null, showsPicture = false, orientationPending = false)
-        assertTrue(placement.blackLayer)
-
+        val covered = placement(1600f, 900f, null, showsPicture = false)
+        assertTrue(covered.blackLayer)
         // 比例与画面都到齐、方向不需要等：当即撤黑，不等播放核心按新矩形出帧。
-        assertFalse(
-            placement.withFacts(
-                videoAspectRatio = 16.0 / 9.0,
-                showsPicture = true,
-                orientationPending = false,
-            ).blackLayer,
-        )
+        assertFalse(covered.copy(showsPicture = true, aspectRatio = 16.0 / 9.0).blackLayer)
     }
 
     @Test
     fun `比例到达让矩形从铺满变内接时直接撤黑`() {
         // 加载中比例未知：视图铺满容器，黑底盖着。
-        val covered = PicturePlacement()
-            .withGeometry(1600f, 1000f)
-            .withFacts(videoAspectRatio = null, showsPicture = true, orientationPending = false)
+        val covered = placement(1600f, 1000f, null, showsPicture = true)
         assertTrue(covered.blackLayer)
-
-        val measured = covered.withFacts(
-            videoAspectRatio = 16.0 / 9.0,
-            showsPicture = true,
-            orientationPending = false,
-        )
-
+        val measured = covered.copy(aspectRatio = 16.0 / 9.0)
         // 视图换成 16:9 内接矩形，黑底同时撤掉：屏幕上的那一帧本来就是按视频尺寸渲染的。
         assertEquals(900f, measured.viewport.height, TOLERANCE)
         assertEquals(50f, measured.viewport.top, TOLERANCE)
@@ -114,26 +92,29 @@ class PicturePlacementTest {
 
     @Test
     fun `矩形只位移时黑底不变`() {
-        val covered = PicturePlacement()
-            .withGeometry(1600f, 1000f)
-            .withFacts(videoAspectRatio = 16.0 / 9.0, showsPicture = true, orientationPending = true)
+        val covered = placement(1600f, 1000f, 16.0 / 9.0, showsPicture = true, orientationPending = true)
         assertTrue(covered.blackLayer)
-
         // 容器变高但画面矩形尺寸不变：只是位置变，黑底仍按同一个条件盖着。
         val shifted = covered.withGeometry(1600f, 1100f)
-
         assertEquals(50f, covered.viewport.top, TOLERANCE)
         assertEquals(100f, shifted.viewport.top, TOLERANCE)
         assertEquals(900f, shifted.viewport.height, TOLERANCE)
         assertTrue(shifted.blackLayer)
     }
 
-    private fun placement(width: Float, height: Float, ratio: Double?): PicturePlacement =
-        PicturePlacement().withGeometry(width, height).withFacts(
-            videoAspectRatio = ratio,
-            showsPicture = false,
-            orientationPending = false,
-        )
+    private fun placement(
+        width: Float,
+        height: Float,
+        ratio: Double?,
+        showsPicture: Boolean = false,
+        orientationPending: Boolean = false,
+    ): PicturePlacement = PicturePlacement(
+        containerWidth = width,
+        containerHeight = height,
+        showsPicture = showsPicture,
+        aspectRatio = ratio,
+        orientationPending = orientationPending,
+    )
 
     private fun assertViewport(
         left: Float,
