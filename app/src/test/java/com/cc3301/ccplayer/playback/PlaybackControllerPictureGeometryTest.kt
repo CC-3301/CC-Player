@@ -26,7 +26,7 @@ class PlaybackControllerPictureGeometryTest {
     fun `容器尺寸变化当场提交几何`() = runTest {
         val controller = playingController()
 
-        controller.onPictureContainerResized(RESIZED_WIDTH, RESIZED_HEIGHT)
+        controller.onPicturePlacementFacts(RESIZED_WIDTH, RESIZED_HEIGHT, orientationPending = false)
 
         assertEquals(RESIZED_WIDTH.toFloat(), controller.picturePlacement.value.containerWidth)
         assertEquals(RESIZED_HEIGHT.toFloat(), controller.picturePlacement.value.containerHeight)
@@ -36,7 +36,7 @@ class PlaybackControllerPictureGeometryTest {
     fun `暂停态转屏也当场提交几何`() = runTest {
         val controller = pausedController()
 
-        controller.onPictureContainerResized(RESIZED_WIDTH, RESIZED_HEIGHT)
+        controller.onPicturePlacementFacts(RESIZED_WIDTH, RESIZED_HEIGHT, orientationPending = false)
 
         assertEquals(RESIZED_WIDTH.toFloat(), controller.picturePlacement.value.containerWidth)
         // 暂停态停下后比例直接正确：内接矩形按新容器重算。
@@ -47,8 +47,8 @@ class PlaybackControllerPictureGeometryTest {
     fun `连续尺寸变化每次都当场按最新尺寸提交`() = runTest {
         val controller = playingController()
 
-        controller.onPictureContainerResized(RESIZED_WIDTH, RESIZED_HEIGHT)
-        controller.onPictureContainerResized(RESIZED_WIDTH + 100, RESIZED_HEIGHT)
+        controller.onPicturePlacementFacts(RESIZED_WIDTH, RESIZED_HEIGHT, orientationPending = false)
+        controller.onPicturePlacementFacts(RESIZED_WIDTH + 100, RESIZED_HEIGHT, orientationPending = false)
 
         assertEquals((RESIZED_WIDTH + 100).toFloat(), controller.picturePlacement.value.containerWidth)
     }
@@ -57,8 +57,8 @@ class PlaybackControllerPictureGeometryTest {
     fun `容器尺寸变化不请求重绘`() = runTest {
         val controller = pausedController()
 
-        controller.onPictureContainerResized(RESIZED_WIDTH, RESIZED_HEIGHT)
-        controller.onPictureContainerResized(CONTAINER_WIDTH, CONTAINER_HEIGHT)
+        controller.onPicturePlacementFacts(RESIZED_WIDTH, RESIZED_HEIGHT, orientationPending = false)
+        controller.onPicturePlacementFacts(CONTAINER_WIDTH, CONTAINER_HEIGHT, orientationPending = false)
 
         assertEquals(0, engine.refreshFrameCalls)
         assertTrue(engine.seekPositions.isEmpty())
@@ -68,7 +68,7 @@ class PlaybackControllerPictureGeometryTest {
     fun `容器尺寸变化不动播放核心视口`() = runTest {
         val controller = playingController()
 
-        controller.onPictureContainerResized(RESIZED_WIDTH, RESIZED_HEIGHT)
+        controller.onPicturePlacementFacts(RESIZED_WIDTH, RESIZED_HEIGHT, orientationPending = false)
 
         // 视口只跟视频显示尺寸，容器怎么变都不改这一份事实。
         assertEquals(VideoDisplaySize(1920, 1080), controller.videoDisplaySize.value)
@@ -79,7 +79,7 @@ class PlaybackControllerPictureGeometryTest {
         val controller = playingController()
         val before = controller.picturePlacement.value.viewport
 
-        controller.onPictureContainerResized(RESIZED_WIDTH, RESIZED_HEIGHT)
+        controller.onPicturePlacementFacts(RESIZED_WIDTH, RESIZED_HEIGHT, orientationPending = false)
 
         val after = controller.picturePlacement.value.viewport
         // 同一段 16:9 的视频按新容器重新内接：尺寸与位置都随容器重算，比例不变。
@@ -93,7 +93,7 @@ class PlaybackControllerPictureGeometryTest {
         val controller = playingController()
         assertFalse(controller.picturePlacement.value.blackLayer)
 
-        controller.onPictureContainerResized(RESIZED_WIDTH, RESIZED_HEIGHT)
+        controller.onPicturePlacementFacts(RESIZED_WIDTH, RESIZED_HEIGHT, orientationPending = false)
 
         assertFalse(controller.picturePlacement.value.blackLayer)
     }
@@ -113,7 +113,7 @@ class PlaybackControllerPictureGeometryTest {
             MediaFile(name = "ep2.mkv", location = "root/ep2.mkv"),
         )
         controller.openPlaylistForTest(TEST_ENTRY_GENERATION, files, files.first())
-        controller.onPictureContainerResized(CONTAINER_WIDTH, CONTAINER_HEIGHT)
+        controller.onPicturePlacementFacts(CONTAINER_WIDTH, CONTAINER_HEIGHT, orientationPending = false)
         engine.reportMediaLoaded()
         engine.reportVideoSizeChanged(1920, 1080)
         return controller
