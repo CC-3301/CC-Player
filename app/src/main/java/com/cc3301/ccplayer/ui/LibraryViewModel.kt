@@ -20,34 +20,20 @@ import com.cc3301.ccplayer.library.MediaFileTree
 import com.cc3301.ccplayer.library.MediaLibrary
 import com.cc3301.ccplayer.library.MediaSourceException
 import com.cc3301.ccplayer.library.ProgressCleanupMediaLibrary
-import com.cc3301.ccplayer.library.RoutingMediaFileTree
-import com.cc3301.ccplayer.library.SafMediaFileTree
 import com.cc3301.ccplayer.library.SortOrder
 import com.cc3301.ccplayer.library.directoryScrollTarget
 import com.cc3301.ccplayer.library.relativeDirectoryPath
 import com.cc3301.ccplayer.library.sortedForDisplay
-import com.cc3301.ccplayer.network.DataStoreBookmarkStore
-import com.cc3301.ccplayer.network.EncryptedCredentialStore
 import com.cc3301.ccplayer.network.NetworkBookmark
 import com.cc3301.ccplayer.network.NetworkSourceRepository
 import com.cc3301.ccplayer.network.NetworkSourceVerifier
-import com.cc3301.ccplayer.network.RoutingNetworkSourceVerifier
 import com.cc3301.ccplayer.network.SourceProtocol
 import com.cc3301.ccplayer.network.normalizeRelativePath
 import com.cc3301.ccplayer.progress.RoomPlaybackProgressRepository
 import com.cc3301.ccplayer.settings.SettingsRepository
 import com.cc3301.ccplayer.settings.ViewMode
 import com.cc3301.ccplayer.smb.SmbAddress
-import com.cc3301.ccplayer.smb.SmbJConnector
-import com.cc3301.ccplayer.smb.SmbLocation
-import com.cc3301.ccplayer.smb.SmbLocator
-import com.cc3301.ccplayer.smb.SmbMediaFileTree
-import com.cc3301.ccplayer.smb.SmbSourceVerifier
-import com.cc3301.ccplayer.webdav.OkHttpWebDavTransport
 import com.cc3301.ccplayer.webdav.WebDavAddress
-import com.cc3301.ccplayer.webdav.WebDavLocator
-import com.cc3301.ccplayer.webdav.WebDavMediaFileTree
-import com.cc3301.ccplayer.webdav.WebDavSourceVerifier
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -814,7 +800,7 @@ class LibraryViewModel(
     )
 
     companion object {
-        /** 生产入口：本地 SAF 与各网络协议的文件树（列举目录后清已消失媒体的进度记录）+ DataStore 设置与书签。 */
+        /** 生产入口：媒体来源装配（本地与网络）上列举目录并清已消失媒体的进度记录 + DataStore 设置与书签。 */
         fun factory(
             context: Context,
             navigation: NavigationViewModel,
@@ -823,38 +809,16 @@ class LibraryViewModel(
             initializer {
                 val appContext = context.applicationContext
                 val app = appContext as CcPlayerApplication
-                val sources = NetworkSourceRepository(
-                    store = DataStoreBookmarkStore.create(appContext),
-                    credentials = EncryptedCredentialStore.create(appContext),
-                )
-                // 目录浏览与封面、播放共用同一条应用级会话；源校验用一次性连接，不占会话表。
-                val smbConnector = SmbJConnector()
-                val smbLocator = SmbLocator(sources)
-                val webDavTransport = OkHttpWebDavTransport()
-                val webDavLocator = WebDavLocator(sources)
-                val tree = RoutingMediaFileTree(
-                    mapOf(
-                        RoutingMediaFileTree.SAF_SCHEME to SafMediaFileTree(appContext),
-                        SmbLocation.SCHEME to SmbMediaFileTree(app.smbSessions, smbLocator),
-                        WebDavAddress.SCHEME_HTTP to WebDavMediaFileTree(webDavTransport, webDavLocator),
-                        WebDavAddress.SCHEME_HTTPS to WebDavMediaFileTree(webDavTransport, webDavLocator),
-                    ),
-                )
+                val mediaSources = app.mediaSources
                 LibraryViewModel(
                     library = ProgressCleanupMediaLibrary(
-                        DirectoryMediaLibrary(tree),
+                        DirectoryMediaLibrary(mediaSources),
                         RoomPlaybackProgressRepository.create(appContext),
                     ),
-                    files = tree,
+                    files = mediaSources,
                     settings = SettingsRepository.create(appContext),
-                    sources = sources,
-                    verifier = RoutingNetworkSourceVerifier(
-                        mapOf(
-                            SmbLocation.SCHEME to SmbSourceVerifier(smbConnector),
-                            WebDavAddress.SCHEME_HTTP to WebDavSourceVerifier(webDavTransport),
-                            WebDavAddress.SCHEME_HTTPS to WebDavSourceVerifier(webDavTransport),
-                        ),
-                    ),
+                    sources = app.sourceRepository,
+                    verifier = mediaSources,
                     positions = DataStoreDirectoryPositionStore.create(appContext),
                     navigation = navigation,
                     snapshots = DataStoreNavigationSnapshotStore.create(appContext),

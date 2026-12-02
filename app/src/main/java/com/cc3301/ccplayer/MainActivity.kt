@@ -56,12 +56,7 @@ import com.cc3301.ccplayer.library.MediaFile
 import com.cc3301.ccplayer.library.MediaKind
 import com.cc3301.ccplayer.library.MediaPreviewSource
 import com.cc3301.ccplayer.library.mediaKindOf
-import com.cc3301.ccplayer.network.DataStoreBookmarkStore
-import com.cc3301.ccplayer.network.EncryptedCredentialStore
-import com.cc3301.ccplayer.network.LoopbackNetworkStreams
-import com.cc3301.ccplayer.network.NetworkSourceRepository
 import com.cc3301.ccplayer.network.NetworkStreams
-import com.cc3301.ccplayer.network.ProtocolStreams
 import com.cc3301.ccplayer.network.SourceProtocol
 import com.cc3301.ccplayer.playback.OPEN_PLAYER_ACTION
 import com.cc3301.ccplayer.playback.PlaybackService
@@ -71,10 +66,6 @@ import com.cc3301.ccplayer.playback.SurfaceSession
 import com.cc3301.ccplayer.playback.VideoOutputQueue
 import com.cc3301.ccplayer.settings.OrientationMode
 import com.cc3301.ccplayer.settings.SettingsRepository
-import com.cc3301.ccplayer.smb.SmbLocation
-import com.cc3301.ccplayer.smb.SmbLocator
-import com.cc3301.ccplayer.smb.SmbStreams
-import com.cc3301.ccplayer.streaming.LoopbackStreamServer
 import com.cc3301.ccplayer.streaming.StaleSourceDiscardPolicy
 import com.cc3301.ccplayer.ui.AppScreen
 import com.cc3301.ccplayer.ui.FailedEntryExit
@@ -114,10 +105,6 @@ import com.cc3301.ccplayer.ui.playerBackAction
 import com.cc3301.ccplayer.ui.playerTopBarBackEndsPlayback
 import com.cc3301.ccplayer.ui.screenOrientationMode
 import com.cc3301.ccplayer.ui.theme.CcPlayerTheme
-import com.cc3301.ccplayer.webdav.OkHttpWebDavTransport
-import com.cc3301.ccplayer.webdav.WebDavAddress
-import com.cc3301.ccplayer.webdav.WebDavLocator
-import com.cc3301.ccplayer.webdav.WebDavStreams
 import kotlin.concurrent.thread
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -160,9 +147,6 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
     private val settings: SettingsRepository by lazy { SettingsRepository.create(applicationContext) }
 
     private val diagnostics get() = (application as CcPlayerApplication).diagnostics
-
-    /** 应用级 SMB 会话：与目录浏览、封面共用同一条。 */
-    private val smbSessions get() = (application as CcPlayerApplication).smbSessions
 
     private val diagnosticsExporter by lazy {
         DiagnosticsExporter(
@@ -776,25 +760,9 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
         Toast.makeText(this, getString(R.string.player_playback_failed), Toast.LENGTH_SHORT).show()
     }
 
-    /** 回环代理与网络会话按需建立，关播放页时一并释放。 */
-    private fun networkStreams(): NetworkStreams = streams ?: createNetworkStreams().also { streams = it }
-
-    private fun createNetworkStreams(): NetworkStreams {
-        val sources = NetworkSourceRepository(
-            store = DataStoreBookmarkStore.create(applicationContext),
-            credentials = EncryptedCredentialStore.create(applicationContext),
-        )
-        val smbServer = LoopbackStreamServer(diagnostics = diagnostics)
-        val webDavServer = LoopbackStreamServer(diagnostics = diagnostics)
-        val webDavStreams = WebDavStreams(OkHttpWebDavTransport(), WebDavLocator(sources), webDavServer)
-        return LoopbackNetworkStreams(
-            mapOf(
-                SmbLocation.SCHEME to ProtocolStreams(SmbStreams(smbSessions, SmbLocator(sources)), smbServer),
-                WebDavAddress.SCHEME_HTTP to ProtocolStreams(webDavStreams, webDavServer),
-                WebDavAddress.SCHEME_HTTPS to ProtocolStreams(webDavStreams, webDavServer),
-            ),
-        )
-    }
+    /** 回环代理按播放会话建立，关播放页时一并释放。 */
+    private fun networkStreams(): NetworkStreams =
+        streams ?: (application as CcPlayerApplication).mediaSources.playbackStreams().also { streams = it }
 
     /** 准备完成：加载即将开始，起表等接手，并在播放服务与画面就绪时立刻尝试一次。 */
     private fun onOpeningPrepared() {
