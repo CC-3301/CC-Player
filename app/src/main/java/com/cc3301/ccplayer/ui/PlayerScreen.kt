@@ -448,10 +448,11 @@ fun PlayerScreen(
     val coverFile = content.coverFile
     val decodeMode = menuFacts.decodeMode
     val loopMode = menuFacts.loopMode
-    val orientationMode = menuFacts.orientationMode
-    val orientationOverride = menuFacts.orientationOverride
-    val screenOrientation = menuFacts.screenOrientation
-    val autoPlayNext = menuFacts.autoPlayNext
+    val hostMenu = menuFacts.host
+    val orientationMode = hostMenu.orientationMode
+    val orientationOverride = hostMenu.orientationOverride
+    val screenOrientation = hostMenu.screenOrientation
+    val autoPlayNext = hostMenu.autoPlayNext
     val sleepTimerState = menuFacts.sleepTimerState
     val sleepTimerOption = menuFacts.sleepTimerOption
     val subtitleSelection = menuFacts.subtitleSelection
