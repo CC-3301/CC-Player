@@ -58,16 +58,14 @@ import com.cc3301.ccplayer.library.MediaPreviewSource
 import com.cc3301.ccplayer.library.mediaKindOf
 import com.cc3301.ccplayer.network.DataStoreBookmarkStore
 import com.cc3301.ccplayer.network.EncryptedCredentialStore
+import com.cc3301.ccplayer.network.LoopbackNetworkStreams
 import com.cc3301.ccplayer.network.NetworkSourceRepository
 import com.cc3301.ccplayer.network.NetworkStreams
-import com.cc3301.ccplayer.network.RoutingNetworkStreams
+import com.cc3301.ccplayer.network.ProtocolStreams
 import com.cc3301.ccplayer.network.SourceProtocol
-import com.cc3301.ccplayer.playback.DecodeMode
-import com.cc3301.ccplayer.playback.LoopMode
 import com.cc3301.ccplayer.playback.OPEN_PLAYER_ACTION
 import com.cc3301.ccplayer.playback.PlaybackService
 import com.cc3301.ccplayer.playback.PlaybackState
-import com.cc3301.ccplayer.playback.SleepTimerOption
 import com.cc3301.ccplayer.playback.SurfaceMountRecovery
 import com.cc3301.ccplayer.playback.SurfaceSession
 import com.cc3301.ccplayer.playback.VideoOutputQueue
@@ -76,6 +74,7 @@ import com.cc3301.ccplayer.settings.SettingsRepository
 import com.cc3301.ccplayer.smb.SmbLocation
 import com.cc3301.ccplayer.smb.SmbLocator
 import com.cc3301.ccplayer.smb.SmbStreams
+import com.cc3301.ccplayer.streaming.LoopbackStreamServer
 import com.cc3301.ccplayer.streaming.StaleSourceDiscardPolicy
 import com.cc3301.ccplayer.ui.AppScreen
 import com.cc3301.ccplayer.ui.FailedEntryExit
@@ -93,7 +92,9 @@ import com.cc3301.ccplayer.ui.NotificationOpenAction
 import com.cc3301.ccplayer.ui.OpeningHandover
 import com.cc3301.ccplayer.ui.PlaybackEntryOpener
 import com.cc3301.ccplayer.ui.PlayerActions
+import com.cc3301.ccplayer.ui.PlayerActionsAdapter
 import com.cc3301.ccplayer.ui.PlayerBackAction
+import com.cc3301.ccplayer.ui.PlayerHostMenuFacts
 import com.cc3301.ccplayer.ui.PlayerLevelControls
 import com.cc3301.ccplayer.ui.PlayerLoadingFacts
 import com.cc3301.ccplayer.ui.PlayerScreen
@@ -104,7 +105,6 @@ import com.cc3301.ccplayer.ui.ScreenOrientation
 import com.cc3301.ccplayer.ui.SettingsScreen
 import com.cc3301.ccplayer.ui.SettingsViewModel
 import com.cc3301.ccplayer.ui.SourceListScreen
-import com.cc3301.ccplayer.ui.SubtitleMenuItem
 import com.cc3301.ccplayer.ui.browseInsetPadding
 import com.cc3301.ccplayer.ui.failedEntryExit
 import com.cc3301.ccplayer.ui.libraryEntryAction
@@ -112,7 +112,6 @@ import com.cc3301.ccplayer.ui.mediaFailureText
 import com.cc3301.ccplayer.ui.notificationOpenAction
 import com.cc3301.ccplayer.ui.playerBackAction
 import com.cc3301.ccplayer.ui.playerTopBarBackEndsPlayback
-import com.cc3301.ccplayer.ui.relativeSeekTarget
 import com.cc3301.ccplayer.ui.screenOrientationMode
 import com.cc3301.ccplayer.ui.theme.CcPlayerTheme
 import com.cc3301.ccplayer.webdav.OkHttpWebDavTransport
@@ -130,7 +129,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-class MainActivity : ComponentActivity(), MpvTextureView.Callback, PlayerActions {
+class MainActivity : ComponentActivity(), MpvTextureView.Callback {
 
     private val navigation: NavigationViewModel by viewModels {
         NavigationViewModel.factory(applicationContext, diagnostics)
@@ -150,11 +149,8 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback, PlayerActions
         PlayerScreenAccess(
             surfaceCallback = this,
             levelControls = PlayerLevelControls(volume = MediaVolumeControl(this)),
-            onPictureContainerResized = { width, height ->
-                playback?.controller?.onPictureContainerResized(width, height)
-            },
-            onOrientationWaitChanged = { pending ->
-                playback?.controller?.setOrientationWaitPending(pending)
+            onPicturePlacementFacts = { width, height, orientationPending ->
+                playback?.controller?.onPicturePlacementFacts(width, height, orientationPending)
             },
         )
     }
@@ -377,8 +373,8 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback, PlayerActions
                     }
                 }
                 // 屏上那一帧的比例；有效就更新，离页或新会话时由会话对象作废。
-                LaunchedEffect(playerScreen.targetSurface) {
-                    sessionOrientation.onVideoAspectRatio(playerScreen.targetSurface.aspectRatio)
+                LaunchedEffect(playerScreen.picturePlacement) {
+                    sessionOrientation.onVideoAspectRatio(playerScreen.picturePlacement.aspectRatio)
                 }
                 // 视频显示尺寸变了就把画面载体的缓冲钉过去：换目标时跟上，容器尺寸变化不参与。
                 LaunchedEffect(playerScreen.videoDisplaySize) {
@@ -408,7 +404,7 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback, PlayerActions
                     sessionOrientation.override,
                     // 进页时播放列表还没落地；媒介身份与视频轨变化后要重算一次「有无视频方向」。
                     playerScreen.currentMedia?.location,
-                    playerScreen.targetSurface.targetHasVideo,
+                    playerScreen.targetHasVideo,
                 ) {
                     // 不在播放页时传空：方向交回系统。
                     dispatchPlayerOrientation(if (playerVisible) orientationMode else null)
@@ -579,20 +575,22 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback, PlayerActions
                         if (playerVisible) {
                             BackHandler { handlePlayerBack() }
                         }
-                        // 会话事实由播放页 ViewModel 收集与组装；入口与来自设置的菜单事实在这一帧同步合入。
+                        // 会话事实只在播放页 ViewModel 构造：入口阶段来自打开交接，方向与连播按当帧取值传入。
                         val playerSession = playerScreen.session(
                             entryPhase = openingHandover.phase,
                             preparesInPage = openingHandover.preparesInPage,
-                            orientationMode = orientationMode,
-                            orientationOverride = sessionOrientation.override,
-                            screenOrientation = screenOrientation,
-                            autoPlayNext = autoPlayNext,
+                            host = PlayerHostMenuFacts(
+                                orientationMode = orientationMode,
+                                orientationOverride = sessionOrientation.override,
+                                screenOrientation = screenOrientation,
+                                autoPlayNext = autoPlayNext,
+                            ),
                         )
                         val playerContent = playerScreen.content(coverFile = playerCover)
                         Box(modifier = Modifier.fillMaxSize()) {
                             PlayerScreen(
                                 session = playerSession,
-                                actions = this@MainActivity,
+                                actions = playerActions,
                                 content = playerContent,
                                 access = playerAccess,
                                 visible = playerVisible,
@@ -655,92 +653,32 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback, PlayerActions
         }
     }
 
-    /** 双击三分区的快退/快进：返回夹取后的实际位移，时长未知时不动作。 */
-    override fun seekBy(deltaMillis: Long): Long {
-        val controller = playback?.controller ?: return 0L
-        val target = relativeSeekTarget(
-            positionMillis = playerScreen.progress.positionMillis,
-            durationMillis = playerScreen.progress.durationMillis,
-            deltaMillis = deltaMillis,
-        ) ?: return 0L
-        controller.seekTo(target.targetMillis)
-        return target.deltaMillis
+    /** 播放页动作：宿主在这一处接入播放控制层与自身动作，界面只调动作接口。 */
+    private val playerActions: PlayerActions by lazy {
+        PlayerActionsAdapter(
+            controller = { playback?.controller },
+            progress = { playerScreen.progress },
+            onDiagnostic = { message -> diagnostics.log { message } },
+            onSelectOrientationMode = ::selectOrientationMode,
+            onToggleAutoPlayNext = ::toggleAutoPlayNext,
+            onToggleRotation = ::toggleRotation,
+            onBack = ::handlePlayerTopBarBack,
+        )
     }
 
-    override fun playPause() {
-        playback?.controller?.togglePlayPause()
-            ?: diagnostics.log { "播放键未执行: 播放会话已断开" }
-    }
-
-    override fun previous() {
-        playback?.controller?.previous()
-            ?: diagnostics.log { "上一集未执行: 播放会话已断开" }
-    }
-
-    override fun next() {
-        playback?.controller?.next()
-            ?: diagnostics.log { "下一集未执行: 播放会话已断开" }
-    }
-
-    override fun seekPreview(positionMillis: Long, requestSeek: Boolean) {
-        playback?.controller?.updateSeekPreview(positionMillis, requestSeek)
-    }
-
-    override fun seekCommit() {
-        playback?.controller?.commitSeekPreview()
-    }
-
-    override fun seekStep(deltaMillis: Long): Long? =
-        playback?.controller?.updateSeekPreviewBy(deltaMillis)
-
-    override fun seekHeartbeat() {
-        playback?.controller?.seekPreviewHeartbeat()
-    }
-
-    override fun selectPlaylistItem(media: MediaFile) {
-        playback?.controller?.play(media)
-    }
-
-    override fun selectDecodeMode(mode: DecodeMode) {
-        playback?.controller?.setDecodeMode(mode)
-    }
-
-    override fun selectLoopMode(mode: LoopMode) {
-        playback?.controller?.setLoopMode(mode)
-    }
-
-    override fun selectOrientationMode(mode: OrientationMode) {
+    /** 方向设置：清掉本次转屏结果并写回设置。 */
+    private fun selectOrientationMode(mode: OrientationMode) {
         sessionOrientation.clearOverride()
         lifecycleScope.launch { settings.setOrientationMode(mode) }
     }
 
-    override fun toggleAutoPlayNext() {
+    private fun toggleAutoPlayNext() {
         lifecycleScope.launch { settings.setAutoPlayNext(!settings.autoPlayNext.first()) }
     }
 
-    override fun selectSleepTimer(option: SleepTimerOption) {
-        playback?.controller?.startSleepTimer(option)
-    }
-
-    override fun cancelSleepTimer() {
-        playback?.controller?.cancelSleepTimer()
-    }
-
-    override fun selectSubtitle(item: SubtitleMenuItem) {
-        val controller = playback?.controller
-        when (item) {
-            is SubtitleMenuItem.Embedded -> controller?.selectEmbeddedSubtitle(item.trackId)
-            is SubtitleMenuItem.External -> controller?.selectExternalSubtitle(item.location)
-            is SubtitleMenuItem.Off -> controller?.disableSubtitles()
-        }
-    }
-
-    override fun toggleRotation() {
+    /** 转屏：只影响本次播放，不改设置。 */
+    private fun toggleRotation() {
         sessionOrientation.toggle(currentScreenOrientation())
-    }
-
-    override fun back() {
-        handlePlayerTopBarBack()
     }
 
     /** 汇总轮转日志为一个纯文本文件，交给系统分享面板。 */
@@ -846,12 +784,14 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback, PlayerActions
             store = DataStoreBookmarkStore.create(applicationContext),
             credentials = EncryptedCredentialStore.create(applicationContext),
         )
-        val webDavStreams = WebDavStreams(OkHttpWebDavTransport(), WebDavLocator(sources), diagnostics)
-        return RoutingNetworkStreams(
+        val smbServer = LoopbackStreamServer(diagnostics = diagnostics)
+        val webDavServer = LoopbackStreamServer(diagnostics = diagnostics)
+        val webDavStreams = WebDavStreams(OkHttpWebDavTransport(), WebDavLocator(sources), webDavServer)
+        return LoopbackNetworkStreams(
             mapOf(
-                SmbLocation.SCHEME to SmbStreams(smbSessions, SmbLocator(sources), diagnostics),
-                WebDavAddress.SCHEME_HTTP to webDavStreams,
-                WebDavAddress.SCHEME_HTTPS to webDavStreams,
+                SmbLocation.SCHEME to ProtocolStreams(SmbStreams(smbSessions, SmbLocator(sources)), smbServer),
+                WebDavAddress.SCHEME_HTTP to ProtocolStreams(webDavStreams, webDavServer),
+                WebDavAddress.SCHEME_HTTPS to ProtocolStreams(webDavStreams, webDavServer),
             ),
         )
     }
@@ -1239,7 +1179,7 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback, PlayerActions
      */
     private fun currentTargetHasNoVideo(): Boolean =
         playerScreen.currentMedia?.let { mediaKindOf(it.name) == MediaKind.Audio } == true ||
-            !playerScreen.targetSurface.targetHasVideo
+            !playerScreen.targetHasVideo
 
     /**
      * 每次方向真正切换都写一条日志。

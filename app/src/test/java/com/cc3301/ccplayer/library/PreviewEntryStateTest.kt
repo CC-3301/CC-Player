@@ -2,7 +2,6 @@ package com.cc3301.ccplayer.library
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -49,6 +48,20 @@ class PreviewEntryStateTest {
     }
 
     @Test
+    fun `没碰过的条目查询为未碰`() {
+        assertEquals(PreviewEntryLookup.Untouched, states.lookup("a"))
+    }
+
+    @Test
+    fun `碰过的条目查询为有记录`() {
+        states.stateFor("a").fail(PreviewFailureStage.Read)
+
+        val recorded = states.lookup("a") as PreviewEntryLookup.Recorded
+
+        assertEquals(1, recorded.state.attempts)
+    }
+
+    @Test
     fun `无图记忆到有效期前仍然命中`() {
         states.rememberNoImage("a")
 
@@ -58,12 +71,14 @@ class PreviewEntryStateTest {
     }
 
     @Test
-    fun `无图记忆过期后不再命中`() {
+    fun `无图记忆过期后不再命中但记录还在`() {
         states.rememberNoImage("a")
 
         now += PreviewEntryState.NO_IMAGE_TTL_MILLIS
 
         assertFalse(states.isNoImageRemembered("a"))
+        val recorded = states.lookup("a") as PreviewEntryLookup.Recorded
+        assertTrue("过期只让无图不再命中，记录按有记录处理", recorded.state.result is PreviewEntryResult.NoImage)
     }
 
     @Test
@@ -82,31 +97,47 @@ class PreviewEntryStateTest {
     fun `清掉无图记忆后不再命中`() {
         states.rememberNoImage("a")
 
-        states.state("a")!!.forgetNoImage()
+        (states.lookup("a") as PreviewEntryLookup.Recorded).state.forgetNoImage()
 
         assertFalse(states.isNoImageRemembered("a"))
     }
 
     @Test
     fun `预取抑制不随无图有效期过期`() {
+        states.rememberNoImage("a")
         states.stateFor("a").suppressPrefetch()
 
         now += 10 * PreviewEntryState.NO_IMAGE_TTL_MILLIS
 
-        assertTrue(states.state("a")!!.prefetchSuppressed)
+        assertFalse(states.isNoImageRemembered("a"))
+        assertTrue((states.lookup("a") as PreviewEntryLookup.Recorded).state.prefetchSuppressed)
     }
 
     @Test
-    fun `记录满时逐条淘汰最久未用，不再整体清空`() {
+    fun `记录满时逐条淘汰最久未用，淘汰的条目查询为已淘汰`() {
         states.stateFor("a").fail(PreviewFailureStage.Read)
         states.stateFor("b").fail(PreviewFailureStage.Read)
         // 用一次 a：最近使用顺序变成 b、a。
-        assertEquals(1, states.state("a")!!.attempts)
+        assertEquals(1, (states.lookup("a") as PreviewEntryLookup.Recorded).state.attempts)
 
         states.stateFor("c").fail(PreviewFailureStage.Read)
 
-        assertNull("最久未用的 b 被淘汰", states.state("b"))
-        assertEquals("其余记录不清空", 1, states.state("a")!!.attempts)
-        assertEquals(1, states.state("c")!!.attempts)
+        assertEquals("最久未用的 b 被淘汰", PreviewEntryLookup.Evicted, states.lookup("b"))
+        assertEquals("其余记录不清空", 1, (states.lookup("a") as PreviewEntryLookup.Recorded).state.attempts)
+        assertEquals(1, states.stateFor("c").attempts)
+    }
+
+    @Test
+    fun `淘汰后重新取用按新记录重新抽帧`() {
+        states.stateFor("a")
+        states.stateFor("b")
+        states.stateFor("c")
+        assertEquals(PreviewEntryLookup.Evicted, states.lookup("a"))
+
+        states.stateFor("a")
+
+        val revived = states.lookup("a") as PreviewEntryLookup.Recorded
+
+        assertEquals(0, revived.state.attempts)
     }
 }

@@ -5,6 +5,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -12,25 +13,25 @@ import org.junit.Test
 /**
  * 引擎事件到“替换 / 失败”的映射，以及 eof-reached 作为唯一自然播完信号。
  */
-class MpvFileEventsTest {
-
-    private val events = MpvFileEvents()
+class MpvLoadCoordinatorTest {
 
     @Test
     fun `a clean session reports the natural end once at eof`() {
-        events.onStart()
-        assertTrue(events.onFileLoaded(isTarget = true))
+        val coordinator = MpvLoadCoordinator()
+        coordinator.start("root/ep1.mkv")
+        assertNotNull(coordinator.onFileLoaded("root/ep1.mkv"))
 
-        assertTrue(events.onEofChanged(true))
-        assertFalse(events.onEofChanged(true))
+        assertNotNull(coordinator.onEofChanged(true))
+        assertNull(coordinator.onEofChanged(true))
     }
 
     @Test
     fun `a file that ends before eof is a failure`() {
-        events.onStart()
-        assertTrue(events.onFileLoaded(isTarget = true))
+        val coordinator = MpvLoadCoordinator()
+        coordinator.start("root/ep1.mkv")
+        assertNotNull(coordinator.onFileLoaded("root/ep1.mkv"))
 
-        assertEquals(MpvFileEvents.End.Failed, events.onEndFile())
+        assertEquals(MpvLoadCoordinator.End.Failed, coordinator.onEndFile().end)
     }
 
     @Test
@@ -48,232 +49,241 @@ class MpvFileEventsTest {
 
     @Test
     fun `an end after the reported eof settles the loaded file`() {
-        events.onStart()
-        assertTrue(events.onFileLoaded(isTarget = true))
-        events.onEofChanged(true)
+        val coordinator = MpvLoadCoordinator()
+        coordinator.start("root/ep1.mkv")
+        assertNotNull(coordinator.onFileLoaded("root/ep1.mkv"))
+        coordinator.onEofChanged(true)
 
-        assertEquals(MpvFileEvents.End.Ended, events.onEndFile())
-        assertFalse(events.isLoaded)
+        assertEquals(MpvLoadCoordinator.End.Ended, coordinator.onEndFile().end)
+        assertFalse(coordinator.isFileLoaded)
     }
 
     @Test
     fun `an eof reset before an unload still settles as the natural end`() {
-        events.onStart()
-        assertTrue(events.onFileLoaded(isTarget = true))
-        events.onEofChanged(true)
+        val coordinator = MpvLoadCoordinator()
+        coordinator.start("root/ep1.mkv")
+        assertNotNull(coordinator.onFileLoaded("root/ep1.mkv"))
+        coordinator.onEofChanged(true)
         // 卸载时属性可能先回到 false，但播完已经上报过。
-        events.onEofChanged(false)
+        coordinator.onEofChanged(false)
 
-        assertEquals(MpvFileEvents.End.Ended, events.onEndFile())
+        assertEquals(MpvLoadCoordinator.End.Ended, coordinator.onEndFile().end)
     }
 
     @Test
     fun `the old file end caused by a replacement is not an end of playback`() {
-        events.onStart()
-        assertTrue(events.onFileLoaded(isTarget = true))
-        events.onStart()
+        val coordinator = MpvLoadCoordinator()
+        coordinator.start("root/ep1.mkv")
+        assertNotNull(coordinator.onFileLoaded("root/ep1.mkv"))
+        coordinator.start("root/ep1.mkv")
 
-        assertEquals(MpvFileEvents.End.Replaced, events.onEndFile())
-        assertTrue(events.onFileLoaded(isTarget = true))
-        assertTrue(events.onEofChanged(true))
+        assertEquals(MpvLoadCoordinator.End.Replaced, coordinator.onEndFile().end)
+        assertNotNull(coordinator.onFileLoaded("root/ep1.mkv"))
+        assertNotNull(coordinator.onEofChanged(true))
     }
 
     @Test
     fun `a load that fails before FILE_LOADED is a failure`() {
-        events.onStart()
-        assertTrue(events.onFileLoaded(isTarget = true))
-        events.onStart()
+        val coordinator = MpvLoadCoordinator()
+        coordinator.start("root/ep1.mkv")
+        assertNotNull(coordinator.onFileLoaded("root/ep1.mkv"))
+        coordinator.start("root/ep2.mkv")
 
-        assertEquals(MpvFileEvents.End.Replaced, events.onEndFile())
-        assertEquals(MpvFileEvents.End.Failed, events.onEndFile())
+        assertEquals(MpvLoadCoordinator.End.Replaced, coordinator.onEndFile().end)
+        assertEquals(MpvLoadCoordinator.End.Failed, coordinator.onEndFile().end)
     }
 
     @Test
     fun `a stale FILE_LOADED for another file is ignored`() {
-        events.onStart()
-        assertTrue(events.onFileLoaded(isTarget = true))
-        events.onStart()
+        val coordinator = MpvLoadCoordinator()
+        coordinator.start("root/ep1.mkv")
+        assertNotNull(coordinator.onFileLoaded("root/ep1.mkv"))
+        coordinator.start("root/ep2.mkv")
 
-        assertFalse(events.onFileLoaded(isTarget = false))
-        assertFalse(events.isLoaded)
+        assertNull(coordinator.onFileLoaded("root/ep1.mkv"))
+        assertFalse(coordinator.isFileLoaded)
     }
 
     @Test
     fun `eof updates from an older generation are ignored`() {
-        events.onStart()
-        assertTrue(events.onFileLoaded(isTarget = true))
-        events.onStart()
-        assertEquals(MpvFileEvents.End.Replaced, events.onEndFile())
-        assertFalse(events.onEofChanged(true))
+        val coordinator = MpvLoadCoordinator()
+        coordinator.start("root/ep1.mkv")
+        assertNotNull(coordinator.onFileLoaded("root/ep1.mkv"))
+        coordinator.start("root/ep2.mkv")
+        assertEquals(MpvLoadCoordinator.End.Replaced, coordinator.onEndFile().end)
+        assertNull(coordinator.onEofChanged(true))
 
-        assertEquals(MpvFileEvents.End.Failed, events.onEndFile())
+        assertEquals(MpvLoadCoordinator.End.Failed, coordinator.onEndFile().end)
     }
 
     @Test
     fun `eof after an explicit stop is ignored`() {
-        events.onStart()
-        assertTrue(events.onFileLoaded(isTarget = true))
-        events.onStop()
+        val coordinator = MpvLoadCoordinator()
+        coordinator.start("root/ep1.mkv")
+        assertNotNull(coordinator.onFileLoaded("root/ep1.mkv"))
+        coordinator.stop()
 
-        assertFalse(events.onEofChanged(true))
+        assertNull(coordinator.onEofChanged(true))
     }
 
     @Test
     fun `cancelling while the target is still loading swallows the aborted target end`() {
-        events.onStart()
-        assertTrue(events.onFileLoaded(isTarget = true))
+        val coordinator = MpvLoadCoordinator()
+        coordinator.start("root/ep1.mkv")
+        assertNotNull(coordinator.onFileLoaded("root/ep1.mkv"))
 
         // 切集开始：旧文件会被替换。
-        events.onStart()
-        assertEquals(MpvFileEvents.End.Replaced, events.onEndFile())
+        coordinator.start("root/ep2.mkv")
+        assertEquals(MpvLoadCoordinator.End.Replaced, coordinator.onEndFile().end)
         // 目标还在加载时取消：恢复原视频的 loadfile 取代了在途目标。
-        events.onStart()
-        assertEquals(MpvFileEvents.End.Replaced, events.onEndFile())
+        coordinator.start("root/ep1.mkv")
+        assertEquals(MpvLoadCoordinator.End.Replaced, coordinator.onEndFile().end)
         // 被中止的目标之后，恢复文件正常打开并自然播完。
-        assertTrue(events.onFileLoaded(isTarget = true))
-        assertTrue(events.onEofChanged(true))
-        assertEquals(MpvFileEvents.End.Ended, events.onEndFile())
+        assertNotNull(coordinator.onFileLoaded("root/ep1.mkv"))
+        assertNotNull(coordinator.onEofChanged(true))
+        assertEquals(MpvLoadCoordinator.End.Ended, coordinator.onEndFile().end)
     }
 
     @Test
     fun `an old end arriving late is swallowed by the pending counter`() {
-        events.onStart()
-        assertTrue(events.onFileLoaded(isTarget = true))
+        val coordinator = MpvLoadCoordinator()
+        coordinator.start("root/ep1.mkv")
+        assertNotNull(coordinator.onFileLoaded("root/ep1.mkv"))
 
-        events.onStart()
+        coordinator.start("root/ep2.mkv")
         // 恢复命令先到，旧文件与在途目标的结束事件都还没到。
-        events.onStart()
+        coordinator.start("root/ep3.mkv")
 
-        assertEquals(MpvFileEvents.End.Replaced, events.onEndFile())
-        assertEquals(MpvFileEvents.End.Replaced, events.onEndFile())
-        assertTrue(events.onFileLoaded(isTarget = true))
-        assertTrue(events.onEofChanged(true))
+        assertEquals(MpvLoadCoordinator.End.Replaced, coordinator.onEndFile().end)
+        assertEquals(MpvLoadCoordinator.End.Replaced, coordinator.onEndFile().end)
+        assertNotNull(coordinator.onFileLoaded("root/ep3.mkv"))
+        assertNotNull(coordinator.onEofChanged(true))
     }
 
     @Test
     fun `a stop end is swallowed and the next file loads cleanly`() {
-        events.onStart()
-        assertTrue(events.onFileLoaded(isTarget = true))
-        events.onStop()
+        val coordinator = MpvLoadCoordinator()
+        coordinator.start("root/ep1.mkv")
+        assertNotNull(coordinator.onFileLoaded("root/ep1.mkv"))
+        coordinator.stop()
 
-        assertEquals(MpvFileEvents.End.Replaced, events.onEndFile())
-        events.onStart()
-        assertTrue(events.onFileLoaded(isTarget = true))
-        assertTrue(events.onEofChanged(true))
+        assertEquals(MpvLoadCoordinator.End.Replaced, coordinator.onEndFile().end)
+        coordinator.start("root/ep1.mkv")
+        assertNotNull(coordinator.onFileLoaded("root/ep1.mkv"))
+        assertNotNull(coordinator.onEofChanged(true))
     }
 
     @Test
     fun `a stop during an in-flight replacement swallows both pending ends`() {
-        events.onStart()
-        assertTrue(events.onFileLoaded(isTarget = true))
+        val coordinator = MpvLoadCoordinator()
+        coordinator.start("root/ep1.mkv")
+        assertNotNull(coordinator.onFileLoaded("root/ep1.mkv"))
 
         // 切集：旧文件被替换，目标仍在途。
-        events.onStart()
+        coordinator.start("root/ep2.mkv")
         // 在途目标未结束时停止，然后立即重开原视频。
-        events.onStop()
-        events.onStart()
+        coordinator.stop()
+        coordinator.start("root/ep1.mkv")
 
         // 旧文件与在途目标各产生一次 END_FILE，都不能当成失败。
-        assertEquals(MpvFileEvents.End.Replaced, events.onEndFile())
-        assertEquals(MpvFileEvents.End.Replaced, events.onEndFile())
-        assertTrue(events.onFileLoaded(isTarget = true))
-        assertTrue(events.onEofChanged(true))
+        assertEquals(MpvLoadCoordinator.End.Replaced, coordinator.onEndFile().end)
+        assertEquals(MpvLoadCoordinator.End.Replaced, coordinator.onEndFile().end)
+        assertNotNull(coordinator.onFileLoaded("root/ep1.mkv"))
+        assertNotNull(coordinator.onEofChanged(true))
     }
 
     @Test
     fun `a FILE_LOADED arriving after stop is ignored`() {
-        events.onStart()
-        events.onStop()
+        val coordinator = MpvLoadCoordinator()
+        coordinator.start("root/ep1.mkv")
+        coordinator.stop()
 
-        assertFalse(events.onFileLoaded(isTarget = true))
-        assertFalse(events.isLoaded)
-        assertEquals(MpvFileEvents.End.Replaced, events.onEndFile())
+        assertNull(coordinator.onFileLoaded("root/ep1.mkv"))
+        assertFalse(coordinator.isFileLoaded)
+        assertEquals(MpvLoadCoordinator.End.Replaced, coordinator.onEndFile().end)
 
-        events.onStart()
-        assertTrue(events.onFileLoaded(isTarget = true))
+        coordinator.start("root/ep1.mkv")
+        assertNotNull(coordinator.onFileLoaded("root/ep1.mkv"))
     }
 
     @Test
     fun `concurrent start and event calls stay consistent`() {
+        val coordinator = MpvLoadCoordinator()
         val pool = Executors.newFixedThreadPool(4)
         repeat(500) {
-            pool.execute { events.onStart() }
-            pool.execute { events.onFileLoaded(isTarget = true) }
-            pool.execute { events.onEofChanged(true) }
-            pool.execute { events.onEndFile() }
+            pool.execute { coordinator.start("root/ep1.mkv") }
+            pool.execute { coordinator.onFileLoaded("root/ep1.mkv") }
+            pool.execute { coordinator.onEofChanged(true) }
+            pool.execute { coordinator.onEndFile() }
         }
         pool.shutdown()
         assertTrue(pool.awaitTermination(10, TimeUnit.SECONDS))
 
-        events.reset()
-        events.onStart()
-        assertTrue(events.onFileLoaded(isTarget = true))
-        assertTrue(events.onEofChanged(true))
-        assertEquals(MpvFileEvents.End.Ended, events.onEndFile())
+        coordinator.reset()
+        coordinator.start("root/ep1.mkv")
+        assertNotNull(coordinator.onFileLoaded("root/ep1.mkv"))
+        assertNotNull(coordinator.onEofChanged(true))
+        assertEquals(MpvLoadCoordinator.End.Ended, coordinator.onEndFile().end)
     }
 
     @Test
     fun `a ready processed before the seek event keeps the old serial`() {
-        val signals = MpvReadySignals()
-        signals.onStart()
-        assertEquals(0, signals.acceptReady(needsFrameConfirmation = true))
+        val coordinator = loadedCoordinator()
+        assertEquals(0, coordinator.acceptReady(needsFrameConfirmation = true)?.serial)
 
         // seek 命令已下发，但旧的 PLAYBACK_RESTART 先于 MPV_EVENT_SEEK 被处理。
-        val seekSerial = signals.reserve()
+        val seekSerial = coordinator.reserveSeekSerial()
         assertEquals(1, seekSerial)
-        signals.onSeekIssued(seekSerial)
-        assertEquals(0, signals.acceptReady(needsFrameConfirmation = false))
+        coordinator.onSeekIssued(seekSerial)
+        assertEquals(0, coordinator.acceptReady(needsFrameConfirmation = false)?.serial)
 
         // SEEK 事件到达后，后续 ready 才使用新序号。
-        signals.onSeekEvent()
-        assertEquals(1, signals.acceptReady(needsFrameConfirmation = false))
-        assertEquals(1, signals.acceptReady(needsFrameConfirmation = true))
+        coordinator.onSeekEvent()
+        assertEquals(1, coordinator.acceptReady(needsFrameConfirmation = false)?.serial)
+        assertEquals(1, coordinator.acceptReady(needsFrameConfirmation = true)?.serial)
     }
 
     @Test
     fun `each seek event advances the accepted serial in order`() {
-        val signals = MpvReadySignals()
-        signals.onStart()
+        val coordinator = loadedCoordinator()
 
-        val first = signals.reserve()
-        val second = signals.reserve()
+        val first = coordinator.reserveSeekSerial()
+        val second = coordinator.reserveSeekSerial()
         assertEquals(1, first)
         assertEquals(2, second)
-        signals.onSeekIssued(first)
-        signals.onSeekIssued(second)
+        coordinator.onSeekIssued(first)
+        coordinator.onSeekIssued(second)
 
-        signals.onSeekEvent()
-        assertEquals(1, signals.acceptReady(needsFrameConfirmation = false))
+        coordinator.onSeekEvent()
+        assertEquals(1, coordinator.acceptReady(needsFrameConfirmation = false)?.serial)
 
-        signals.onSeekEvent()
-        assertEquals(2, signals.acceptReady(needsFrameConfirmation = true))
+        coordinator.onSeekEvent()
+        assertEquals(2, coordinator.acceptReady(needsFrameConfirmation = true)?.serial)
     }
 
     @Test
     fun `an extra seek event after a reissue does not move the accepted serial`() {
-        val signals = MpvReadySignals()
-        signals.onStart()
+        val coordinator = loadedCoordinator()
 
-        val replaced = signals.reserve()
-        val reissued = signals.reserve()
-        signals.onSeekIssued(replaced)
-        signals.onSeekReissued(replaced, reissued)
+        val replaced = coordinator.reserveSeekSerial()
+        val reissued = coordinator.reserveSeekSerial()
+        coordinator.onSeekIssued(replaced)
+        coordinator.onSeekReissued(replaced, reissued)
 
         // 被替换的那条命令也来了一条 SEEK 事件：消费指针停在新序号，不再被推走。
-        signals.onSeekEvent()
-        signals.onSeekEvent()
-        assertEquals(reissued, signals.acceptReady(needsFrameConfirmation = false))
+        coordinator.onSeekEvent()
+        coordinator.onSeekEvent()
+        assertEquals(reissued, coordinator.acceptReady(needsFrameConfirmation = false)?.serial)
     }
 
     @Test
     fun `a repeated ready in the same seek serial is reported once`() {
-        val signals = MpvReadySignals()
-        signals.onStart()
+        val coordinator = loadedCoordinator()
 
-        assertEquals(0, signals.acceptReady(needsFrameConfirmation = true))
-        assertEquals(null, signals.acceptReady(needsFrameConfirmation = true))
-        assertEquals(0, signals.acceptReady(needsFrameConfirmation = false))
-        assertEquals(null, signals.acceptReady(needsFrameConfirmation = false))
+        assertEquals(0, coordinator.acceptReady(needsFrameConfirmation = true)?.serial)
+        assertEquals(null, coordinator.acceptReady(needsFrameConfirmation = true))
+        assertEquals(0, coordinator.acceptReady(needsFrameConfirmation = false)?.serial)
+        assertEquals(null, coordinator.acceptReady(needsFrameConfirmation = false))
     }
 
     @Test
@@ -434,136 +444,143 @@ class MpvFileEventsTest {
 
     @Test
     fun `a new load clears pending seeks and the accepted serial`() {
-        val signals = MpvReadySignals()
-        signals.onStart()
-        signals.onSeekIssued(signals.reserve())
+        val coordinator = loadedCoordinator()
+        coordinator.onSeekIssued(coordinator.reserveSeekSerial())
 
         // 上一轮 seek 没等到 MPV_EVENT_SEEK 就开始了新加载。
-        signals.onStart()
-        assertEquals(0, signals.acceptReady(needsFrameConfirmation = false))
+        coordinator.start("root/ep1.mkv")
+        coordinator.onEndFile()
+        coordinator.onFileLoaded("root/ep1.mkv")
+        assertEquals(0, coordinator.acceptReady(needsFrameConfirmation = false)?.serial)
 
-        val serial = signals.reserve()
+        val serial = coordinator.reserveSeekSerial()
         assertEquals(1, serial)
-        signals.onSeekIssued(serial)
-        signals.onSeekEvent()
-        assertEquals(1, signals.acceptReady(needsFrameConfirmation = true))
+        coordinator.onSeekIssued(serial)
+        coordinator.onSeekEvent()
+        assertEquals(1, coordinator.acceptReady(needsFrameConfirmation = true)?.serial)
     }
 
     @Test
     fun `reset clears the replacement and end state`() {
-        events.onStart()
-        assertTrue(events.onFileLoaded(isTarget = true))
-        events.onStart()
-        events.reset()
+        val coordinator = MpvLoadCoordinator()
+        coordinator.start("root/ep1.mkv")
+        assertNotNull(coordinator.onFileLoaded("root/ep1.mkv"))
+        coordinator.start("root/ep2.mkv")
+        coordinator.reset()
 
-        assertFalse(events.isLoaded)
-        assertEquals(MpvFileEvents.End.Failed, events.onEndFile())
+        assertFalse(coordinator.isFileLoaded)
+        assertEquals(MpvLoadCoordinator.End.Failed, coordinator.onEndFile().end)
     }
 
     @Test
     fun `FILE_LOADED is associated with the start that produced it`() {
-        val queue = MpvLoadQueue()
-        val first = queue.onStart("root/ep1.mkv")
-        assertEquals(first, queue.takeFileLoaded("root/ep1.mkv"))
+        val coordinator = MpvLoadCoordinator()
+        val first = coordinator.start("root/ep1.mkv")
+        assertEquals(first, coordinator.onFileLoaded("root/ep1.mkv"))
 
-        val second = queue.onStart("root/ep1.mkv")
-        val third = queue.onStart("root/ep1.mkv")
+        val second = coordinator.start("root/ep1.mkv")
 
-        // 同 URL 重载：事件按命令顺序对应。
-        assertEquals(second, queue.takeFileLoaded("root/ep1.mkv"))
-        assertEquals(third, queue.takeFileLoaded("root/ep1.mkv"))
+        // 同 URL 重载：旧文件的结束事件没消化前，迟到的 FILE_LOADED 不能被认成新代际。
+        assertNull(coordinator.onFileLoaded("root/ep1.mkv"))
+        assertEquals(first, coordinator.onEndFile().spec)
+        assertEquals(second, coordinator.onFileLoaded("root/ep1.mkv"))
+
+        // 事件按命令顺序对应：第三个 start 之后同样先来旧文件的结束。
+        val third = coordinator.start("root/ep1.mkv")
+        assertNull(coordinator.onFileLoaded("root/ep1.mkv"))
+        assertEquals(second, coordinator.onEndFile().spec)
+        assertEquals(third, coordinator.onFileLoaded("root/ep1.mkv"))
     }
 
     @Test
     fun `a superseded in-flight load is skipped on its end event`() {
-        val queue = MpvLoadQueue()
-        val first = queue.onStart("root/ep1.mkv")
-        val second = queue.onStart("root/ep2.mkv")
+        val coordinator = MpvLoadCoordinator()
+        val first = coordinator.start("root/ep1.mkv")
+        val second = coordinator.start("root/ep2.mkv")
 
-        assertEquals(first, queue.onEndFile(isReplaced = true))
-        assertEquals(second, queue.takeFileLoaded("root/ep2.mkv"))
+        assertEquals(first, coordinator.onEndFile().spec)
+        assertEquals(second, coordinator.onFileLoaded("root/ep2.mkv"))
     }
 
     @Test
     fun `a same URL reload keeps the old event on the old generation`() {
-        val queue = MpvLoadQueue()
-        val old = queue.onStart("root/ep1.mkv")
-        assertEquals(old, queue.takeFileLoaded("root/ep1.mkv"))
+        val coordinator = MpvLoadCoordinator()
+        val old = coordinator.start("root/ep1.mkv")
+        assertEquals(old, coordinator.onFileLoaded("root/ep1.mkv"))
 
-        val replacement = queue.onStart("root/ep1.mkv")
-        assertEquals(old, queue.onEndFile(isReplaced = true))
-        assertEquals(replacement, queue.takeFileLoaded("root/ep1.mkv"))
+        val replacement = coordinator.start("root/ep1.mkv")
+        assertEquals(old, coordinator.onEndFile().spec)
+        assertEquals(replacement, coordinator.onFileLoaded("root/ep1.mkv"))
     }
 
     @Test
     fun `the end queue matches repeated replacements in command order`() {
-        val queue = MpvLoadQueue()
-        val first = queue.onStart("root/ep1.mkv")
-        assertEquals(first, queue.takeFileLoaded("root/ep1.mkv"))
+        val coordinator = MpvLoadCoordinator()
+        val first = coordinator.start("root/ep1.mkv")
+        assertEquals(first, coordinator.onFileLoaded("root/ep1.mkv"))
 
-        val second = queue.onStart("root/ep2.mkv")
-        val third = queue.onStart("root/ep3.mkv")
+        val second = coordinator.start("root/ep2.mkv")
+        val third = coordinator.start("root/ep3.mkv")
 
-        assertEquals(first, queue.onEndFile(isReplaced = true))
-        assertEquals(second, queue.onEndFile(isReplaced = true))
-        assertEquals(third, queue.takeFileLoaded("root/ep3.mkv"))
+        assertEquals(first, coordinator.onEndFile().spec)
+        assertEquals(second, coordinator.onEndFile().spec)
+        assertEquals(third, coordinator.onFileLoaded("root/ep3.mkv"))
     }
 
     @Test
     fun `a late FILE_LOADED from a natural end does not attach to the next load`() {
-        val queue = MpvLoadQueue()
-        val first = queue.onStart("root/ep1.mkv")
-        assertEquals(first, queue.takeFileLoaded("root/ep1.mkv"))
-        assertEquals(first, queue.onEndFile(isReplaced = false))
+        val coordinator = MpvLoadCoordinator()
+        val first = coordinator.start("root/ep1.mkv")
+        assertEquals(first, coordinator.onFileLoaded("root/ep1.mkv"))
+        assertEquals(first, coordinator.onEndFile().spec)
 
-        val second = queue.onStart("root/ep1.mkv")
-        assertEquals(second, queue.takeFileLoaded("root/ep1.mkv"))
+        val second = coordinator.start("root/ep1.mkv")
+        assertEquals(second, coordinator.onFileLoaded("root/ep1.mkv"))
     }
 
     @Test
     fun `stop drops in-flight loads and the stopped file's end`() {
-        val queue = MpvLoadQueue()
-        val first = queue.onStart("root/ep1.mkv")
-        assertEquals(first, queue.takeFileLoaded("root/ep1.mkv"))
-        val inFlight = queue.onStart("root/ep2.mkv")
-        queue.onStop()
+        val coordinator = MpvLoadCoordinator()
+        val first = coordinator.start("root/ep1.mkv")
+        assertEquals(first, coordinator.onFileLoaded("root/ep1.mkv"))
+        val inFlight = coordinator.start("root/ep2.mkv")
+        coordinator.stop()
 
         // 被替换的旧文件与被停止的在途加载各来一次 END_FILE。
-        assertEquals(first, queue.onEndFile(isReplaced = true))
-        assertEquals(inFlight, queue.onEndFile(isReplaced = true))
-        assertEquals(null, queue.takeFileLoaded("root/ep1.mkv"))
+        assertEquals(first, coordinator.onEndFile().spec)
+        assertEquals(inFlight, coordinator.onEndFile().spec)
+        assertEquals(null, coordinator.onFileLoaded("root/ep1.mkv"))
     }
 
     @Test
     fun `a late FILE_LOADED after stop does not take the new load's place`() {
-        val queue = MpvLoadQueue()
-        queue.onStart("root/ep1.mkv")
-        queue.onStop()
-        val restarted = queue.onStart("root/ep2.mkv")
+        val coordinator = MpvLoadCoordinator()
+        coordinator.start("root/ep1.mkv")
+        coordinator.stop()
+        val restarted = coordinator.start("root/ep2.mkv")
 
         // 停止前旧文件的迟到 FILE_LOADED：路径不属于新队首，不能出队。
         assertEquals(
             null,
-            queue.takeFileLoaded("root/ep1.mkv"),
+            coordinator.onFileLoaded("root/ep1.mkv"),
         )
-        assertEquals(restarted, queue.takeFileLoaded("root/ep2.mkv"))
+        assertEquals(restarted, coordinator.onFileLoaded("root/ep2.mkv"))
     }
 
     @Test
     fun `a stale ready from an old generation does not take the current slot`() {
-        val loads = MpvLoadQueue()
-        val first = loads.onStart("root/ep1.mkv")
-        assertEquals(first, loads.takeFileLoaded("root/ep1.mkv"))
-        loads.onStart("root/ep2.mkv")
-        val current = loads.onStart("root/ep3.mkv")
-        // 被取代目标的迟到 FILE_LOADED 落到旧代际。
-        assertEquals("root/ep2.mkv", loads.takeFileLoaded("root/ep2.mkv")?.url)
-        val coordinator = MpvLoadCoordinator(loads = loads)
+        val coordinator = MpvLoadCoordinator()
+        val first = coordinator.start("root/ep1.mkv")
+        assertEquals(first, coordinator.onFileLoaded("root/ep1.mkv"))
+        coordinator.start("root/ep2.mkv")
+        val current = coordinator.start("root/ep3.mkv")
+        // 被取代目标的迟到 FILE_LOADED 落到旧代际：不接管当前代际。
+        assertNull(coordinator.onFileLoaded("root/ep2.mkv"))
 
         // 旧代际 ready 先到：既不上报，也不占当前代际的去重槽。
         assertEquals(null, coordinator.acceptReady(needsFrameConfirmation = true))
 
-        assertEquals(current, loads.takeFileLoaded("root/ep3.mkv"))
+        assertEquals(current, coordinator.onFileLoaded("root/ep3.mkv"))
         val ready = coordinator.acceptReady(needsFrameConfirmation = true)
         assertEquals(current, ready?.spec)
         assertEquals(0, ready?.serial)
@@ -610,7 +627,7 @@ class MpvFileEventsTest {
         val second = coordinator.start("root/ep2.mkv")
 
         // 固定事件顺序：旧文件的 END_FILE 先到并被吞掉，下一个 START_FILE 才归属新加载。
-        assertEquals(MpvFileEvents.End.Replaced, coordinator.onEndFile().end)
+        assertEquals(MpvLoadCoordinator.End.Replaced, coordinator.onEndFile().end)
         assertEquals(second.token, coordinator.pendingLoadToken())
     }
 
@@ -635,7 +652,7 @@ class MpvFileEventsTest {
 
         val restored = coordinator.start("root/ep1.mkv")
         // 死代际迟到的 END_FILE 先到：被丢弃，不伤恢复加载；结束计数已收尾。
-        assertEquals(MpvFileEvents.End.Replaced, coordinator.onEndFile().end)
+        assertEquals(MpvLoadCoordinator.End.Replaced, coordinator.onEndFile().end)
         assertEquals(restored, coordinator.onFileLoaded("root/ep1.mkv"))
         assertEquals(restored, coordinator.acceptReady(needsFrameConfirmation = false)?.spec)
         // 恢复文件自己的自然结束由 eof-reached 上报一次。
@@ -649,7 +666,7 @@ class MpvFileEventsTest {
         assertEquals(spec, coordinator.onFileLoaded("root/ep1.mkv"))
         assertEquals(spec.token, coordinator.onEofChanged(true))
 
-        assertEquals(MpvFileEvents.End.Ended, coordinator.onEndFile().end)
+        assertEquals(MpvLoadCoordinator.End.Ended, coordinator.onEndFile().end)
         assertEquals(null, coordinator.currentLoadedToken())
         assertEquals(null, coordinator.acceptReady(needsFrameConfirmation = false))
     }
@@ -663,7 +680,7 @@ class MpvFileEventsTest {
         assertEquals(1, coordinator.onEofChanged(true))
         // 自然播完本身没有 END_FILE；下一次 loadfile 仍会替换旧文件并产生一次结束事件。
         val next = coordinator.start("root/ep2.mkv")
-        assertEquals(MpvFileEvents.End.Replaced, coordinator.onEndFile().end)
+        assertEquals(MpvLoadCoordinator.End.Replaced, coordinator.onEndFile().end)
         assertEquals(next, coordinator.onFileLoaded("root/ep2.mkv"))
         assertEquals(next, coordinator.acceptReady(needsFrameConfirmation = false)?.spec)
     }
@@ -681,7 +698,7 @@ class MpvFileEventsTest {
         assertEquals(finalTarget, coordinator.acceptReady(needsFrameConfirmation = false)?.spec)
 
         // 被取代目标的 END_FILE 仍按替换吞掉，不影响已加载的最终目标。
-        assertEquals(MpvFileEvents.End.Replaced, coordinator.onEndFile().end)
+        assertEquals(MpvLoadCoordinator.End.Replaced, coordinator.onEndFile().end)
         assertEquals(finalTarget.token, coordinator.currentLoadedToken())
     }
 
@@ -695,7 +712,7 @@ class MpvFileEventsTest {
 
         // 同 URL：path 校验无法区分，靠 stop 留下的待吞结束事件拒绝旧 FILE_LOADED。
         assertEquals(null, coordinator.onFileLoaded("root/ep1.mkv"))
-        assertEquals(MpvFileEvents.End.Replaced, coordinator.onEndFile().end)
+        assertEquals(MpvLoadCoordinator.End.Replaced, coordinator.onEndFile().end)
         assertEquals(replacement, coordinator.onFileLoaded("root/ep1.mkv"))
     }
 
@@ -707,7 +724,7 @@ class MpvFileEventsTest {
         val replacement = coordinator.start("root/ep1.mkv")
 
         assertEquals(null, coordinator.onFileLoaded("root/ep1.mkv"))
-        assertEquals(MpvFileEvents.End.Replaced, coordinator.onEndFile().end)
+        assertEquals(MpvLoadCoordinator.End.Replaced, coordinator.onEndFile().end)
         assertEquals(replacement, coordinator.onFileLoaded("root/ep1.mkv"))
     }
 
@@ -758,11 +775,11 @@ class MpvFileEventsTest {
         bridge.logMessage("ffmpeg", MPVLib.MpvLogLevel.MPV_LOG_LEVEL_WARN, "警告不算错误")
         bridge.logMessage("ffmpeg", MPVLib.MpvLogLevel.MPV_LOG_LEVEL_ERROR, "解码失败")
 
-        bridge.onEndFile(LoadEnd(MpvFileEvents.End.Failed, LoadSpec("u1", 1)))
+        bridge.onEndFile(LoadEnd(MpvLoadCoordinator.End.Failed, LoadSpec("u1", 1)))
         assertEquals(listOf(1 to "cplayer: 打开文件失败 | ffmpeg: 解码失败"), failures)
 
         // 读取后只清理该令牌：下一次 END_FILE 不再带出同一文本。
-        bridge.onEndFile(LoadEnd(MpvFileEvents.End.Failed, LoadSpec("u1", 1)))
+        bridge.onEndFile(LoadEnd(MpvLoadCoordinator.End.Failed, LoadSpec("u1", 1)))
         assertEquals(listOf(1 to "cplayer: 打开文件失败 | ffmpeg: 解码失败", 1 to null), failures)
     }
 
@@ -778,7 +795,7 @@ class MpvFileEventsTest {
         bridge.logMessage("a", MPVLib.MpvLogLevel.MPV_LOG_LEVEL_ERROR, "3")
         bridge.logMessage("a", MPVLib.MpvLogLevel.MPV_LOG_LEVEL_ERROR, "4")
 
-        bridge.onEndFile(LoadEnd(MpvFileEvents.End.Failed, LoadSpec("u1", 1)))
+        bridge.onEndFile(LoadEnd(MpvLoadCoordinator.End.Failed, LoadSpec("u1", 1)))
 
         // 首条根因不能被后续错误挤掉。
         assertEquals(listOf(1 to "a: 1 | a: 3 | a: 4"), failures)
@@ -793,7 +810,7 @@ class MpvFileEventsTest {
         bridge.onStartLoad(1)
         bridge.logMessage("cplayer", MPVLib.MpvLogLevel.MPV_LOG_LEVEL_ERROR, "打开失败")
 
-        bridge.onEndFile(LoadEnd(MpvFileEvents.End.Failed, LoadSpec("u1", 1)))
+        bridge.onEndFile(LoadEnd(MpvLoadCoordinator.End.Failed, LoadSpec("u1", 1)))
         assertEquals(listOf(1 to "cplayer: 打开失败"), failures)
     }
 
@@ -813,7 +830,7 @@ class MpvFileEventsTest {
         }
 
         // 旧令牌残留不能挤掉本轮的首条根因。
-        bridge.onEndFile(LoadEnd(MpvFileEvents.End.Failed, LoadSpec("u2", 2)))
+        bridge.onEndFile(LoadEnd(MpvLoadCoordinator.End.Failed, LoadSpec("u2", 2)))
         assertEquals(listOf(2 to "b: b1 | b: b3 | b: b4"), failures)
     }
 
@@ -829,7 +846,7 @@ class MpvFileEventsTest {
         bridge.onStartFile(null)
         bridge.logMessage("cplayer", MPVLib.MpvLogLevel.MPV_LOG_LEVEL_ERROR, "停止后日志")
 
-        bridge.onEndFile(LoadEnd(MpvFileEvents.End.Failed, LoadSpec("u1", 1)))
+        bridge.onEndFile(LoadEnd(MpvLoadCoordinator.End.Failed, LoadSpec("u1", 1)))
         assertEquals(listOf(1 to "cplayer: 旧文件错误"), failures)
     }
 
@@ -845,7 +862,7 @@ class MpvFileEventsTest {
         bridge.onStartFile(2)
         bridge.logMessage("cplayer", MPVLib.MpvLogLevel.MPV_LOG_LEVEL_ERROR, "令牌 3 的打开失败")
 
-        bridge.onEndFile(LoadEnd(MpvFileEvents.End.Failed, LoadSpec("u3", 3)))
+        bridge.onEndFile(LoadEnd(MpvLoadCoordinator.End.Failed, LoadSpec("u3", 3)))
         assertEquals(listOf(3 to "cplayer: 令牌 3 的打开失败"), failures)
     }
 
@@ -861,10 +878,10 @@ class MpvFileEventsTest {
         bridge.onStartLoad(2)
         // start 后、START_FILE 前到达的旧文件卸载日志会按新令牌入桶。
         bridge.logMessage("cplayer", MPVLib.MpvLogLevel.MPV_LOG_LEVEL_ERROR, "旧文件卸载错误")
-        bridge.onEndFile(LoadEnd(MpvFileEvents.End.Replaced, LoadSpec("u1", 1)))
+        bridge.onEndFile(LoadEnd(MpvLoadCoordinator.End.Replaced, LoadSpec("u1", 1)))
 
         // 新加载没有 START_FILE 就失败：不能把旧卸载日志当成本轮错误文本。
-        bridge.onEndFile(LoadEnd(MpvFileEvents.End.Failed, LoadSpec("u2", 2)))
+        bridge.onEndFile(LoadEnd(MpvLoadCoordinator.End.Failed, LoadSpec("u2", 2)))
         assertEquals(listOf(2 to null), failures)
     }
 
@@ -881,7 +898,7 @@ class MpvFileEventsTest {
         bridge.onStartFile(2)
         bridge.logMessage("ffmpeg", MPVLib.MpvLogLevel.MPV_LOG_LEVEL_ERROR, "本轮错误")
 
-        bridge.onEndFile(LoadEnd(MpvFileEvents.End.Failed, LoadSpec("u2", 2)))
+        bridge.onEndFile(LoadEnd(MpvLoadCoordinator.End.Failed, LoadSpec("u2", 2)))
         assertEquals(listOf(2 to "ffmpeg: 本轮错误"), failures)
     }
 
@@ -899,8 +916,8 @@ class MpvFileEventsTest {
         bridge.onStartFile(2)
         bridge.logMessage("ffmpeg", MPVLib.MpvLogLevel.MPV_LOG_LEVEL_ERROR, "本轮错误")
 
-        bridge.onEndFile(LoadEnd(MpvFileEvents.End.Replaced, LoadSpec("u1", 1)))
-        bridge.onEndFile(LoadEnd(MpvFileEvents.End.Failed, LoadSpec("u2", 2)))
+        bridge.onEndFile(LoadEnd(MpvLoadCoordinator.End.Replaced, LoadSpec("u1", 1)))
+        bridge.onEndFile(LoadEnd(MpvLoadCoordinator.End.Failed, LoadSpec("u2", 2)))
         assertEquals(listOf(2 to "ffmpeg: 本轮错误"), failures)
     }
 
@@ -912,7 +929,7 @@ class MpvFileEventsTest {
         bridge.onStartLoad(1)
         bridge.onStartFile(1)
         bridge.logMessage("cplayer", MPVLib.MpvLogLevel.MPV_LOG_LEVEL_ERROR, "无法归属的错误")
-        bridge.onEndFile(LoadEnd(MpvFileEvents.End.Failed, spec = null))
+        bridge.onEndFile(LoadEnd(MpvLoadCoordinator.End.Failed, spec = null))
 
         assertTrue(failures.isEmpty())
     }

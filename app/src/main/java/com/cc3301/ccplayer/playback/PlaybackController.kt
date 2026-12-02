@@ -147,22 +147,18 @@ class PlaybackController(
     val buffering: StateFlow<Boolean> = _buffering.asStateFlow()
 
     /**
-     * 屏幕上现在该显示什么：界面只读这个派生结果（有无画面与该用的比例），
-     * 不再自行组合加载阶段、黑底与视频轨。
+     * 画面摆放结论：屏幕上该显示什么、视图矩形与是否铺黑都只在这里产出，界面只读。
      *
-     * 只有 [settlePresentation] 一个写点，且只在控制层线程调用。
-     */
-    private val _surfacePresentation = MutableStateFlow(SurfacePresentation())
-    val surfacePresentation: StateFlow<SurfacePresentation> = _surfacePresentation.asStateFlow()
-    /**
-     * 画面摆放结论：视图矩形与黑底都只从这里读，界面不再自行组合判据。
-     *
-     * 与 [surfacePresentation] 同一处派生；容器尺寸变化当场提交几何。
+     * 只有 [settlePresentation] 一个写点，且只在控制层线程调用；容器尺寸变化当场提交几何。
      */
     private val _picturePlacement = MutableStateFlow(PicturePlacement())
     val picturePlacement: StateFlow<PicturePlacement> = _picturePlacement.asStateFlow()
-    /** 首次撤黑还在等屏幕转向视频方向：由界面喂入，是黑底判据的一部分。 */
-    private var orientationWaitPending = false
+    /** 当前加载目标有没有视频轨：没有视频轨的条目没有视频方向，按屏幕方向档处理。 */
+    private val _targetHasVideo = MutableStateFlow(true)
+    val targetHasVideo: StateFlow<Boolean> = _targetHasVideo.asStateFlow()
+    /** 这次黑屏不显示缓冲提示：后台切集与播放态回前台撤帧。 */
+    private val _quietBlack = MutableStateFlow(false)
+    val quietBlack: StateFlow<Boolean> = _quietBlack.asStateFlow()
 
     /**
      * 当前加载代际：目标、令牌、出声归属、屏上画面与就绪证据都只由它持有。
@@ -200,7 +196,7 @@ class PlaybackController(
      * 黑屏期间不显示缓冲提示：后台切集、播放态回前台撤帧与打开另一个目标这三类黑屏。
      * 出画面、回退原片、新加载与会话结束时清除。
      */
-    private val quietBlack: Boolean
+    private val generationQuietBlack: Boolean
         get() = generation?.quietBlack ?: false
 
     /**
@@ -318,7 +314,7 @@ class PlaybackController(
         get() = generation?.mediaLoaded ?: false
 
     /** 当前加载目标是否有视频轨；纯音频没有可显示的画面。 */
-    private val targetHasVideo: Boolean
+    private val generationTargetHasVideo: Boolean
         get() = generation?.hasVideo ?: true
 
     /** 本次加载所处的阶段；[LoadPhase.None] 表示没有进行中的加载。 */
@@ -385,89 +381,49 @@ class PlaybackController(
     private var guardJob: Job? = null
 
     /** 本轮是否已重发过；每个目标最多重发一次，目标前移后重新起算。 */
-    private var guardRetried: Boolean
+    private val guardRetried: Boolean
         get() = generation?.guardRetried ?: false
-        set(value) {
-            generation?.guardRetried = value
-        }
 
     /** 重发正在准备（丢弃字节源到真正重发之间）：重复的失败回调一律忽略。 */
-    private var retryInFlight: Boolean
+    private val retryInFlight: Boolean
         get() = generation?.retryInFlight ?: false
-        set(value) {
-            generation?.retryInFlight = value
-        }
-
-    /** 重发准备的代际：旧协程不能清掉新目标刚置的在途标记。 */
-    private var retrySerial: Int
-        get() = generation?.retrySerial ?: 0
-        set(value) {
-            generation?.retrySerial = value
-        }
 
     /** 重发发生时的累计运行时长；只用于日志的事件时间线。 */
-    private var loadRetriedAtMillis: Long?
+    private val loadRetriedAtMillis: Long?
         get() = generation?.retriedAtMillis
-        set(value) {
-            generation?.retriedAtMillis = value
-        }
 
     /** 本次加载的目标前移记录；连点只并进事件时间线，不单独写日志。 */
-    private val idleLoadRetargets = mutableListOf<String>()
-    private val loadRetargets: MutableList<String>
-        get() = generation?.retargets ?: idleLoadRetargets
+    private val loadRetargets: List<String>
+        get() = generation?.retargets ?: emptyList()
 
     /** 本次加载触发过的字节源重建次数，以及重试时没能执行的标记。 */
-    private var loadByteSourceRebuilds: Int
+    private val loadByteSourceRebuilds: Int
         get() = generation?.byteSourceRebuilds ?: 0
-        set(value) {
-            generation?.byteSourceRebuilds = value
-        }
-    /** 本代际连续换传输次数与新传输结果：真实进展清零，同一目标连续最多两次。 */
-    private var transportSwitches: Int
-        get() = generation?.transportSwitches ?: 0
-        set(value) {
-            generation?.transportSwitches = value
-        }
 
-    private var transportResult: String?
+    /** 本代际连续换传输次数与新传输结果：真实进展清零，同一目标连续最多两次。 */
+    private val transportSwitches: Int
+        get() = generation?.transportSwitches ?: 0
+
+    private val transportResult: String?
         get() = generation?.transportResult
-        set(value) {
-            generation?.transportResult = value
-        }
 
     /** 换传输准备中：期间的重复失败回调不再起第二次。 */
     private var transportSwitchInFlight = false
 
-    private var loadDiscardSkipped: Boolean
+    private val loadDiscardSkipped: Boolean
         get() = generation?.discardSkipped ?: false
-        set(value) {
-            generation?.discardSkipped = value
-        }
 
     /** 已观察到的事件时刻，都按累计运行时长记；只在首次出现时记一次。 */
-    private var loadCompletedAtMillis: Long?
+    private val loadCompletedAtMillis: Long?
         get() = generation?.completedAtMillis
-        set(value) {
-            generation?.completedAtMillis = value
-        }
-    private var loadFirstFrameAtMillis: Long?
+    private val loadFirstFrameAtMillis: Long?
         get() = generation?.firstFrameAtMillis
-        set(value) {
-            generation?.firstFrameAtMillis = value
-        }
-    private var loadPositionAdvancedAtMillis: Long?
+    private val loadPositionAdvancedAtMillis: Long?
         get() = generation?.positionAdvancedAtMillis
-        set(value) {
-            generation?.positionAdvancedAtMillis = value
-        }
 
     /** 目标首次接管视频输出的时刻；用来区分「解不出帧」与「帧出了没上屏」。 */
-    private var loadOutputLiveAtMillis: Long?
+    private val loadOutputLiveAtMillis: Long?
         get() = generation?.outputLiveAtMillis
-        set(value) {
-            generation?.outputLiveAtMillis = value
-        }
 
     /** 本次加载的来源；只用于诊断日志区分打开、手动、列表与片尾。 */
     private var loadSource = LoadTrigger.Open
@@ -485,18 +441,12 @@ class PlaybackController(
     private var surfaceRestoreJob: Job? = null
 
     /** 本轮加载的目标位置（续播 seek 或恢复起点）；就绪时用它初始化进度，避免界面停在 0:00。 */
-    private var loadStartPositionMillis: Long
+    private val loadStartPositionMillis: Long
         get() = generation?.startPositionMillis ?: 0L
-        set(value) {
-            generation?.startPositionMillis = value
-        }
 
     /** 加载期间引擎上报过的目标时长；就绪时用它初始化进度，避免拖动条被钳到最右。 */
-    private var loadDurationMillis: Long
+    private val loadDurationMillis: Long
         get() = generation?.durationMillis ?: 0L
-        set(value) {
-            generation?.durationMillis = value
-        }
 
     /** 加载中发出过续播 seek；ready 要等 seek 之后的画面，不能沿用 seek 前信号。 */
     private val seekPendingForReady: Boolean
@@ -644,17 +594,8 @@ class PlaybackController(
         directoryEntries = emptyList()
         pausedAtEpisodeEnd = false
         watchedToEnd = false
-        switchOriginIndex = NO_MEDIA
-        restoreAtEndOfEpisode = false
-        switchOriginEnded = false
-        switchFailureReported = false
-        switchFramePending = false
-        switchPlaybackStarted = false
-        restartFromStartAfterRestore = false
-        userSeeked = false
-        resumePositionMillis = null
         cancelSleepTimer()
-        loadGeneration++
+        resetLoadSession()
     }
 
     /** 新建一个代际。 */
@@ -827,7 +768,7 @@ class PlaybackController(
         // 与 Surface 重挂同一条等新帧路径：3 秒无新帧翻转一次视频输出，等待有上限。
         val waiting = beginSurfaceRestore(reason = "回前台播放态")
         // 本来就没有画面但确实进入等待：同样按黑屏无提示处理。
-        if (waiting && !_surfacePresentation.value.showsPicture) {
+        if (waiting && !_picturePlacement.value.showsPicture) {
             generation?.dropFrameQuietly()
             settlePresentation()
         }
@@ -868,20 +809,25 @@ class PlaybackController(
     }
 
     /**
-     * 视频区容器尺寸变化：当场提交几何，视图矩形换成新容器的内接矩形。
+     * 界面喂入画面摆放的输入事实：视频区容器尺寸（像素）与是否还在等屏幕方向。
      *
-     * 播放核心视口固定为视频显示尺寸、画面载体缓冲也钉在视频尺寸，容器几何变化不让播放核心重解，
-     * 因此不等帧，也不要一次重绘；缩放由画面载体采样完成。
+     * 容器尺寸变化当场提交几何，视图矩形换成新容器的内接矩形；界面每次重组都上报当前事实，
+     * 事实没变不重排提交。播放核心视口固定为视频显示尺寸、画面载体缓冲也钉在视频尺寸，
+     * 容器几何变化不让播放核心重解，因此不等帧，也不要一次重绘；缩放由画面载体采样完成。
      */
-    fun onPictureContainerResized(width: Int, height: Int) {
-        if (width <= 0 || height <= 0) return
+    fun onPicturePlacementFacts(containerWidth: Int, containerHeight: Int, orientationPending: Boolean) {
         val current = _picturePlacement.value
-        // 同一尺寸不算变化：界面每次重组都会上报当前约束，重复上报不重排提交。
-        if (current.containerWidth == width.toFloat() && current.containerHeight == height.toFloat()) return
-        _picturePlacement.value = current.withGeometry(
-            containerWidth = width.toFloat(),
-            containerHeight = height.toFloat(),
-        )
+        val geometry =
+            if (containerWidth > 0 && containerHeight > 0) {
+                current.withGeometry(
+                    containerWidth = containerWidth.toFloat(),
+                    containerHeight = containerHeight.toFloat(),
+                )
+            } else {
+                current
+            }
+        val next = geometry.withOrientationPending(orientationPending)
+        if (next != current) _picturePlacement.value = next
     }
 
     /**
@@ -896,13 +842,6 @@ class PlaybackController(
             !pausedAtEpisodeEnd &&
             !reachedEnd() &&
             !switchFramePending
-
-    /** 界面喂入「首次撤黑还在等屏幕转向视频方向」：黑底判据的一部分。 */
-    fun setOrientationWaitPending(pending: Boolean) {
-        if (orientationWaitPending == pending) return
-        orientationWaitPending = pending
-        settlePresentation()
-    }
 
     /**
      * 关闭视频轨只保留音频，或重新选回视频轨。
@@ -1086,10 +1025,10 @@ class PlaybackController(
         switchOriginExternalSubtitles = _externalSubtitles.value
         switchOriginSubtitleSelection = _subtitleSelection.value
         switchFailureReported = false
-        // 切集起点屏幕上的画面与比例都取自派生结果：黑底期间没有画面可沿用；
+        // 切集起点屏幕上的画面与比例都取自摆放结论：黑底期间没有画面可沿用；
         // 后台切集不继承屏上旧画面，回前台播放态一律纯黑等新帧。
-        val presentation = _surfacePresentation.value
-        val inheritOrigin = foreground && presentation.showsPicture
+        val placement = _picturePlacement.value
+        val inheritOrigin = foreground && placement.showsPicture
         // 打开交接中被切集接管：交接的静音属于旧代际，换到切集代际前必须先停住声音。
         val handover = generation?.isHandoverPending == true
         engine.pause()
@@ -1101,7 +1040,7 @@ class PlaybackController(
             targetIndex = index,
             targetUrl = media.playbackLocation,
             inheritOrigin = inheritOrigin,
-            originAspectRatio = if (inheritOrigin) presentation.aspectRatio else null,
+            originAspectRatio = if (inheritOrigin) placement.aspectRatio else null,
             quietBlack = handover || !foreground,
         )
         syncAudioMute()
@@ -1114,25 +1053,22 @@ class PlaybackController(
     }
 
     /**
-     * 唯一的派生点：把当前事实交给 [deriveSurfacePresentation]，得出屏幕该显示什么。
+     * 唯一的派生点：把当前事实交给 [deriveSurfacePresentation]，再收进画面摆放结论。
      * 切集起点、新帧上屏、切集就绪、失败或取消回原片、新加载开始、会话结束、Surface 重建时调用；
      * 「撤旧帧」与「比例采纳」都只在这里一起发生。
      */
     private fun settlePresentation() {
         val presentation = deriveSurfacePresentation(
             screenFrame = screenFrame,
-            targetHasVideo = targetHasVideo,
+            targetHasVideo = generationTargetHasVideo,
             holdBlack = holdBlack,
             originAspectRatio = originAspectRatio,
             targetAspectRatio = _videoAspectRatio.value,
-            quietBlack = quietBlack,
+            quietBlack = generationQuietBlack,
         )
-        _surfacePresentation.value = presentation
-        _picturePlacement.value = _picturePlacement.value.withFacts(
-            videoAspectRatio = presentation.aspectRatio,
-            showsPicture = presentation.showsPicture,
-            orientationPending = orientationWaitPending,
-        )
+        _picturePlacement.value = _picturePlacement.value.withPresentation(presentation)
+        _targetHasVideo.value = presentation.targetHasVideo
+        _quietBlack.value = presentation.quietBlack
     }
 
     /** 切集目标切换时共用的状态重置；缓冲计时由调用方决定。 */
@@ -1165,7 +1101,7 @@ class PlaybackController(
     private fun retargetSwitch(index: Int) {
         val media = _playlist.value.getOrNull(index) ?: return
         // 连点只把目标前移并进事件时间线，不再单独写一行日志。
-        loadRetargets += "目标前移@${guardElapsed.elapsedMillis()}ms(${media.name})"
+        generation?.noteRetarget(media.name, guardElapsed.elapsedMillis())
         generation?.retarget(index, media.playbackLocation)
         applySwitchTarget(index, newSwitch = false)
         startSwitchTarget()
@@ -1188,7 +1124,7 @@ class PlaybackController(
         switchPlaybackStarted = false
         restartFromStartAfterRestore = false
         _currentIndex.value = originIndex
-        loadStartPositionMillis = switchOriginPositionMillis
+        generation?.noteLoadStartPosition(switchOriginPositionMillis)
         playedPositionMillis = switchOriginPositionMillis
         playedDurationMillis = switchOriginDurationMillis
         _progress.value = PlaybackProgress(switchOriginPositionMillis, switchOriginDurationMillis)
@@ -1507,7 +1443,7 @@ class PlaybackController(
         // 用户主动跳转后不再算停在片尾。
         pausedAtEpisodeEnd = false
         // 外部跳转改写这一代加载的落点：就绪时进度从它开始，不回到加载起点。
-        if (external && loadPhase != LoadPhase.None) loadStartPositionMillis = target
+        if (external && loadPhase != LoadPhase.None) generation?.noteLoadStartPosition(target)
         landSeek(target, seekId, fromPreview = commitTarget == null)
     }
 
@@ -1685,9 +1621,8 @@ class PlaybackController(
         if (phase == LoadPhase.None) return
         // 目标已接管视频输出，画面却可能还没上屏：这里不撤屏上的旧帧。
         // 撤帧只发生在确认接管的 [handleReadySignal] 强信号与 [confirmFrame]。
-        current.noteOutputLive()
-        // 记下接管时刻：失败行据此区分「解不出帧」与「帧出了没上屏」。
-        if (loadOutputLiveAtMillis == null) loadOutputLiveAtMillis = guardElapsed.elapsedMillis()
+        // 记下接管与时刻：失败行据此区分「解不出帧」与「帧出了没上屏」。
+        current.noteOutputLive(guardElapsed.elapsedMillis())
         // 目标首帧已可显示：屏上此刻就是目标画面，切集比例当场换新，
         // 不等续播位置查明与续播 seek 的就绪门控，否则新帧会先按旧矩形出现一下。
         if (!needsFrameConfirmation && phase == LoadPhase.Switching) adoptTargetFrame()
@@ -1951,7 +1886,7 @@ class PlaybackController(
         if (pendingLanding != null) return
         // 加载中的位置属于新文件，切集时不能覆盖原片保留的进度；时长要留下供就绪初始化。
         if (loadPhase != LoadPhase.None) {
-            if (mediaLoaded && durationMillis > 0) loadDurationMillis = durationMillis
+            if (mediaLoaded && durationMillis > 0) generation?.noteLoadDuration(durationMillis)
             // 位置真的往前走：这是“目标帧已上屏”的证据，首次打开与切集都到此收尾。
             // 续播查询与续播 seek 未完成时不算：那时的位置还可能是加载前的旧样本。
             val positionEvidence = loadGuardPhase() && mediaLoaded && resumeLookupDone &&
@@ -2032,7 +1967,7 @@ class PlaybackController(
         _switching.value = false
         // 只有在没拿到「帧已上屏」的证据时才保留原片信息，由等新帧窗口兜底；
         // 强信号（首帧可显示）与位置前进都算已上屏，不再排那条窗口。
-        switchFramePending = targetHasVideo && !frameConfirmed
+        switchFramePending = generationTargetHasVideo && !frameConfirmed
         if (!switchFramePending) {
             switchOriginIndex = NO_MEDIA
             switchOriginEnded = false
@@ -2094,23 +2029,8 @@ class PlaybackController(
         // 上一轮的看护计时（例如恢复原片那条）不能留到这次加载里：先撤掉再重新排。
         guardJob?.cancel()
         guardJob = null
-        if (newSwitch) {
-            loadRetargets.clear()
-            loadByteSourceRebuilds = 0
-            loadDiscardSkipped = false
-            // 新的一次加载重新给满换传输预算。
-            transportSwitches = 0
-            transportResult = null
-            loadCompletedAtMillis = null
-            loadFirstFrameAtMillis = null
-            loadPositionAdvancedAtMillis = null
-            loadOutputLiveAtMillis = null
-        }
-        // 目标前移同样重新给一次重发：计时与重发预算都以最近一次目标重新起算。
-        guardRetried = false
-        retrySerial++
-        retryInFlight = false
-        loadRetriedAtMillis = null
+        // 计时与重发预算都以最近一次目标重新起算。
+        generation?.beginGuardTracking(newSwitch)
         guardElapsed.reset()
         guardElapsed.start()
         armLoadGuard()
@@ -2166,9 +2086,7 @@ class PlaybackController(
         val media = _playlist.value.getOrNull(loadTargetIndex) ?: return
         val phase = loadPhase
         val token = expectedLoadToken
-        retrySerial++
-        val serial = retrySerial
-        retryInFlight = true
+        val serial = generation?.beginRetryAttempt() ?: return
         scope.launch {
             // 只有真的丢弃了源才记一次重建；出口不可用或抛异常都按未丢弃处理。
             val discarded = runCatching { loadSourceDiscard() }.getOrDefault(false)
@@ -2184,13 +2102,8 @@ class PlaybackController(
                 return@launch
             }
             // 到这里才真的重发：重发次数、时刻与日志都在这一刻记。
-            guardRetried = true
-            loadRetriedAtMillis = guardElapsed.elapsedMillis()
-            if (discarded) {
-                loadByteSourceRebuilds++
-            } else {
-                loadDiscardSkipped = true
-            }
+            generation?.noteRetryIssued(guardElapsed.elapsedMillis())
+            generation?.noteSourceDiscarded(discarded)
             diagnostics.log {
                 "加载重发: ${media.name} | 触发时刻: ${loadRetriedAtMillis}ms | " +
                     "阶段: ${loadPhaseLabel(phase)} | 已观察到: ${loadEventTimeline()}"
@@ -2204,7 +2117,7 @@ class PlaybackController(
 
     /** 只有当前代的重发准备才能清在途标记：被替代的旧协程不能抹掉新目标刚置的标记。 */
     private fun finishRetry(serial: Int) {
-        if (retrySerial == serial) retryInFlight = false
+        generation?.finishRetryAttempt(serial)
     }
 
     /**
@@ -2260,7 +2173,7 @@ class PlaybackController(
         val media = _playlist.value.getOrNull(loadTargetIndex) ?: return false
         val classification = classifyPlaybackFailure(media.location) ?: return false
         if (classification == PlaybackTransportFailure.Unreachable) {
-            transportResult = "网络／服务器终态"
+            generation?.noteTransportResult("网络／服务器终态")
             diagnostics.log {
                 "传输恢复放弃: ${media.name} | 分类: 网络／服务器故障 | 连续换传输: $transportSwitches 次"
             }
@@ -2281,9 +2194,8 @@ class PlaybackController(
     private fun switchTransport(media: MediaFile, errorText: String?) {
         val phase = loadPhase
         val token = expectedLoadToken
-        transportSwitches += 1
         // 结果要等新传输真的恢复或再失败才写，先清掉上一条。
-        transportResult = null
+        generation?.beginTransportSwitch()
         transportSwitchInFlight = true
         diagnostics.log {
             "传输恢复: ${media.name} | 阶段: ${loadPhaseLabel(phase)} | 第 $transportSwitches 次 | " +
@@ -2298,7 +2210,7 @@ class PlaybackController(
                 return@launch
             }
             transportSwitchInFlight = false
-            if (discarded) loadByteSourceRebuilds += 1 else loadDiscardSkipped = true
+            generation?.noteSourceDiscarded(discarded)
             when (phase) {
                 // 切集途中故障：真实目标还是这次切集的目标，按切集重发，位置由续播查询决定。
                 LoadPhase.Switching -> reloadTarget(media, LoadPhase.Switching)
@@ -2325,15 +2237,12 @@ class PlaybackController(
      */
     private fun resumeAfterTransportFailure(media: MediaFile) {
         val targetIndex = loadTargetIndex
-        val switches = transportSwitches
-        val result = transportResult
         val previous = generation
         val position = playedPositionMillis
         val keepBlack = holdBlack
         val current = newGeneration()
         // 换的是传输、不是新的一次加载：预算与新传输结果跟着同一个目标走。
-        current.transportSwitches = switches
-        current.transportResult = result
+        current.carryTransportBudgetFrom(previous)
         generation = current
         current.beginRestore(
             targetIndex = targetIndex,
@@ -2346,7 +2255,7 @@ class PlaybackController(
         _switching.value = false
         _restoring.value = true
         restartFromStartAfterRestore = false
-        loadStartPositionMillis = position
+        current.noteLoadStartPosition(position)
         playedPositionMillis = position
         _progress.value = PlaybackProgress(position, playedDurationMillis)
         savedPositionMillis = position
@@ -2365,7 +2274,7 @@ class PlaybackController(
      * 不结束会话、不无限重试；用户按播放可重新加载当前目标。
      */
     private fun stopRecoverable(media: MediaFile) {
-        transportResult = "仍是本地 SMB 异常"
+        generation?.noteTransportResult("仍是本地 SMB 异常")
         diagnostics.log {
             "传输恢复耗尽: ${media.name} | 连续换传输: $transportSwitches 次 | 新传输结果: 仍是本地 SMB 异常"
         }
@@ -2410,21 +2319,18 @@ class PlaybackController(
     /** 目标文件已打开：只记进事件时间线，本身不算进展。 */
     private fun noteLoadCompleted() {
         if (!loadGuardPhase()) return
-        if (loadCompletedAtMillis == null) loadCompletedAtMillis = guardElapsed.elapsedMillis()
+        generation?.noteLoadCompleted(guardElapsed.elapsedMillis())
     }
 
     /** 记录一条进展：同类事件只记第一次，记到任一条就结束本轮看护。 */
     private fun noteLoadProgress(progress: LoadProgress) {
         // 真实进展说明换上的新传输确实能用，同时把连续换传输次数清零。
-        if (transportSwitches > 0) transportResult = "新传输已恢复"
-        transportSwitches = 0
+        generation?.noteTransportRecovered()
         if (!loadGuardPhase()) return
         val at = guardElapsed.elapsedMillis()
         when (progress) {
-            LoadProgress.FirstFrame ->
-                if (loadFirstFrameAtMillis == null) loadFirstFrameAtMillis = at
-            LoadProgress.PositionAdvanced ->
-                if (loadPositionAdvancedAtMillis == null) loadPositionAdvancedAtMillis = at
+            LoadProgress.FirstFrame -> generation?.noteFirstFrame(at)
+            LoadProgress.PositionAdvanced -> generation?.notePositionAdvanced(at)
         }
         guardJob?.cancel()
         guardJob = null
@@ -2819,27 +2725,36 @@ class PlaybackController(
         _buffering.value = false
     }
 
-    /** 代际作废：进行中的加载、画面、静音与令牌一起失效；不改变会话本身。 */
-    private fun resetLoadState() {
+    /**
+     * 会话重置的唯一入口：代际号、切集起点与进度意图只在这里清。
+     * 换目标与代际作废共用这份清单；打开交接的开始与撤销要原样恢复旧会话，回退原片要沿用原片的
+     * 进度与字幕，各自只改自己那一部分，不走这里。
+     */
+    private fun resetLoadSession() {
         loadGeneration++
-        generation = null
-        syncAudioMute()
-        endBufferingIndicator()
-        cancelSurfaceRestore()
-        switchPlaybackStarted = false
-        switchFramePending = false
-        cancelLoadGuard()
-        endPendingFrameWatchdog()
-        _switching.value = false
-        _restoring.value = false
-        restartFromStartAfterRestore = false
-        resetSeekForNewLoad()
         switchOriginIndex = NO_MEDIA
         restoreAtEndOfEpisode = false
         switchOriginEnded = false
         switchFailureReported = false
+        switchFramePending = false
+        switchPlaybackStarted = false
+        restartFromStartAfterRestore = false
         userSeeked = false
         resumePositionMillis = null
+    }
+
+    /** 代际作废：进行中的加载、画面、静音与令牌一起失效；不改变会话本身。 */
+    private fun resetLoadState() {
+        resetLoadSession()
+        generation = null
+        syncAudioMute()
+        endBufferingIndicator()
+        cancelSurfaceRestore()
+        cancelLoadGuard()
+        endPendingFrameWatchdog()
+        _switching.value = false
+        _restoring.value = false
+        resetSeekForNewLoad()
         settlePresentation()
     }
 
@@ -2848,8 +2763,6 @@ class PlaybackController(
         loadGeneration++
         generation?.resetReadyForLoad(resumeLookupDone = _resumeMode.value == ResumeMode.FromStart)
         beginReadyTracking()
-        loadStartPositionMillis = 0
-        loadDurationMillis = 0
         userSeeked = false
     }
 
@@ -2914,7 +2827,7 @@ class PlaybackController(
         if (!mediaLoaded) return
         resumePositionMillis = null
         savedPositionMillis = position
-        loadStartPositionMillis = position
+        generation?.noteLoadStartPosition(position)
         if (loadPhase != LoadPhase.None) {
             generation?.noteResumeSeek(engine.seekTo(position).serial)
         } else {

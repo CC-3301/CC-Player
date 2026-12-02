@@ -404,7 +404,8 @@ class VisiblePreviewSchedulerTest {
                 return MediaPreview(image = null, durationMillis = null, retryable = fails)
             }
 
-            override fun previewEntryState(file: MediaFile): PreviewEntryState = states.stateOf(file)
+            override fun previewEntryState(file: MediaFile): PreviewEntryLookup =
+                PreviewEntryLookup.Recorded(states.stateOf(file))
 
             override suspend fun systemCover(file: MediaFile): File? = null
 
@@ -433,7 +434,8 @@ class VisiblePreviewSchedulerTest {
                 return MediaPreview(image = null, durationMillis = null, retryable = true)
             }
 
-            override fun previewEntryState(file: MediaFile): PreviewEntryState = states.stateOf(file)
+            override fun previewEntryState(file: MediaFile): PreviewEntryLookup =
+                PreviewEntryLookup.Recorded(states.stateOf(file))
 
             override suspend fun systemCover(file: MediaFile): File? = null
 
@@ -473,7 +475,8 @@ class VisiblePreviewSchedulerTest {
                 )
             }
 
-            override fun previewEntryState(file: MediaFile): PreviewEntryState = states.stateOf(file)
+            override fun previewEntryState(file: MediaFile): PreviewEntryLookup =
+                PreviewEntryLookup.Recorded(states.stateOf(file))
 
             override suspend fun systemCover(file: MediaFile): File? = null
 
@@ -515,7 +518,8 @@ class VisiblePreviewSchedulerTest {
                 return MediaPreview(null, 1L)
             }
 
-            override fun previewEntryState(file: MediaFile): PreviewEntryState = states.stateOf(file)
+            override fun previewEntryState(file: MediaFile): PreviewEntryLookup =
+                PreviewEntryLookup.Recorded(states.stateOf(file))
 
             override suspend fun systemCover(file: MediaFile): File? = null
 
@@ -554,7 +558,8 @@ class VisiblePreviewSchedulerTest {
                 return MediaPreview(image = null, durationMillis = null, retryable = true)
             }
 
-            override fun previewEntryState(file: MediaFile): PreviewEntryState = states.stateOf(file)
+            override fun previewEntryState(file: MediaFile): PreviewEntryLookup =
+                PreviewEntryLookup.Recorded(states.stateOf(file))
 
             // 新一轮订阅从零计：重试用尽后重新订阅仍会重抽。
             override fun beginVisiblePreview(file: MediaFile) {

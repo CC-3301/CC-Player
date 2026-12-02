@@ -62,7 +62,7 @@ class SurfaceRestoreRefreshTest {
             MediaFile(name = "ep2.mkv", location = "root/ep2.mkv"),
         )
         controller.openPlaylistForTest(TEST_ENTRY_GENERATION, files, files.first())
-        controller.onPictureContainerResized(1600, 900)
+        controller.onPicturePlacementFacts(1600, 900, orientationPending = false)
         engine.reportMediaLoaded()
         engine.reportVideoSizeChanged(1600, 900)
         controller.pause()

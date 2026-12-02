@@ -13,13 +13,13 @@ enum class ScreenFrame {
 }
 
 /**
- * 屏幕上现在该显示什么：界面只读这个派生结果，不再自行组合加载阶段、黑底与视频轨。
+ * 屏幕上那一帧该显示什么：画面摆放的内部派生事实，不对外暴露。
  *
- * [showsPicture] 为假时铺黑底；[aspectRatio] 是画面视图几何、朝向解析与「比例未知期间铺黑」该用的比例。
+ * [showsPicture] 与 [aspectRatio] 是 [PicturePlacement] 的输入事实；
  * [quietBlack] 为真表示这次黑屏不显示缓冲提示：只有后台切集与播放态回前台撤帧这两类黑屏。
  * [targetHasVideo] 是当前加载是否有视频轨：没有视频轨的条目没有视频方向。
  */
-data class SurfacePresentation(
+internal data class SurfacePresentation(
     val showsPicture: Boolean = false,
     val aspectRatio: Double? = null,
     val quietBlack: Boolean = false,

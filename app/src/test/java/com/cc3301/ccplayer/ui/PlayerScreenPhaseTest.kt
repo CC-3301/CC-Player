@@ -1,5 +1,6 @@
 package com.cc3301.ccplayer.ui
 
+import com.cc3301.ccplayer.playback.DecodeMode
 import com.cc3301.ccplayer.playback.PlaybackState
 import com.cc3301.ccplayer.settings.OrientationMode
 import org.junit.Assert.assertEquals
@@ -371,10 +372,7 @@ class PlayerScreenPhaseTest {
         val ready = viewModel.session(
             entryPhase = null,
             preparesInPage = false,
-            orientationMode = OrientationMode.System,
-            orientationOverride = null,
-            screenOrientation = ScreenOrientation.Portrait,
-            autoPlayNext = false,
+            host = PlayerHostMenuFacts(),
         )
         assertEquals(PlayerScreenPhase.Ready, ready.loading.phase)
         assertFalse(ready.loading.buffering)
@@ -383,14 +381,32 @@ class PlayerScreenPhaseTest {
         val preparing = viewModel.session(
             entryPhase = EntryPhase.Preparing,
             preparesInPage = true,
-            orientationMode = OrientationMode.System,
-            orientationOverride = null,
-            screenOrientation = ScreenOrientation.Portrait,
-            autoPlayNext = true,
+            host = PlayerHostMenuFacts(),
         )
         assertEquals(PlayerScreenPhase.Preparing, preparing.loading.phase)
         assertTrue(preparing.loading.buffering)
         assertTrue(preparing.loading.opening)
-        assertTrue(preparing.menu.autoPlayNext)
+    }
+
+    @Test
+    fun `宿主给的方向与连播成为会话事实`() {
+        // 取值按当帧传入，在会话组装处一次合入；其余菜单事实仍来自收集。
+        val viewModel = PlayerScreenViewModel()
+        val session = viewModel.session(
+            entryPhase = null,
+            preparesInPage = false,
+            host = PlayerHostMenuFacts(
+                orientationMode = OrientationMode.FollowVideo,
+                orientationOverride = ScreenOrientation.Landscape,
+                screenOrientation = ScreenOrientation.Portrait,
+                autoPlayNext = false,
+            ),
+        )
+
+        assertEquals(OrientationMode.FollowVideo, session.menu.host.orientationMode)
+        assertEquals(ScreenOrientation.Landscape, session.menu.host.orientationOverride)
+        assertEquals(ScreenOrientation.Portrait, session.menu.host.screenOrientation)
+        assertFalse(session.menu.host.autoPlayNext)
+        assertEquals(DecodeMode.Hardware, session.menu.decodeMode)
     }
 }
