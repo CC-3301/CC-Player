@@ -202,6 +202,66 @@ class MediaNotificationTest {
     }
 
     @Test
+    fun `系统封面补发同一媒体最多三次`() {
+        var now = 0L
+        val retry = SystemCoverRetry { now }
+        val media = MediaFile(name = "a.mkv", location = "root/a.mkv")
+        retry.started(media)
+        var allowed = 0
+        repeat(10) {
+            now += 2_000L
+            if (retry.allowsRetry(media, running = false)) allowed++
+        }
+        assertEquals(3, allowed)
+    }
+
+    @Test
+    fun `系统封面补发两次之间至少间隔两秒`() {
+        var now = 0L
+        val retry = SystemCoverRetry { now }
+        val media = MediaFile(name = "a.mkv", location = "root/a.mkv")
+        retry.started(media)
+        now = 1_999L
+        assertFalse(retry.allowsRetry(media, running = false))
+        now = 2_000L
+        assertTrue(retry.allowsRetry(media, running = false))
+        now = 3_999L
+        assertFalse(retry.allowsRetry(media, running = false))
+        now = 4_000L
+        assertTrue(retry.allowsRetry(media, running = false))
+    }
+
+    @Test
+    fun `系统封面生成在跑时不补发`() {
+        var now = 0L
+        val retry = SystemCoverRetry { now }
+        val media = MediaFile(name = "a.mkv", location = "root/a.mkv")
+        retry.started(media)
+        now = 5_000L
+        assertFalse(retry.allowsRetry(media, running = true))
+        assertTrue(retry.allowsRetry(media, running = false))
+    }
+
+    @Test
+    fun `换到另一部媒体后补发从零计`() {
+        var now = 0L
+        val retry = SystemCoverRetry { now }
+        val first = MediaFile(name = "a.mkv", location = "root/a.mkv")
+        val second = MediaFile(name = "b.mkv", location = "root/b.mkv")
+        retry.started(first)
+        repeat(3) {
+            now += 2_000L
+            assertTrue(retry.allowsRetry(first, running = false))
+        }
+        now += 2_000L
+        assertFalse(retry.allowsRetry(first, running = false))
+        retry.started(second)
+        assertFalse(retry.allowsRetry(first, running = false))
+        now += 2_000L
+        assertTrue(retry.allowsRetry(second, running = false))
+    }
+
+    @Test
     fun `后台关闭时通知栏只留暂停`() {
         val media = MediaFile(name = "a.mkv", location = "root/a.mkv")
 

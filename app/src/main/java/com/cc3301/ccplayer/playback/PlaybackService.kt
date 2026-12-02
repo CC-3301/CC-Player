@@ -77,6 +77,10 @@ class PlaybackService : Service() {
     private var coverBitmapPath: String? = null
     private var coverBitmap: Bitmap? = null
     private var systemCoverJob: Job? = null
+    /** 系统封面补发的受理：同一媒体最多 3 次、两次间隔不少于 2 秒。 */
+    private val coverRetry = SystemCoverRetry()
+    /** 系统封面生成的应用进程级范围：播放服务销毁不取消。 */
+    private val systemCoverScope: CoroutineScope get() = (application as CcPlayerApplication).systemCoverScope
     private var grantedCoverUri: Uri? = null
 
     private val fileProviderAuthority: String get() = "$packageName.fileprovider"
@@ -319,11 +323,13 @@ class PlaybackService : Service() {
     private suspend fun refreshPlaybackControls() {
         val state = playbackController.state.value
         val media = currentMedia()
-        val content = notificationContent(media, coverCache.file(media))
+        val coverFile = coverCache.file(media)
+        val content = notificationContent(media, coverFile)
         val coverBitmap = coverBitmap(content.coverFile)
         mediaSession.setMetadata(mediaMetadata(content, coverUri(content.coverFile)))
         mediaSession.setPlaybackState(playbackState(state, content))
         startForeground(NOTIFICATION_ID, buildNotification(content, coverBitmap))
+        if (media != null && coverFile == null) requestSystemCoverRetry(media)
     }
 
     private fun currentMedia(): MediaFile? {
@@ -347,8 +353,23 @@ class PlaybackService : Service() {
      * 结果由 [NotificationCoverCache] 在下一次刷新时读到。
      */
     private fun requestSystemCover(media: MediaFile) {
+        coverRetry.started(media)
         systemCoverJob?.cancel()
-        systemCoverJob = stateScope.launch {
+        launchSystemCover(media)
+    }
+
+    /**
+     * 通知刷新发现当前媒体没有系统封面时补发一次生成；生成在跑、次数用尽或间隔不足时不补发，
+     * 补上的封面由下一次刷新上屏。
+     */
+    private fun requestSystemCoverRetry(media: MediaFile) {
+        val running = systemCoverJob?.isActive == true
+        if (coverRetry.allowsRetry(media, running)) launchSystemCover(media)
+    }
+
+    /** 生成在应用进程级范围执行，离开播放页不取消。 */
+    private fun launchSystemCover(media: MediaFile) {
+        systemCoverJob = systemCoverScope.launch {
             mediaPreview.systemCover(media)
             requestRefresh()
         }
