@@ -13,6 +13,7 @@ import com.cc3301.ccplayer.network.EncryptedCredentialStore
 import com.cc3301.ccplayer.network.NetworkSourceRepository
 import com.cc3301.ccplayer.network.RoutingMediaReads
 import com.cc3301.ccplayer.playback.SubtitleFonts
+import com.cc3301.ccplayer.playback.SystemCoverRequests
 import com.cc3301.ccplayer.settings.SettingsRepository
 import com.cc3301.ccplayer.smb.SmbJConnector
 import com.cc3301.ccplayer.smb.SmbLocation
@@ -46,6 +47,10 @@ class CcPlayerApplication : Application() {
     val subtitleFonts: SubtitleFonts by lazy { SubtitleFonts(this, diagnostics) }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    /** 系统媒体封面生成：任务与补发计数跟随进程，播放服务重建后仍然有效。 */
+    internal val systemCovers: SystemCoverRequests by lazy {
+        SystemCoverRequests(start = { task -> scope.launch { task() } })
+    }
 
     private val settings: SettingsRepository by lazy { SettingsRepository.create(this) }
 

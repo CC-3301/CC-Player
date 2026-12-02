@@ -76,7 +76,8 @@ class PlaybackService : Service() {
     private var appIconBitmap: Bitmap? = null
     private var coverBitmapPath: String? = null
     private var coverBitmap: Bitmap? = null
-    private var systemCoverJob: Job? = null
+    /** 系统媒体封面生成：任务与补发计数在进程级，服务重建后仍然有效。 */
+    private val systemCovers: SystemCoverRequests get() = (application as CcPlayerApplication).systemCovers
     private var grantedCoverUri: Uri? = null
 
     private val fileProviderAuthority: String get() = "$packageName.fileprovider"
@@ -183,16 +184,16 @@ class PlaybackService : Service() {
             }
         }
         stateScope.launch {
-            var coverRetryElapsed = 0L
+            var notPlayingElapsed = 0L
             while (isActive) {
                 delay(NOTIFICATION_REFRESH_INTERVAL_MILLIS)
                 if (notificationRefreshIntervalMillis(playbackController.state.value) != null) {
-                    coverRetryElapsed = 0L
+                    notPlayingElapsed = 0L
                     requestRefresh()
                 } else if (currentMedia() != null) {
-                    coverRetryElapsed += NOTIFICATION_REFRESH_INTERVAL_MILLIS
-                    if (coverRetryElapsed >= COVER_RETRY_INTERVAL_MILLIS) {
-                        coverRetryElapsed = 0L
+                    notPlayingElapsed += NOTIFICATION_REFRESH_INTERVAL_MILLIS
+                    if (notPlayingElapsed >= NOTIFICATION_NOT_PLAYING_REFRESH_INTERVAL_MILLIS) {
+                        notPlayingElapsed = 0L
                         requestRefresh()
                     }
                 }
@@ -319,11 +320,13 @@ class PlaybackService : Service() {
     private suspend fun refreshPlaybackControls() {
         val state = playbackController.state.value
         val media = currentMedia()
-        val content = notificationContent(media, coverCache.file(media))
+        val coverFile = coverCache.file(media)
+        val content = notificationContent(media, coverFile)
         val coverBitmap = coverBitmap(content.coverFile)
         mediaSession.setMetadata(mediaMetadata(content, coverUri(content.coverFile)))
         mediaSession.setPlaybackState(playbackState(state, content))
         startForeground(NOTIFICATION_ID, buildNotification(content, coverBitmap))
+        systemCoverRetryTarget(media, coverFile)?.let(::requestSystemCoverRetry)
     }
 
     private fun currentMedia(): MediaFile? {
@@ -342,16 +345,16 @@ class PlaybackService : Service() {
         )
     }
 
-    /**
-     * 换媒体时生成系统媒体封面：独立大图条目，排在列表首屏出图之后，生成完再刷新一次通知。
-     * 结果由 [NotificationCoverCache] 在下一次刷新时读到。
-     */
-    private fun requestSystemCover(media: MediaFile) {
-        systemCoverJob?.cancel()
-        systemCoverJob = stateScope.launch {
-            mediaPreview.systemCover(media)
-            requestRefresh()
-        }
+    /** 换媒体时生成系统媒体封面：独立大图条目，排在列表首屏出图之后。 */
+    private fun requestSystemCover(media: MediaFile) = systemCovers.switchTo(media) { generateSystemCover(media) }
+
+    /** 通知刷新发现当前媒体没有系统封面时补发一次生成，补上的封面由下一次刷新上屏。 */
+    private fun requestSystemCoverRetry(media: MediaFile) = systemCovers.claimRetry(media) { generateSystemCover(media) }
+
+    /** 生成走进程级范围，离开播放页不取消；跑完再刷新一次通知，服务已销毁时该刷新不产生副作用。 */
+    private suspend fun generateSystemCover(media: MediaFile) {
+        mediaPreview.systemCover(media)
+        requestRefresh()
     }
 
     /** 封面解码放到 IO 并按文件路径复用，换媒体时丢弃旧位图；系统封面已按 1024 上限落盘，不再降采样。 */
