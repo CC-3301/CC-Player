@@ -575,14 +575,16 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback, PlayerActions
                         if (playerVisible) {
                             BackHandler { handlePlayerBack() }
                         }
-                        // 会话事实由播放页 ViewModel 收集与组装；入口与来自设置的菜单事实在这一帧同步合入。
-                        val playerSession = playerScreen.session(
-                            entryPhase = openingHandover.phase,
-                            preparesInPage = openingHandover.preparesInPage,
+                        // 会话事实只在播放页 ViewModel 构造：宿主只下发方向与连播的取值。
+                        playerScreen.updateMenuFacts(
                             orientationMode = orientationMode,
                             orientationOverride = sessionOrientation.override,
                             screenOrientation = screenOrientation,
                             autoPlayNext = autoPlayNext,
+                        )
+                        val playerSession = playerScreen.session(
+                            entryPhase = openingHandover.phase,
+                            preparesInPage = openingHandover.preparesInPage,
                         )
                         val playerContent = playerScreen.content(coverFile = playerCover)
                         Box(modifier = Modifier.fillMaxSize()) {
