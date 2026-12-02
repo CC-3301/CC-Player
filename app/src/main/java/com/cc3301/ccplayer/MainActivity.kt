@@ -58,9 +58,10 @@ import com.cc3301.ccplayer.library.MediaPreviewSource
 import com.cc3301.ccplayer.library.mediaKindOf
 import com.cc3301.ccplayer.network.DataStoreBookmarkStore
 import com.cc3301.ccplayer.network.EncryptedCredentialStore
+import com.cc3301.ccplayer.network.LoopbackNetworkStreams
 import com.cc3301.ccplayer.network.NetworkSourceRepository
 import com.cc3301.ccplayer.network.NetworkStreams
-import com.cc3301.ccplayer.network.RoutingNetworkStreams
+import com.cc3301.ccplayer.network.ProtocolStreams
 import com.cc3301.ccplayer.network.SourceProtocol
 import com.cc3301.ccplayer.playback.OPEN_PLAYER_ACTION
 import com.cc3301.ccplayer.playback.PlaybackController
@@ -74,6 +75,7 @@ import com.cc3301.ccplayer.settings.SettingsRepository
 import com.cc3301.ccplayer.smb.SmbLocation
 import com.cc3301.ccplayer.smb.SmbLocator
 import com.cc3301.ccplayer.smb.SmbStreams
+import com.cc3301.ccplayer.streaming.LoopbackStreamServer
 import com.cc3301.ccplayer.streaming.StaleSourceDiscardPolicy
 import com.cc3301.ccplayer.ui.AppScreen
 import com.cc3301.ccplayer.ui.FailedEntryExit
@@ -782,12 +784,14 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback, PlayerActions
             store = DataStoreBookmarkStore.create(applicationContext),
             credentials = EncryptedCredentialStore.create(applicationContext),
         )
-        val webDavStreams = WebDavStreams(OkHttpWebDavTransport(), WebDavLocator(sources), diagnostics)
-        return RoutingNetworkStreams(
+        val smbServer = LoopbackStreamServer(diagnostics = diagnostics)
+        val webDavServer = LoopbackStreamServer(diagnostics = diagnostics)
+        val webDavStreams = WebDavStreams(OkHttpWebDavTransport(), WebDavLocator(sources), webDavServer)
+        return LoopbackNetworkStreams(
             mapOf(
-                SmbLocation.SCHEME to SmbStreams(smbSessions, SmbLocator(sources), diagnostics),
-                WebDavAddress.SCHEME_HTTP to webDavStreams,
-                WebDavAddress.SCHEME_HTTPS to webDavStreams,
+                SmbLocation.SCHEME to ProtocolStreams(SmbStreams(smbSessions, SmbLocator(sources)), smbServer),
+                WebDavAddress.SCHEME_HTTP to ProtocolStreams(webDavStreams, webDavServer),
+                WebDavAddress.SCHEME_HTTPS to ProtocolStreams(webDavStreams, webDavServer),
             ),
         )
     }

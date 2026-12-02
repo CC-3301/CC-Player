@@ -5,8 +5,11 @@ import com.cc3301.ccplayer.library.MediaSourceException
 import com.cc3301.ccplayer.network.BookmarkStore
 import com.cc3301.ccplayer.network.FakeBookmarkStore
 import com.cc3301.ccplayer.network.FakeCredentialStore
+import com.cc3301.ccplayer.network.LoopbackNetworkStreams
 import com.cc3301.ccplayer.network.NetworkBookmark
 import com.cc3301.ccplayer.network.NetworkSourceRepository
+import com.cc3301.ccplayer.network.NetworkStreams
+import com.cc3301.ccplayer.network.ProtocolStreams
 import com.cc3301.ccplayer.streaming.ByteSource
 import com.cc3301.ccplayer.streaming.LoopbackStreamServer
 import com.cc3301.ccplayer.streaming.httpRequest
@@ -55,7 +58,7 @@ private class GatedBookmarkStore : BookmarkStore {
 }
 
 /** 一次准备加一次试连：测试只关心试连结果时用。 */
-private suspend fun WebDavStreams.probeForTest(location: String) {
+private suspend fun NetworkStreams.probeForTest(location: String) {
     prepare(location).probe(location)
 }
 
@@ -63,7 +66,9 @@ class WebDavStreamsTest {
 
     private val transport = FakeWebDavTransport()
     private val sources = NetworkSourceRepository(FakeBookmarkStore(), FakeCredentialStore())
-    private val streams = WebDavStreams(transport, WebDavLocator(sources))
+    private val server = LoopbackStreamServer()
+    private val webDav = WebDavStreams(transport, WebDavLocator(sources), server)
+    private val streams = webDavStreams(webDav, server)
 
     private val root = "https://dav.example.com/remote.php/dav/files/cc"
     private val movie = "$root/电影.mkv"
@@ -73,6 +78,14 @@ class WebDavStreamsTest {
     fun tearDown() {
         streams.close()
     }
+
+    private fun webDavStreams(source: WebDavStreams, server: LoopbackStreamServer): NetworkStreams =
+        LoopbackNetworkStreams(
+            mapOf(
+                WebDavAddress.SCHEME_HTTP to ProtocolStreams(source, server),
+                WebDavAddress.SCHEME_HTTPS to ProtocolStreams(source, server),
+            ),
+        )
 
     private suspend fun addSource(url: String, username: String = "cc") {
         sources.add(NetworkBookmark.fromUrl(url, username)!!, password = "secret")
@@ -149,6 +162,7 @@ class WebDavStreamsTest {
         transport.addFile(movie, payload)
         httpRequest(streams.urlFor(movie))
 
+        streams.retain(setOf(movie))
         streams.retain(emptySet())
 
         awaitClosed(transport.handles.getValue(movie))
@@ -171,24 +185,23 @@ class WebDavStreamsTest {
     }
 
     @Test
-    fun `服务关闭后丢弃预置句柄，关闭落到一次性关源线程`() = runTest {
+    fun `服务关闭后探好的句柄落到一次性关源线程`() = runTest {
         addSource(root)
         transport.addFile(movie, payload)
-        val server = LoopbackStreamServer()
-        val closeable = WebDavStreams(transport, WebDavLocator(sources), server = server)
+        val closing = LoopbackStreamServer()
+        val closeable = WebDavStreams(transport, WebDavLocator(sources), closing)
+        val closeableStreams = webDavStreams(closeable, closing)
         try {
-            val owner = closeable.prepare(movie)
+            val owner = closeableStreams.prepare(movie)
+            // 服务已关闭：预置登记不再收下这条句柄，关闭走真实的派发路径。
+            closing.close()
             owner.probe(movie)
             val prepared = transport.handles.getValue(movie)
-
-            // 服务已关闭，丢弃走的是真实的派发路径。
-            server.close()
-            owner.discard()
 
             awaitClosed(prepared)
             assertEquals("关闭只在关源线程执行", "loopback-source-close-final", prepared.closedOn)
         } finally {
-            closeable.close()
+            closeableStreams.close()
         }
     }
 
@@ -241,6 +254,7 @@ class WebDavStreamsTest {
             assertFalse("取用那条线程被卡住", taking.isAlive)
         }
 
+        streams.retain(setOf(movie))
         streams.retain(emptySet())
         val deadline = System.nanoTime() + 5_000_000_000L
         while (System.nanoTime() < deadline && transport.handles.values.any { !it.closed }) {
@@ -253,14 +267,15 @@ class WebDavStreamsTest {
     fun `打开回来与作废并发时每条句柄恰好关一次`() = runBlocking {
         addSource(root)
         transport.addFile(movie, payload)
-        val server = LoopbackStreamServer()
-        val racy = WebDavStreams(transport, WebDavLocator(sources), server = server)
+        val racyServer = LoopbackStreamServer()
+        val racy = WebDavStreams(transport, WebDavLocator(sources), racyServer)
+        val racyStreams = webDavStreams(racy, racyServer)
         val rounds = 4_000
         try {
             // 两条常驻线程逐轮对齐起跑：作废与探测打开回来交错，覆盖「登记前后被作废」的窗口。
             val start = CyclicBarrier(2)
             val probed = CyclicBarrier(2)
-            val owners = Array(rounds) { racy.prepare(movie) }
+            val owners = Array(rounds) { racyStreams.prepare(movie) }
             val probing = Thread {
                 for (owner in owners) {
                     start.await()
@@ -283,13 +298,13 @@ class WebDavStreamsTest {
             assertFalse("作废那条线程被卡住", discarding.isAlive)
 
             // 关源串行：探针排在后面处理完，说明之前派发的关闭都已经执行。
-            drainCloser(server)
+            drainCloser(racyServer)
             assertTrue(
                 "每条句柄恰好关一次",
                 transport.allHandles.all { it.closeCount == 1 },
             )
         } finally {
-            racy.close()
+            racyStreams.close()
         }
     }
 
@@ -297,28 +312,30 @@ class WebDavStreamsTest {
     fun `同一实例上前一次准备作废不关后一次探好的句柄`() = runBlocking {
         addSource(root)
         transport.addFile(movie, payload)
-        val server = LoopbackStreamServer()
-        val shared = WebDavStreams(transport, WebDavLocator(sources), server = server)
+        val sharedServer = LoopbackStreamServer()
+        val shared = WebDavStreams(transport, WebDavLocator(sources), sharedServer)
+        val sharedStreams = webDavStreams(shared, sharedServer)
         try {
-            val first = shared.prepare(movie)
+            val first = sharedStreams.prepare(movie)
             first.probe(movie)
             val firstHandle = transport.handles.getValue(movie)
-            val second = shared.prepare(movie)
+            val second = sharedStreams.prepare(movie)
             second.probe(movie)
             val secondHandle = transport.handles.getValue(movie)
             awaitClosed(firstHandle)
 
             first.discard()
             // 关源串行：排在这次作废之后的探针被关掉，说明它前面的派发都已经处理完。
-            drainCloser(server)
+            drainCloser(sharedServer)
 
             assertFalse("后一次探好的句柄被前一次作废关掉了", secondHandle.closed)
-            httpRequest(shared.urlFor(movie))
+            httpRequest(sharedStreams.urlFor(movie))
             assertEquals("探测结果仍交给播放复用", 2, transport.openedSizes.size)
-            shared.retain(emptySet())
+            sharedStreams.retain(setOf(movie))
+            sharedStreams.retain(emptySet())
             awaitClosed(secondHandle)
         } finally {
-            shared.close()
+            sharedStreams.close()
         }
     }
 
@@ -326,12 +343,14 @@ class WebDavStreamsTest {
     fun `入口解析书签期间被作废，迟到回来的句柄不外借`() = runBlocking {
         val store = GatedBookmarkStore()
         val gatedSources = NetworkSourceRepository(store, FakeCredentialStore())
-        val gated = WebDavStreams(transport, WebDavLocator(gatedSources))
+        val gatedServer = LoopbackStreamServer()
+        val gated = WebDavStreams(transport, WebDavLocator(gatedSources), gatedServer)
+        val gatedStreams = webDavStreams(gated, gatedServer)
         try {
             gatedSources.add(NetworkBookmark.fromUrl(root, "cc")!!, password = "secret")
             transport.addFile(movie, payload)
             store.gate = true
-            val owner = gated.prepare(movie)
+            val owner = gatedStreams.prepare(movie)
             val probing = thread { runBlocking { owner.probe(movie) } }
             assertTrue("书签查询没有开始", store.entered.await(5, TimeUnit.SECONDS))
 
@@ -342,10 +361,10 @@ class WebDavStreamsTest {
 
             val opened = transport.handles.values.last()
             awaitClosed(opened)
-            httpRequest(gated.urlFor(movie))
+            httpRequest(gatedStreams.urlFor(movie))
             assertEquals("作废的句柄不外借，播放重新打开", 2, transport.openedSizes.size)
         } finally {
-            gated.close()
+            gatedStreams.close()
         }
     }
 

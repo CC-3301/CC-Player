@@ -1,18 +1,16 @@
 package com.cc3301.ccplayer.network
 
-import com.cc3301.ccplayer.library.MediaFailure
-import com.cc3301.ccplayer.library.MediaSourceException
-import com.cc3301.ccplayer.library.schemeOf
 import java.io.Closeable
 
 /**
  * 网络媒体播放接缝：把网络位置映到本机回环地址，播放核心只拿到本机地址。
  *
- * 各协议各自实现，与各自的文件树一一对应。
+ * 各协议各自实现打开与试连，句柄只由回环条目持有；保留集合的差集、协议分派与关源
+ * 都在 [LoopbackNetworkStreams] 一处收尾。
  */
 interface NetworkStreams : Closeable {
 
-    /** 登记一次准备，返回这次准备的所有权凭证；取消打开时用它只丢弃本次准备的句柄。 */
+    /** 登记回环条目与一次准备，返回这次准备的所有权凭证；取消打开时用它只丢弃本次准备的句柄。 */
     fun prepare(location: String): PreparedSource
 
     /** 位置对应的本机地址。 */
@@ -36,39 +34,4 @@ interface PreparedSource {
 
     /** 本次准备作废。 */
     fun discard()
-}
-
-/**
- * 位置按方案分派给各自的回环代理，分派规则与 [com.cc3301.ccplayer.library.RoutingMediaFileTree] 相同。
- */
-class RoutingNetworkStreams(private val streamsByScheme: Map<String, NetworkStreams>) : NetworkStreams {
-
-    /** 上一版保留集合：集合未变化时不动作，只处理被移出集合的位置。 */
-    private var retained: Set<String> = emptySet()
-
-    override fun prepare(location: String): PreparedSource = streamsFor(location).prepare(location)
-
-    override fun urlFor(location: String): String = streamsFor(location).urlFor(location)
-
-    /** 差集在路由层：只把被移出集合的位置交给它的协议，由协议关掉名下不在集合里的已就绪源。 */
-    override fun retain(locations: Set<String>) {
-        if (locations == retained) return
-        val dropped = retained - locations
-        retained = locations
-        dropped.forEach { location -> streamsFor(location).retain(locations) }
-    }
-
-    /** 同一个代理登记在多个方案下时只丢弃一次。 */
-    override fun discardByteSources() {
-        streamsByScheme.values.toSet().forEach { streams -> streams.discardByteSources() }
-    }
-
-    /** 同一个代理登记在多个方案下时只关一次。 */
-    override fun close() {
-        streamsByScheme.values.toSet().forEach { streams -> streams.close() }
-    }
-
-    private fun streamsFor(location: String): NetworkStreams =
-        streamsByScheme[schemeOf(location)]
-            ?: throw MediaSourceException(MediaFailure.NotFound, "没有能处理这个位置的网络源：$location")
 }
