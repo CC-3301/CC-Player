@@ -94,6 +94,7 @@ import com.cc3301.ccplayer.ui.OpeningHandover
 import com.cc3301.ccplayer.ui.PlaybackEntryOpener
 import com.cc3301.ccplayer.ui.PlayerActions
 import com.cc3301.ccplayer.ui.PlayerBackAction
+import com.cc3301.ccplayer.ui.PlayerHostMenuFacts
 import com.cc3301.ccplayer.ui.PlayerLevelControls
 import com.cc3301.ccplayer.ui.PlayerLoadingFacts
 import com.cc3301.ccplayer.ui.PlayerScreen
@@ -574,16 +575,16 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback, PlayerActions
                         if (playerVisible) {
                             BackHandler { handlePlayerBack() }
                         }
-                        // 会话事实只在播放页 ViewModel 构造：宿主只下发方向与连播的取值。
-                        playerScreen.updateMenuFacts(
-                            orientationMode = orientationMode,
-                            orientationOverride = sessionOrientation.override,
-                            screenOrientation = screenOrientation,
-                            autoPlayNext = autoPlayNext,
-                        )
+                        // 会话事实只在播放页 ViewModel 构造：入口阶段来自打开交接，方向与连播按当帧取值传入。
                         val playerSession = playerScreen.session(
                             entryPhase = openingHandover.phase,
                             preparesInPage = openingHandover.preparesInPage,
+                            host = PlayerHostMenuFacts(
+                                orientationMode = orientationMode,
+                                orientationOverride = sessionOrientation.override,
+                                screenOrientation = screenOrientation,
+                                autoPlayNext = autoPlayNext,
+                            ),
                         )
                         val playerContent = playerScreen.content(coverFile = playerCover)
                         Box(modifier = Modifier.fillMaxSize()) {
