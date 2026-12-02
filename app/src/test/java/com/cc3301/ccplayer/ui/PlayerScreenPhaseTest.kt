@@ -2,8 +2,10 @@ package com.cc3301.ccplayer.ui
 
 import com.cc3301.ccplayer.playback.PlaybackState
 import com.cc3301.ccplayer.settings.OrientationMode
+import com.cc3301.ccplayer.settings.SettingsRepository
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -368,29 +370,52 @@ class PlayerScreenPhaseTest {
     @Test
     fun `宿主按入口事实组装会话与阶段`() {
         val viewModel = PlayerScreenViewModel()
-        val ready = viewModel.session(
-            entryPhase = null,
-            preparesInPage = false,
-            orientationMode = OrientationMode.System,
-            orientationOverride = null,
-            screenOrientation = ScreenOrientation.Portrait,
-            autoPlayNext = false,
-        )
+        val ready = viewModel.session(entryPhase = null, preparesInPage = false)
         assertEquals(PlayerScreenPhase.Ready, ready.loading.phase)
         assertFalse(ready.loading.buffering)
         assertFalse(ready.loading.opening)
 
-        val preparing = viewModel.session(
-            entryPhase = EntryPhase.Preparing,
-            preparesInPage = true,
-            orientationMode = OrientationMode.System,
-            orientationOverride = null,
-            screenOrientation = ScreenOrientation.Portrait,
-            autoPlayNext = true,
-        )
+        val preparing = viewModel.session(entryPhase = EntryPhase.Preparing, preparesInPage = true)
         assertEquals(PlayerScreenPhase.Preparing, preparing.loading.phase)
         assertTrue(preparing.loading.buffering)
         assertTrue(preparing.loading.opening)
-        assertTrue(preparing.menu.autoPlayNext)
+    }
+
+    @Test
+    fun `宿主下发的方向与连播进入会话事实`() {
+        // 宿主只下发取值，会话事实由播放页 ViewModel 组装。
+        val viewModel = PlayerScreenViewModel()
+        viewModel.updateMenuFacts(
+            orientationMode = OrientationMode.FollowVideo,
+            orientationOverride = ScreenOrientation.Landscape,
+            screenOrientation = ScreenOrientation.Portrait,
+            autoPlayNext = false,
+        )
+
+        val menu = viewModel.session(entryPhase = null, preparesInPage = false).menu
+        assertEquals(OrientationMode.FollowVideo, menu.orientationMode)
+        assertEquals(ScreenOrientation.Landscape, menu.orientationOverride)
+        assertEquals(ScreenOrientation.Portrait, menu.screenOrientation)
+        assertFalse(menu.autoPlayNext)
+    }
+
+    @Test
+    fun `解绑后方向与连播回到默认`() {
+        // 离开播放页时不留上一次会话的转屏结果与连播开关。
+        val viewModel = PlayerScreenViewModel()
+        viewModel.updateMenuFacts(
+            orientationMode = OrientationMode.FollowVideo,
+            orientationOverride = ScreenOrientation.Landscape,
+            screenOrientation = ScreenOrientation.Landscape,
+            autoPlayNext = false,
+        )
+
+        viewModel.detach()
+
+        val menu = viewModel.session(entryPhase = null, preparesInPage = false).menu
+        assertEquals(SettingsRepository.DEFAULT_ORIENTATION_MODE, menu.orientationMode)
+        assertNull(menu.orientationOverride)
+        assertEquals(ScreenOrientation.Portrait, menu.screenOrientation)
+        assertEquals(SettingsRepository.DEFAULT_AUTO_PLAY_NEXT, menu.autoPlayNext)
     }
 }
