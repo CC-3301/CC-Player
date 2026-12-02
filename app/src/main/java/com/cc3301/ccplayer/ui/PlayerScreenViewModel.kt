@@ -157,6 +157,25 @@ class PlayerScreenViewModel : ViewModel() {
     }
 
     /**
+     * 宿主下发方向与连播：方向档位、本次转屏结果、屏幕方向与自动连播。
+     *
+     * 会话事实只在这里构造；宿主每帧下发取值，进播放页与播放中变更都在当帧生效。
+     */
+    fun updateMenuFacts(
+        orientationMode: OrientationMode,
+        orientationOverride: ScreenOrientation?,
+        screenOrientation: ScreenOrientation,
+        autoPlayNext: Boolean,
+    ) {
+        menuFacts = menuFacts.copy(
+            orientationMode = orientationMode,
+            orientationOverride = orientationOverride,
+            screenOrientation = screenOrientation,
+            autoPlayNext = autoPlayNext,
+        )
+    }
+
+    /**
      * 组装加载事实：阶段、缓冲与「打开是否已被控制层接手」由同一处派生，
      * 界面显示、控件可用性与返回决策共用同一份。
      */
@@ -177,15 +196,8 @@ class PlayerScreenViewModel : ViewModel() {
         ),
     )
 
-    /** 组装当前会话事实；入口事实与来自设置的菜单事实由界面在这一帧同步传入。 */
-    fun session(
-        entryPhase: EntryPhase?,
-        preparesInPage: Boolean,
-        orientationMode: OrientationMode,
-        orientationOverride: ScreenOrientation?,
-        screenOrientation: ScreenOrientation,
-        autoPlayNext: Boolean,
-    ): PlayerScreenState {
+    /** 组装当前会话事实；入口事实由宿主传入，其余取自这里收集与下发的取值。 */
+    fun session(entryPhase: EntryPhase?, preparesInPage: Boolean): PlayerScreenState {
         val media = currentMedia
         return PlayerScreenState(
             progress = PlayerProgressFacts(
@@ -199,17 +211,7 @@ class PlayerScreenViewModel : ViewModel() {
                 audioTarget = media != null && mediaKindOf(media.name) == MediaKind.Audio,
             ),
             loading = loading(entryPhase = entryPhase, preparesInPage = preparesInPage),
-            menu = PlayerMenuFacts(
-                decodeMode = menuFacts.decodeMode,
-                loopMode = menuFacts.loopMode,
-                orientationMode = orientationMode,
-                orientationOverride = orientationOverride,
-                screenOrientation = screenOrientation,
-                autoPlayNext = autoPlayNext,
-                sleepTimerState = menuFacts.sleepTimerState,
-                sleepTimerOption = menuFacts.sleepTimerOption,
-                subtitleSelection = menuFacts.subtitleSelection,
-            ),
+            menu = menuFacts,
         )
     }
 
@@ -226,7 +228,7 @@ class PlayerScreenViewModel : ViewModel() {
         surfacePresentationValue = controller.surfacePresentation.value
         picturePlacementValue = controller.picturePlacement.value
         videoDisplaySizeValue = controller.videoDisplaySize.value
-        menuFacts = PlayerMenuFacts(
+        menuFacts = menuFacts.copy(
             decodeMode = controller.decodeMode.value,
             loopMode = controller.loopMode.value,
             sleepTimerState = controller.sleepTimerState.value,
