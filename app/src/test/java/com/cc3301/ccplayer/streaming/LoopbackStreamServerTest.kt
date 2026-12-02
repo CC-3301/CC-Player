@@ -219,6 +219,74 @@ class LoopbackStreamServerTest {
     }
 
     @Test
+    fun `预置句柄由第一个请求接手，之后复用`() {
+        val prepared = RecordingByteSource(payload)
+
+        val installed = server.installPrepared(key, Any(), prepared)
+
+        assertTrue("流已登记，预置登记应该收下", installed.accepted)
+        assertNull(installed.replaced)
+        assertArrayEquals("探测留好的句柄交给播放", payload, httpRequest(url).body)
+        assertEquals("播放接手预置句柄，不再另建一条", 0, opened)
+    }
+
+    @Test
+    fun `归还路径不摘预置句柄`() {
+        val prepared = RecordingByteSource(payload)
+        server.installPrepared(key, Any(), prepared)
+
+        server.retain(emptySet())
+
+        assertFalse("探测预置的句柄不走归还路径", prepared.closed)
+    }
+
+    @Test
+    fun `作废只摘走自己登记的预置句柄`() {
+        val first = RecordingByteSource(payload)
+        val second = RecordingByteSource(payload)
+        server.installPrepared(key, "first", first)
+
+        assertNull("不是它登记的不动", server.takePrepared(key, "other"))
+        val replaced = server.installPrepared(key, "second", second).replaced
+
+        assertEquals("顶替掉的旧句柄交给调用方关", first, replaced)
+        assertEquals("摘走自己登记的那条", second, server.takePrepared(key, "second"))
+        assertNull("摘过之后没有第二条", server.takePrepared(key, "second"))
+    }
+
+    @Test
+    fun `陈旧标记摘下的预置句柄下一次请求重建`() {
+        val prepared = RecordingByteSource(payload)
+        server.installPrepared(key, Any(), prepared)
+
+        server.discardSources()
+
+        assertFalse("丢弃只打标记", prepared.closed)
+        assertArrayEquals(payload, httpRequest(url).body)
+        awaitCondition { prepared.closed }
+        assertEquals("下一次请求重新建源", 1, opened)
+    }
+
+    @Test
+    fun `服务关闭时预置句柄一并关闭`() {
+        val prepared = RecordingByteSource(payload)
+        server.installPrepared(key, Any(), prepared)
+
+        server.close()
+
+        assertTrue("服务关闭连预置句柄一起关", prepared.closed)
+    }
+
+    @Test
+    fun `服务关闭后预置登记不收下`() {
+        server.close()
+
+        val installed = server.installPrepared(key, Any(), RecordingByteSource(payload))
+
+        assertFalse("流已关闭，句柄交回调用方关", installed.accepted)
+    }
+
+    @Test
     fun `关闭与派发并发时不抛异常也不丢关闭`() {
         // 派发线程与关闭线程同时起跑：判已关闭与投递在同一临界区，不会投到已关的池上。
         val closed = AtomicInteger()
