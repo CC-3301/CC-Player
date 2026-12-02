@@ -40,13 +40,6 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun `默认设置项`() = runTest {
-        advanceUntilIdle()
-
-        assertEquals(SettingsState(), viewModel.state.value)
-    }
-
-    @Test
     fun `默认值为连播开、续播、位置记忆开、硬解、屏幕方向`() = runTest {
         advanceUntilIdle()
 

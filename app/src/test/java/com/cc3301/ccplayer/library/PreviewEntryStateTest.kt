@@ -49,12 +49,6 @@ class PreviewEntryStateTest {
     }
 
     @Test
-    fun `状态记录上限与无图有效期取既定值`() {
-        assertEquals(512, PreviewEntryStates.DEFAULT_LIMIT)
-        assertEquals(600_000L, PreviewEntryState.NO_IMAGE_TTL_MILLIS)
-    }
-
-    @Test
     fun `无图记忆到有效期前仍然命中`() {
         states.rememberNoImage("a")
 

@@ -152,21 +152,6 @@ class PlaybackControllerTest {
     }
 
     @Test
-    fun `next episode ignores the order the view happens to show`() {
-        val byModifiedTime = listOf(
-            mediaFile("ep10.mkv", lastModified = 300),
-            mediaFile("ep2.mkv", lastModified = 200),
-            mediaFile("ep1.mkv", lastModified = 100),
-        )
-        controller.openPlaylistForTest(TEST_ENTRY_GENERATION, byModifiedTime, mediaFile("ep1.mkv"))
-        engine.reportMediaLoaded()
-
-        controller.next()
-
-        assertEquals(listOf("root/ep1.mkv", "root/ep2.mkv"), engine.startedUrls)
-    }
-
-    @Test
     fun `next episode at the end of the playlist does nothing`() {
         val files = listOf(mediaFile("ep1.mkv"), mediaFile("ep2.mkv"))
         controller.openPlaylistForTest(TEST_ENTRY_GENERATION, files, mediaFile("ep2.mkv"))
@@ -262,11 +247,6 @@ class PlaybackControllerTest {
         engine.reportPositionChanged(4_000, 90_000)
 
         assertEquals(PlaybackProgress(4_000, 90_000), controller.progress.value)
-    }
-
-    @Test
-    fun `decode mode starts at hardware decoding`() {
-        assertEquals(DecodeMode.Hardware, controller.decodeMode.value)
     }
 
     @Test

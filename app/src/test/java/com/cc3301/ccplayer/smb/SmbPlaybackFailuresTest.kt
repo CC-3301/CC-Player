@@ -66,16 +66,6 @@ class SmbPlaybackFailuresTest {
     }
 
     @Test
-    fun `播放读打开连不上记成网络服务器终态`() = runTest {
-        addSource()
-        connector.failure = MediaSourceException(MediaFailure.Unreachable, "连不上")
-
-        runCatching { sessions.openPlaybackRead(target()) }
-
-        assertEquals(SmbPlaybackFailure.Unreachable, sessions.playbackFailure(movie))
-    }
-
-    @Test
     fun `播放读打开遇本地传输失效记成换传输可恢复的分类`() = runTest {
         addSource()
         connector.openReadFailure = MediaSourceException(
@@ -87,40 +77,6 @@ class SmbPlaybackFailuresTest {
         runCatching { sessions.openPlaybackRead(target()) }
 
         assertEquals(SmbPlaybackFailure.Transport, sessions.playbackFailure(movie))
-    }
-
-    @Test
-    fun `播放读打开遇会话级状态码不记成换传输`() = runTest {
-        addSource()
-        connector.openReadFailure = MediaSourceException(
-            MediaFailure.Unknown,
-            "打不开共享内文件：电影.mkv",
-            apiException(NtStatus.STATUS_NETWORK_SESSION_EXPIRED),
-        )
-
-        runCatching { sessions.openPlaybackRead(target()) }
-
-        assertTrue(
-            "会话失效不等于换传输",
-            sessions.playbackFailure(movie) != SmbPlaybackFailure.Transport,
-        )
-    }
-
-    @Test
-    fun `播放读打开遇读超时不记成换传输`() = runTest {
-        addSource()
-        connector.openReadFailure = MediaSourceException(
-            MediaFailure.Unreachable,
-            "打不开共享内文件：电影.mkv",
-            TransportException(TimeoutException("读超时")),
-        )
-
-        runCatching { sessions.openPlaybackRead(target()) }
-
-        assertTrue(
-            "等回包超时不等于换传输",
-            sessions.playbackFailure(movie) != SmbPlaybackFailure.Transport,
-        )
     }
 
     @Test

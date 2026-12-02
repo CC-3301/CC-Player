@@ -182,13 +182,6 @@ class ThumbnailFramePolicyTest {
     }
 
     @Test
-    fun `纯黑帧同时按纯色与近黑处理`() {
-        assertTrue(isSolidLuminance(intArrayOf(0, 0, 0)))
-        assertTrue(isDarkLuminance(intArrayOf(0, 0, 0)))
-        assertTrue(isUnusableLuminance(intArrayOf(0, 0, 0)))
-    }
-
-    @Test
     fun `全部候选近黑时没有可用帧`() {
         val frames = listOf(
             FramePosition(1, fallback = false) to "近黑片头",

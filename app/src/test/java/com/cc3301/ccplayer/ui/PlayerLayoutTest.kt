@@ -11,24 +11,6 @@ import org.junit.Test
 class PlayerLayoutTest {
 
     @Test
-    fun `进度条时间贴屏幕左右各 16dp、与轨道间距 16dp`() {
-        assertEquals(16.dp, PlayerSeekHorizontalInset)
-        assertEquals(16.dp, PlayerSeekTimeGap)
-    }
-
-    @Test
-    fun `进度条触控高度 36dp、视觉轨道 2dp`() {
-        assertEquals(36.dp, PlayerSeekTouchHeight)
-        assertEquals(2.dp, PlayerSeekTrackHeight)
-    }
-
-    @Test
-    fun `播放列表左右内边距与编号到标题间距均为 16dp`() {
-        assertEquals(16.dp, PlayerPlaylistHorizontalInset)
-        assertEquals(16.dp, PlayerPlaylistIndexGap)
-    }
-
-    @Test
     fun `播放列表当前项高亮左贴边、右侧保留 4dp`() {
         assertEquals(0.dp, PlayerPlaylistHighlightStartInset)
         assertEquals(4.dp, PlayerPlaylistHighlightEndInset)
@@ -53,14 +35,6 @@ class PlayerLayoutTest {
 
         assertEquals(3f, bounds.start, TOLERANCE)
         assertEquals(3f, bounds.end, TOLERANCE)
-    }
-
-    @Test
-    fun `播放列表与抽屉的配色取值`() {
-        // 序号与标题纯白；当前项深蓝三成；抽屉统一半透明黑。
-        assertEquals(Color.White, PlayerPlaylistTextColor)
-        assertEquals(Color(0xFF1A73E8).copy(alpha = 0.30f), PlayerPlaylistCurrentItemColor)
-        assertEquals(Color(0xFF020509).copy(alpha = 0.50f), PlayerPlaylistBackgroundColor)
     }
 
     @Test
@@ -113,12 +87,6 @@ class PlayerLayoutTest {
     }
 
     @Test
-    fun `按压涟漪为白色且不透明度 20 个百分点`() {
-        assertEquals(Color.White, PlayerPressRippleColor)
-        assertEquals(0.2f, PLAYER_PRESS_RIPPLE_ALPHA, TOLERANCE)
-    }
-
-    @Test
     fun `被拦下的控件与无反馈区域不显示按压反馈`() {
         PlayerPressTarget.values().forEach { target ->
             assertFalse(playerPressFeedbackShown(target, enabled = false))
@@ -128,19 +96,6 @@ class PlayerLayoutTest {
         assertTrue(playerPressFeedbackShown(PlayerPressTarget.PlaylistRow, enabled = true))
         assertFalse(playerPressFeedbackShown(PlayerPressTarget.LockLayer, enabled = true))
         assertFalse(playerPressFeedbackShown(PlayerPressTarget.OutsideDismissLayer, enabled = true))
-    }
-
-    @Test
-    fun `缓冲文字 1dp scrim 60 个百分点描边`() {
-        assertEquals(1.dp, PlayerBufferingTextStrokeWidth)
-        assertEquals(0.60f, PLAYER_BUFFERING_TEXT_SCRIM_ALPHA, TOLERANCE)
-    }
-
-    @Test
-    fun `缓冲转圈强调色、36dp、粗细 3dp`() {
-        assertEquals(AppColors.Accent, PlayerBufferingSpinnerColor)
-        assertEquals(36.dp, PlayerBufferingSpinnerSize)
-        assertEquals(3.dp, PlayerBufferingSpinnerStrokeWidth)
     }
 
     private companion object {

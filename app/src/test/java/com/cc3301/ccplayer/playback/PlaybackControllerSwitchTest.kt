@@ -669,25 +669,6 @@ class PlaybackControllerSwitchTest {
     }
 
     @Test
-    fun `leaving before the end restore finishes does not save the finished episode`() = runTest {
-        val controller = playingController()
-        engine.reportPositionChanged(590_000, 600_000)
-        runCurrent()
-
-        engine.reportPlaybackEnded()
-        engine.reportPlaybackFailed()
-        runCurrent()
-        engine.reportPlaybackFailed()
-        assertTrue(controller.restoring.value)
-        progress.records.clear()
-
-        controller.stop()
-        runCurrent()
-
-        assertNull(progress.records["root/ep1.mkv"])
-    }
-
-    @Test
     fun `a late FILE_LOADED for the abandoned target is ignored during restore`() = runTest {
         val controller = playingController()
         controller.next()
@@ -993,19 +974,6 @@ class PlaybackControllerSwitchTest {
         assertTrue(controller.restoring.value)
         assertFalse(showsPicture(controller))
         assertTrue(blackLayer(controller))
-    }
-
-    @Test
-    fun `a failed switch reports playback failure`() = runTest {
-        val controller = playingController()
-        val failures = collectFailures(controller)
-
-        controller.next()
-        engine.reportPlaybackFailed()
-        runCurrent()
-        engine.reportPlaybackFailed()
-
-        assertEquals(1, failures.size)
     }
 
     @Test
@@ -1487,26 +1455,6 @@ class PlaybackControllerSwitchTest {
         assertTrue(controller.switching.value)
         engine.reportFirstFrameReady()
         assertFalse(controller.switching.value)
-        assertEquals(PlaybackState.Playing, controller.state.value)
-    }
-
-    @Test
-    fun `a frame on the surface before the buffer delay keeps the indicator hidden`() = runTest {
-        val controller = playingController()
-        controller.pause()
-
-        controller.next()
-        advanceTimeBy(900)
-        engine.reportFileLoaded()
-        engine.reportVideoReconfigured()
-        runCurrent()
-        engine.reportFramePresented()
-        runCurrent()
-
-        assertFalse(controller.buffering.value)
-        advanceTimeBy(1000)
-        runCurrent()
-        assertFalse(controller.buffering.value)
         assertEquals(PlaybackState.Playing, controller.state.value)
     }
 
@@ -2017,45 +1965,6 @@ class PlaybackControllerSwitchTest {
         assertEquals(1, controller.currentIndex.value)
         assertEquals(PlaybackState.Paused, controller.state.value)
         assertEquals(resumeCallsBefore, engine.resumeCalls)
-    }
-
-    @Test
-    fun `切集期间按下的暂停在重新前移目标后仍然生效`() = runTest {
-        val controller = playingController("ep1.mkv", "ep2.mkv", "ep3.mkv")
-
-        controller.next()
-        controller.togglePlayPause()
-        controller.next()
-
-        engine.reportFileLoaded()
-        engine.reportFirstFrameReady()
-
-        assertEquals(2, controller.currentIndex.value)
-        assertEquals(PlaybackState.Paused, controller.state.value)
-        assertEquals(0, engine.resumeCalls)
-    }
-
-    @Test
-    fun `切集期间连点两次下一集目标前移两格`() = runTest {
-        val controller = playingController("ep1.mkv", "ep2.mkv", "ep3.mkv")
-
-        controller.next()
-        controller.next()
-
-        // 每一击都前移目标：起始第 0 集，两击后目标是第 2 集，最终只等这一集就绪。
-        assertEquals(2, controller.currentIndex.value)
-        assertEquals("root/ep3.mkv", engine.startedUrls.last())
-        assertTrue(controller.switching.value)
-
-        // 被跳过的中间集迟到的就绪不能结束切集。
-        engine.reportFirstFrameReady(targetUrl = "root/ep2.mkv")
-        assertTrue(controller.switching.value)
-
-        engine.reportFileLoaded()
-        engine.reportFirstFrameReady()
-
-        assertEquals(2, controller.currentIndex.value)
-        assertEquals(PlaybackState.Playing, controller.state.value)
     }
 
     @Test

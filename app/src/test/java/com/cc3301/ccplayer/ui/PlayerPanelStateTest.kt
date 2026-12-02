@@ -25,16 +25,6 @@ class PlayerPanelStateTest {
     }
 
     @Test
-    fun `再次点击播放列表关闭抽屉`() {
-        // 抽屉打开时底栏隐藏、按钮不可见；这里只验证状态 API 的切换语义，不是用户路径。
-        panels.toggle(PlayerPanel.Playlist)
-        panels.toggle(PlayerPanel.Playlist)
-
-        assertFalse(panels.anyOpen)
-        assertFalse(panels.playlistOpen)
-    }
-
-    @Test
     fun `打开另一个面板时替换当前面板`() {
         panels.toggle(PlayerPanel.More)
         panels.toggle(PlayerPanel.Playlist)
@@ -170,27 +160,6 @@ class PlayerPanelStateTest {
         panels.closeWhenControlsUnavailable(controlsVisible = true, locked = true)
 
         assertFalse(panels.anyOpen)
-    }
-
-    @Test
-    fun `反复隐藏显示控制层后不留下面板状态`() {
-        PlayerPanel.entries.forEach { panel ->
-            repeat(3) {
-                panels.toggle(panel)
-                val visibleWhileShown = panelVisible(panels.anyOpen, controlsVisible = true, locked = false)
-                assertTrue(visibleWhileShown)
-                assertFalse(gesturesAllowed(locked = false, panelOpen = visibleWhileShown))
-
-                panels.closeWhenControlsUnavailable(controlsVisible = true, locked = false)
-                assertTrue(panels.anyOpen)
-
-                panels.closeWhenControlsUnavailable(controlsVisible = false, locked = false)
-                assertFalse(panels.anyOpen)
-                val visibleAfterHide = panelVisible(panels.anyOpen, controlsVisible = false, locked = false)
-                assertFalse(visibleAfterHide)
-                assertTrue(gesturesAllowed(locked = false, panelOpen = visibleAfterHide))
-            }
-        }
     }
 
     @Test

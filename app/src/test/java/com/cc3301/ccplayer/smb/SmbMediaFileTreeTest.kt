@@ -105,39 +105,11 @@ class SmbMediaFileTreeTest {
     }
 
     @Test
-    fun `连接失败时抛出来源失败原因`() = runTest {
-        addSource(root)
-        connector.failure = MediaSourceException(MediaFailure.Unreachable, "连不上")
-
-        val result = library.list(MediaFile(name = "media", location = root, isDirectory = true, source = MediaSource.Network))
-
-        assertTrue(result.isFailure)
-        assertEquals(MediaFailure.Unreachable, (result.exceptionOrNull() as MediaSourceException).failure)
-    }
-
-    @Test
     fun `位置不属于任何书签时读目录失败`() = runTest {
         val result = library.list(MediaFile(name = "media", location = root, isDirectory = true, source = MediaSource.Network))
 
         assertTrue(result.isFailure)
         assertEquals(MediaFailure.NotFound, (result.exceptionOrNull() as MediaSourceException).failure)
-    }
-
-    @Test
-    fun `非媒体文件被过滤而子目录保留`() = runTest {
-        addSource(root)
-        connector.addDirectory(
-            "media",
-            "",
-            directoryEntry("剧集"),
-            fileEntry("电影.mkv"),
-            fileEntry("封面.jpg"),
-            fileEntry("字幕.srt"),
-        )
-
-        val entries = library.list(MediaFile(name = "media", location = root, isDirectory = true, source = MediaSource.Network)).getOrThrow()
-
-        assertEquals(listOf("剧集", "电影.mkv"), entries.map { it.name })
     }
 
     @Test

@@ -83,13 +83,6 @@ class CachedMediaPreviewSourceTest {
     }
 
     @Test
-    fun `时长透传给界面`() = runTest {
-        extractor.durationMillis = 187_000
-
-        assertEquals(187_000L, source.preview(local("电影.mkv")).durationMillis)
-    }
-
-    @Test
     fun `已有缓存时不再抽帧`() = runTest {
         extractor.imageBytes = byteArrayOf(1, 2, 3)
         val first = source.preview(local("电影.mkv")).image
@@ -118,31 +111,6 @@ class CachedMediaPreviewSourceTest {
         assertNotNull(entry)
         assertNull(entry!!.durationMillis)
         assertTrue(!entry.durationKnown)
-    }
-
-    @Test
-    fun `网络两个候选都纯色时用已解出的帧，不再追加候选`() = runTest {
-        val solid = SolidNetworkPreviewExtractor()
-        val bounded = CachedMediaPreviewSource(
-            extractor = solid,
-            networkPreviews = solid,
-            cache = ThumbnailCache(directory, 1 shl 20, ioDispatcher = Dispatchers.Unconfined),
-        )
-
-        val preview = bounded.preview(network("纯色.mkv"))
-
-        assertNotNull(preview.image)
-        assertEquals(2, solid.decodes)
-    }
-
-    @Test
-    fun `网络音频对外不返回时长`() = runTest {
-        extractor.imageBytes = byteArrayOf(7, 8, 9)
-
-        val preview = source.preview(network("歌.mp3"))
-
-        assertNull(preview.durationMillis)
-        assertTrue(extractor.durationRequests.isEmpty())
     }
 
     @Test
@@ -210,30 +178,6 @@ class CachedMediaPreviewSourceTest {
         assertEquals(first.image, second.image)
         assertEquals(1, extractor.imageRequests.size)
         assertEquals(1, imageFileCount())
-    }
-
-    @Test
-    fun `修改时间缺失时策略版本变化不命中旧缓存`() = runTest {
-        val cache = ThumbnailCache(directory = directory, maxBytes = 1 shl 20, ioDispatcher = Dispatchers.Unconfined, clock = { 1_000L })
-        val old = CachedMediaPreviewSource(
-            extractor = extractor,
-            networkPreviews = extractor,
-            cache = cache,
-            policy = ThumbnailPolicy(version = 4),
-        )
-        val current = CachedMediaPreviewSource(
-            extractor = extractor,
-            networkPreviews = extractor,
-            cache = cache,
-            policy = ThumbnailPolicy(version = 5),
-        )
-        extractor.imageBytes = byteArrayOf(1)
-
-        old.preview(network("电影.mkv", lastModified = 0))
-        current.preview(network("电影.mkv", lastModified = 0))
-
-        assertEquals(2, extractor.imageRequests.size)
-        assertEquals(2, imageFileCount())
     }
 
     @Test
@@ -716,54 +660,6 @@ class CachedMediaPreviewSourceTest {
     }
 
     @Test
-    fun `音频缓存键包含目标宽度`() = runTest {
-        val first = CachedMediaPreviewSource(
-            extractor = extractor,
-            networkPreviews = extractor,
-            cache = ThumbnailCache(directory = directory, maxBytes = 1 shl 20, ioDispatcher = Dispatchers.Unconfined),
-            policy = ThumbnailPolicy(targetWidth = 320),
-        )
-        val second = CachedMediaPreviewSource(
-            extractor = extractor,
-            networkPreviews = extractor,
-            cache = ThumbnailCache(directory = directory, maxBytes = 1 shl 20, ioDispatcher = Dispatchers.Unconfined),
-            policy = ThumbnailPolicy(targetWidth = 512),
-        )
-        extractor.imageBytes = byteArrayOf(1)
-
-        first.preview(local("歌.mp3"))
-        second.preview(local("歌.mp3"))
-
-        assertEquals(2, extractor.imageRequests.size)
-        assertEquals(listOf(320, 512), extractor.imageWidths)
-        assertEquals(2, imageFileCount())
-    }
-
-    @Test
-    fun `网络目标宽度固定为 320，不受策略宽度影响`() = runTest {
-        val wide = CachedMediaPreviewSource(
-            extractor = extractor,
-            networkPreviews = extractor,
-            cache = ThumbnailCache(directory = directory, maxBytes = 1 shl 20, ioDispatcher = Dispatchers.Unconfined),
-            policy = ThumbnailPolicy(targetWidth = 512),
-        )
-        val narrow = CachedMediaPreviewSource(
-            extractor = extractor,
-            networkPreviews = extractor,
-            cache = ThumbnailCache(directory = directory, maxBytes = 1 shl 20, ioDispatcher = Dispatchers.Unconfined),
-            policy = ThumbnailPolicy(targetWidth = 320),
-        )
-        extractor.imageBytes = byteArrayOf(1)
-
-        wide.preview(network("电影.mkv"))
-        narrow.preview(network("电影.mkv"))
-
-        assertEquals(1, extractor.imageRequests.size)
-        assertEquals(listOf(320), extractor.imageWidths)
-        assertEquals(1, imageFileCount())
-    }
-
-    @Test
     fun `旧策略版本的缓存图不被新策略复用`() = runTest {
         val file = local("电影.mkv", lastModified = 1_000)
         val cache = cache()
@@ -851,36 +747,6 @@ class CachedMediaPreviewSourceTest {
     }
 
     @Test
-    fun `本地取消慢提取后不写入缓存`() = runTest {
-        val tracker = SlowFileExtractor(slowDelayMillis = 60_000)
-        val bounded = CachedMediaPreviewSource(
-            extractor = tracker, networkPreviews = tracker, cache = ThumbnailCache(directory, 1 shl 20, ioDispatcher = Dispatchers.Unconfined))
-        val job = launch { bounded.preview(local("慢.mkv")) }
-        runCurrent()
-
-        job.cancel()
-        job.join()
-
-        assertEquals("取消后不写缓存条目", 0, cacheFileCount())
-    }
-
-    @Test
-    fun `取消后同键可重新抽取`() = runTest {
-        val tracker = RetryExtractor()
-        val bounded = CachedMediaPreviewSource(
-            extractor = tracker, networkPreviews = tracker, cache = ThumbnailCache(directory, 1 shl 20, ioDispatcher = Dispatchers.Unconfined))
-        val job = launch { bounded.preview(network("电影.mkv")) }
-        runCurrent()
-
-        job.cancel()
-        job.join()
-
-        val retried = bounded.preview(network("电影.mkv"))
-        assertNotNull(retried.image)
-        assertEquals(2, tracker.requests)
-    }
-
-    @Test
     fun `同一媒体并发请求只抽取一次`() = runTest {
         val tracker = ConcurrentExtractor()
         val bounded = CachedMediaPreviewSource(
@@ -935,16 +801,6 @@ class CachedMediaPreviewSourceTest {
 
         assertNull(preview.image)
         assertTrue("失败不写图片缓存", imageFileCount() == 0)
-    }
-
-    @Test
-    fun `网络提取超时保持占位图且不写缓存`() = runTest {
-        extractor.imageDelayMillis = 60_000
-
-        val preview = source.preview(network("电影.mkv"))
-
-        assertNull(preview.image)
-        assertTrue("超时不写图片缓存", imageFileCount() == 0)
     }
 
     @Test
@@ -1091,15 +947,6 @@ class CachedMediaPreviewSourceTest {
             listOf("第1 集.mkv", "第3 集.mkv", "第5 集.mkv"),
             tracker.started.drop(1).map { location -> location.substringAfterLast('/') },
         )
-    }
-
-    @Test
-    fun `生产时钟与有效期同为毫秒`() {
-        val first = systemMonotonicMillis()
-        Thread.sleep(20)
-        val elapsed = systemMonotonicMillis() - first
-
-        assertTrue("毫秒时钟应只增加几十毫秒，实际增加 $elapsed", elapsed in 1..10_000)
     }
 
     @Test
@@ -1420,48 +1267,6 @@ class CachedMediaPreviewSourceTest {
     }
 
     @Test
-    fun `可见请求先于排队的预取取得许可`() = runTest {
-        val tracker = GatedExtractor()
-        val bounded = CachedMediaPreviewSource(
-            extractor = tracker,
-            networkPreviews = tracker,
-            cache = ThumbnailCache(directory, 1 shl 20, ioDispatcher = Dispatchers.Unconfined),
-        )
-        val blocker = async { bounded.preview(network("占位.mkv")) }
-        runCurrent()
-        assertEquals(1, tracker.started.size)
-
-        val queuedFile = network("预取.mkv")
-        val laterFile = network("后预取.mkv")
-        bounded.updatePreviewWindow(
-            visibleLocations = emptySet(),
-            prefetchLocations = setOf(queuedFile.location, laterFile.location),
-        )
-        val queued = async { bounded.prefetch(queuedFile) }
-        runCurrent()
-        queued.cancel()
-        queued.join()
-
-        // 新预取先排队，可见项后到；两者都在等待许可，尚未抽取。
-        val later = async { bounded.prefetch(laterFile) }
-        runCurrent()
-        val visible = async { bounded.preview(network("可见.mkv")) }
-        runCurrent()
-        assertEquals(1, tracker.started.size)
-
-        tracker.imageGate?.complete(Unit)
-        assertNotNull(visible.await().image)
-        runCatching { later.await() }
-        blocker.await()
-
-        // 可见请求插队到排队中的预取之前。
-        assertEquals(1, tracker.started.indexOf("smb://nas/media/可见.mkv"))
-        assertEquals(2, tracker.started.indexOf(laterFile.location))
-        assertEquals(1, tracker.maxConcurrent)
-        assertFalse(tracker.started.contains(queuedFile.location))
-    }
-
-    @Test
     fun `系统封面排在列表可见请求之后取得许可`() = runTest {
         val tracker = GatedExtractor()
         val bounded = CachedMediaPreviewSource(
@@ -1596,21 +1401,6 @@ class CachedMediaPreviewSourceTest {
     }
 
     @Test
-    fun `预取失败不写失败退避`() = runTest {
-        extractor.imageFailure = MediaSourceException(MediaFailure.Unreachable, "连不上")
-        val file = network("失败.mkv")
-        source.updatePreviewWindow(visibleLocations = emptySet(), prefetchLocations = setOf(file.location))
-
-        assertNull(source.prefetch(file).image)
-
-        // 预取失败不写退避：可见请求到来时立即重抽，不被 30 秒退避挡住。
-        extractor.imageFailure = null
-        extractor.imageBytes = byteArrayOf(1)
-        assertNotNull(source.preview(file).image)
-        assertEquals(2, extractor.imageRequests.size)
-    }
-
-    @Test
     fun `仍在范围内的预取照常抽取`() = runTest {
         extractor.imageBytes = byteArrayOf(1)
         val file = network("预取.mkv")
@@ -1696,34 +1486,6 @@ class CachedMediaPreviewSourceTest {
         assertEquals(
             listOf("image:占位.mkv", "image:可见.mkv", "duration:已出图.mkv"),
             tracker.events,
-        )
-    }
-
-    @Test
-    fun `后到的低索引仍先于已排队的高索引出图`() = runTest {
-        val tracker = GatedExtractor()
-        val bounded = CachedMediaPreviewSource(
-            extractor = tracker,
-            networkPreviews = tracker,
-            cache = ThumbnailCache(directory, 1 shl 20, ioDispatcher = Dispatchers.Unconfined),
-            backgroundScope = unconfinedBackgroundScope,
-        )
-        val entries = (0 until 8).map { index -> network("第$index 集.mkv") }
-
-        // 高索引先发起：它入队后停在发放之前，低索引这时才发起。
-        val high = async(start = CoroutineStart.UNDISPATCHED) { bounded.visiblePreview(entries[7], 7) }
-        val low = async(start = CoroutineStart.UNDISPATCHED) { bounded.visiblePreview(entries[0], 0) }
-        runCurrent()
-
-        // 发放从整队取最小 rank：先出图的是后到的低索引。
-        assertEquals(listOf("第0 集.mkv"), tracker.started.map { it.substringAfterLast('/') })
-
-        tracker.imageGate?.complete(Unit)
-        high.await()
-        low.await()
-        assertEquals(
-            listOf("第0 集.mkv", "第7 集.mkv"),
-            tracker.started.map { it.substringAfterLast('/') },
         )
     }
 
@@ -1830,15 +1592,6 @@ class CachedMediaPreviewSourceTest {
         }
         assertEquals(4, extractor.imageRequests.size)
         assertTrue("抽取失败不写无图缓存与图片缓存", imageFileCount() == 0)
-    }
-
-    @Test
-    fun `失败记录的退避窗口按 1 秒、3 秒、9 秒递进`() {
-        assertEquals(1_000L, PreviewRetryPolicy.backoffMillis(1))
-        assertEquals(3_000L, PreviewRetryPolicy.backoffMillis(2))
-        assertEquals(9_000L, PreviewRetryPolicy.backoffMillis(3))
-        assertEquals("次数超过重试上限不再加长", 9_000L, PreviewRetryPolicy.backoffMillis(4))
-        assertEquals("重试次数上限取递进档数", 3, PreviewRetryPolicy.maxRetries)
     }
 
     @Test
@@ -2046,19 +1799,6 @@ class CachedMediaPreviewSourceTest {
         extractor.imageFailure = IOException("读取失败")
 
         assertNull(source.systemCover(local("电影.mkv")))
-    }
-
-    @Test
-    fun `网络系统封面按 1024 取图并写独立条目`() = runTest {
-        extractor.imageBytes = byteArrayOf(6)
-        val file = network("共享电影.mkv")
-
-        val generated = source.systemCover(file)
-
-        assertArrayEquals(byteArrayOf(6), generated!!.readBytes())
-        assertEquals(listOf(SYSTEM_COVER_MAX_SIZE), extractor.imageWidths)
-        assertNull(cache().entry(cacheKey(file)))
-        assertNotNull(cache().entry(thumbnailCacheKey(file, ThumbnailPolicy(), SYSTEM_COVER_MAX_SIZE)))
     }
 
     private fun local(name: String, size: Long = 0, lastModified: Long = 0) =

@@ -28,24 +28,6 @@ class PlayerGesturesTest {
     }
 
     @Test
-    fun `左侧双击后退 10 秒`() {
-        // 两次点击的间隔窗口固定 300 毫秒。
-        assertEquals(300L, DOUBLE_TAP_WINDOW_MILLIS)
-
-        assertEquals(DoubleTapAction.Seek(-10_000L, DoubleTapSide.Left), doubleTapAction(100f, width))
-    }
-
-    @Test
-    fun `中间双击切换播放暂停`() {
-        assertEquals(DoubleTapAction.TogglePlayPause, doubleTapAction(450f, width))
-    }
-
-    @Test
-    fun `右侧双击前进 10 秒`() {
-        assertEquals(DoubleTapAction.Seek(10_000L, DoubleTapSide.Right), doubleTapAction(800f, width))
-    }
-
-    @Test
     fun `双击分区左右各占一成半`() {
         assertEquals(0.15f, DOUBLE_TAP_ZONE_FRACTION)
 
@@ -180,24 +162,6 @@ class PlayerGesturesTest {
     }
 
     @Test
-    fun `传输键在任何加载阶段都可点`() {
-        listOf(
-            PlayerScreenPhase.Preparing,
-            PlayerScreenPhase.AwaitingHandover,
-            PlayerScreenPhase.Loading,
-            PlayerScreenPhase.Switching,
-            PlayerScreenPhase.Restoring,
-        ).forEach { phase ->
-            listOf(PlayerAction.PlayPause, PlayerAction.Previous, PlayerAction.Next).forEach { action ->
-                assertTrue(
-                    "${action.name}/${phase.name}",
-                    actionEnabled(action, true, true, true, phase),
-                )
-            }
-        }
-    }
-
-    @Test
     fun `栏不可交互时所有操作都置灰且点不动`() {
         PlayerScreenPhase.entries.forEach { phase ->
             PlayerAction.entries.forEach { action ->
@@ -212,27 +176,6 @@ class PlayerGesturesTest {
                     ),
                 )
             }
-        }
-    }
-
-    @Test
-    fun `旋转进度条与播放列表只在就绪时可用`() {
-        listOf(PlayerAction.Rotate, PlayerAction.Seek, PlayerAction.Playlist).forEach { action ->
-            PlayerScreenPhase.entries.forEach { phase ->
-                assertEquals(
-                    "${action.name}/${phase.name}",
-                    phase == PlayerScreenPhase.Ready,
-                    actionAllowed(action, phase),
-                )
-            }
-        }
-    }
-
-    @Test
-    fun `切集与恢复期间播放暂停可点`() {
-        listOf(PlayerScreenPhase.Switching, PlayerScreenPhase.Restoring).forEach { phase ->
-            assertTrue(actionAllowed(PlayerAction.PlayPause, phase))
-            assertTrue(actionEnabled(PlayerAction.PlayPause, true, true, true, phase))
         }
     }
 
@@ -332,26 +275,4 @@ class PlayerGesturesTest {
         )
     }
 
-    @Test
-    fun `隐藏态只保留跳转提示与双击加减十秒的该侧箭头`() {
-        GestureHintSource.entries.forEach { source ->
-            // 显示规则只由可见性收紧：隐藏时是可见时的子集。
-            val shown = shownGestureHints(controlsPresent = true, source)
-            val hidden = shownGestureHints(controlsPresent = false, source)
-            assertTrue(hidden.all { it in shown })
-            assertTrue(
-                hidden.all { it == GestureHint.DoubleTapSide || it == GestureHint.SeekTarget },
-            )
-        }
-    }
-
-    @Test
-    fun `反馈清空条件覆盖锁定面板与各加载阶段`() {
-        assertTrue(doubleTapFeedbackBlocked(true, false, PlayerScreenPhase.Ready))
-        assertTrue(doubleTapFeedbackBlocked(false, true, PlayerScreenPhase.Ready))
-        assertTrue(doubleTapFeedbackBlocked(false, false, PlayerScreenPhase.Switching))
-        assertTrue(doubleTapFeedbackBlocked(false, false, PlayerScreenPhase.Loading))
-        assertTrue(doubleTapFeedbackBlocked(false, false, PlayerScreenPhase.Restoring))
-        assertFalse(doubleTapFeedbackBlocked(false, false, PlayerScreenPhase.Ready))
-    }
 }

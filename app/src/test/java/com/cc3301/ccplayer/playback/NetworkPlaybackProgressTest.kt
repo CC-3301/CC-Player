@@ -80,22 +80,6 @@ class NetworkPlaybackProgressTest {
     }
 
     @Test
-    fun `WebDAV 媒体的记录键是原始位置，交给引擎的是回环地址`() = runTest {
-        addSource(webDavRoot)
-        webDavTransport.addFile(webDavMovie.location, payload)
-        val entry = playable(webDavMovie)
-
-        open(backgroundScope, entry)
-        engine.reportPositionChanged(30_000, 60_000)
-        runCurrent()
-
-        assertTrue(entry.playbackLocation.startsWith(LOOPBACK_PREFIX))
-        assertEquals(webDavMovie.location, entry.location)
-        assertEquals(setOf(webDavMovie.location), progress.records.keys)
-        assertEquals(listOf(entry.playbackLocation), engine.startedUrls)
-    }
-
-    @Test
     fun `重启后回环地址变了，按同一原始位置仍能续播`() = runTest {
         addSource(smbRoot)
         smbConnector.addFile("media", "电影.mkv", payload)

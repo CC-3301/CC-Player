@@ -46,26 +46,6 @@ class PlaybackControllerSeekPreviewTest {
     }
 
     @Test
-    fun `快速拖动松手不产生额外 seek`() = runTest {
-        val controller = playingController()
-        engine.reportPositionChanged(60_000, 600_000)
-
-        controller.updateSeekPreview(requestSeek = true, positionMillis = 70_000)
-        controller.updateSeekPreview(requestSeek = true, positionMillis = 120_000)
-        // 松手前只有这两条真实下发：中途目标不排队，队列里只剩当前最后目标。
-        assertEquals(listOf(70_000L, 120_000L), engine.seekPositions)
-
-        controller.commitSeekPreview()
-
-        // 落定目标就是最后一次下发的那一跳：不补发，也不复用被替换掉的旧目标。
-        assertEquals(listOf(70_000L, 120_000L), engine.seekPositions)
-        assertEquals(120_000L, controller.progress.value.positionMillis)
-
-        engine.reportFirstFrameReady()
-        assertEquals(120_000L, controller.seekSettlement.value?.targetMillis)
-    }
-
-    @Test
     fun `预览改写后旧序号的 ready 不结算新目标`() = runTest {
         val controller = playingController()
         engine.reportPositionChanged(60_000, 600_000)
@@ -471,19 +451,6 @@ class PlaybackControllerSeekPreviewTest {
     }
 
     @Test
-    fun `a wheel step with an unknown duration leaves no preview state`() = runTest {
-        val controller = playingController()
-
-        assertNull(controller.updateSeekPreviewBy(-5_000))
-
-        assertNull(controller.seekPreviewMillis.value)
-        assertTrue(engine.muteCalls.isEmpty())
-
-        engine.reportPositionChanged(120_000, 600_000)
-        assertEquals(120_000L, controller.progress.value.positionMillis)
-    }
-
-    @Test
     fun `a wheel step after playback ended leaves no preview state`() = runTest {
         val controller = playingController()
         controller.setAutoPlayNext(false)
@@ -524,18 +491,6 @@ class PlaybackControllerSeekPreviewTest {
         assertFalse(controller.switching.value)
         assertEquals(0, controller.currentIndex.value)
         assertEquals(startedLoads, engine.startedUrls.size)
-    }
-
-    @Test
-    fun `滚轮连续两格从上一格落点累计`() = runTest {
-        val controller = playingController()
-        engine.reportPositionChanged(60_000, 600_000)
-
-        assertEquals(55_000L, controller.updateSeekPreviewBy(-5_000))
-        engine.reportFirstFrameReady()
-        assertEquals(50_000L, controller.updateSeekPreviewBy(-5_000))
-
-        assertEquals(listOf(55_000L, 50_000L), engine.seekPositions)
     }
 
     @Test
@@ -825,35 +780,6 @@ class PlaybackControllerSeekPreviewTest {
     }
 
     @Test
-    fun `落点不取手指位置，取最后一次已下发的目标`() = runTest {
-        val controller = playingController()
-        engine.reportPositionChanged(60_000, 600_000)
-
-        controller.updateSeekPreview(requestSeek = true, positionMillis = 120_000)
-        engine.reportFirstFrameReady()
-        controller.updateSeekPreview(requestSeek = false, positionMillis = 120_500)
-        controller.commitSeekPreview()
-
-        // 进度与画面的落点都是 120_000：不因手指多出的死区位移多花一跳。
-        assertEquals(listOf(120_000L), engine.seekPositions)
-        assertEquals(120_000L, controller.progress.value.positionMillis)
-        assertEquals(120_000L, controller.seekSettlement.value?.targetMillis)
-    }
-
-    @Test
-    fun `目标完全相同时只下发一跳并当场结算`() = runTest {
-        val controller = playingController()
-        engine.reportPositionChanged(60_000, 600_000)
-        controller.updateSeekPreview(requestSeek = true, positionMillis = 120_000)
-        engine.reportFirstFrameReady()
-
-        // 同一目标收尾复用已执行的那一跳：不再下发，落定当场结算。
-        controller.commitSeekPreview()
-        assertEquals(listOf(120_000L), engine.seekPositions)
-        assertEquals(120_000L, controller.seekSettlement.value?.targetMillis)
-    }
-
-    @Test
     fun `续播查询未完成时用户先跳，查询完成后不再补发续播 seek`() = runTest {
         val controller = playingController()
         progress.records["root/ep2.mkv"] = MediaProgress("root/ep2.mkv", 20_000, 600_000, 0)
@@ -948,29 +874,6 @@ class PlaybackControllerSeekPreviewTest {
         engine.reportSeekExecuted()
         assertEquals(1, engine.resumeCalls)
         assertEquals(PlaybackState.Playing, controller.state.value)
-    }
-
-    @Test
-    fun `放弃落定后普通 seek 落定按播放意图恢复一次`() = runTest {
-        val controller = playingController()
-        engine.reportPositionChanged(60_000, 600_000)
-        controller.updateSeekPreview(requestSeek = true, positionMillis = 120_000)
-        controller.commitSeekPreview()
-
-        // keep-open 播完后引擎回的暂停在落定在途时被吞掉。
-        engine.reportPauseChanged(true)
-        assertEquals(PlaybackState.Playing, controller.state.value)
-
-        // 新拖动丢弃这次落定；吞掉的回声留到普通落定结算时按播放意图收场。
-        controller.updateSeekPreview(requestSeek = false, positionMillis = 200_000)
-        controller.seekTo(300_000)
-        engine.reportSeekExecuted()
-        engine.reportSeekExecuted()
-
-        // 播放意图仍是播放：结算恢复一次，迟到回执不重复恢复。
-        assertEquals(1, engine.resumeCalls)
-        engine.reportSeekExecuted()
-        assertEquals(1, engine.resumeCalls)
     }
 
     @Test

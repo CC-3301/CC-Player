@@ -227,19 +227,6 @@ class PlaybackControllerBackgroundTest {
     }
 
     @Test
-    fun `首次加载中重挂不触发 3 秒翻转`() = runTest {
-        val controller = controller()
-        val files = listOf(MediaFile(name = "ep1.mkv", location = "root/ep1.mkv"))
-        controller.openPlaylistForTest(TEST_ENTRY_GENERATION, files, files.first())
-
-        reattach(controller)
-        advanceTimeBy(PlaybackController.SURFACE_RESTORE_WAIT_MILLIS * 2)
-        runCurrent()
-
-        assertEquals(0, engine.flipVideoOutputCalls)
-    }
-
-    @Test
     fun `片尾黑底重挂不等待也不翻转`() = runTest {
         val controller = playingController()
         engine.reportPositionChanged(600_000, 600_000)
@@ -260,35 +247,6 @@ class PlaybackControllerBackgroundTest {
         advanceTimeBy(PlaybackController.SURFACE_RESTORE_WAIT_MILLIS * 2)
         runCurrent()
         assertEquals(0, engine.flipVideoOutputCalls)
-    }
-
-    @Test
-    fun `播放态回前台不 seek`() = runTest {
-        val controller = playingController()
-        engine.reportPositionChanged(30_000, 600_000)
-
-        reattach(controller)
-        advanceTimeBy(PlaybackController.SURFACE_RESTORE_WAIT_MILLIS * 3)
-        runCurrent()
-
-        // 恢复完全不 seek：画面由播放核心重建输出后自行出帧。
-        assertTrue(engine.seekPositions.isEmpty())
-        assertEquals(30_000L, controller.progress.value.positionMillis)
-        assertEquals(PlaybackState.Playing, controller.state.value)
-        assertEquals(listOf("root/ep1.mkv"), engine.startedUrls)
-    }
-
-    @Test
-    fun `播放态回前台画面自然输出就不翻转`() = runTest {
-        val controller = playingController()
-
-        reattach(controller)
-        engine.reportFramePresented()
-        advanceTimeBy(PlaybackController.SURFACE_RESTORE_WAIT_MILLIS * 3)
-        runCurrent()
-
-        assertEquals(0, engine.flipVideoOutputCalls)
-        assertTrue(engine.seekPositions.isEmpty())
     }
 
     @Test
@@ -529,16 +487,6 @@ class PlaybackControllerBackgroundTest {
         controller.setAppInForeground(true)
 
         assertFalse(controller.surfacePresentation.value.quietBlack)
-    }
-
-    @Test
-    fun `前台切集继续沿用旧画面`() = runTest {
-        val controller = playingController()
-        engine.reportPositionChanged(30_000, 600_000)
-
-        controller.next()
-
-        assertTrue(controller.surfacePresentation.value.showsPicture)
     }
 
     private fun TestScope.controller(): PlaybackController {

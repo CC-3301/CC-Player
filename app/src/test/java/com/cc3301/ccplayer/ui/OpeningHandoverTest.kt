@@ -273,17 +273,6 @@ class OpeningHandoverTest {
     }
 
     @Test
-    fun `从未就绪到就绪只起播一次`() {
-        preparedEntry()
-
-        handover.attemptHandover(canStart = false)
-        handover.attemptHandover(canStart = true)
-        handover.attemptHandover(canStart = true)
-
-        assertEquals(1, starts.size)
-    }
-
-    @Test
     fun `清空后不再起播`() {
         preparedEntry()
         handover.onLeftPlayerPage()

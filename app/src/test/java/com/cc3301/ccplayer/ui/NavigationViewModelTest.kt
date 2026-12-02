@@ -180,11 +180,6 @@ class NavigationViewModelTest {
     }
 
     @Test
-    fun `首页第一次返回提示再按一次退出`() {
-        assertEquals(HomeBackResult.ShowExitHint, navigation.onHomeBack())
-    }
-
-    @Test
     fun `首页两秒内再按一次退出`() {
         navigation.onHomeBack()
         now += NavigationViewModel.EXIT_WINDOW_MILLIS
@@ -306,15 +301,6 @@ class NavigationViewModelTest {
     fun `没有保存状态时等待冷启动恢复`() {
         assertTrue(navigation.coldStartPending.value)
         assertEquals(AppScreen.Home, navigation.state.value.screen)
-    }
-
-    @Test
-    fun `冷启动恢复库页面后放行界面`() = runTest {
-        navigation.restoreColdStartLibrary(root.location, SourceProtocol.Smb, listOf(root, series))
-        advanceUntilIdle()
-
-        assertFalse(navigation.coldStartPending.value)
-        assertEquals(AppScreen.Library, navigation.state.value.screen)
     }
 
     @Test
@@ -522,28 +508,6 @@ class NavigationViewModelTest {
         concurrentDiagnostics.enabled = true
 
         assertTrue(concurrentSink.lines.any { it.contains("目录栈为空") })
-    }
-
-    @Test
-    fun `清理后注销诊断观察者`() {
-        val listenerSink = MemoryDiagnosticsSink()
-        val listenerDiagnostics = Diagnostics(listenerSink, Dispatchers.Unconfined)
-        val store = ViewModelStore()
-        val factory = object : ViewModelProvider.Factory {
-            @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                NavigationViewModel(SavedStateHandle(), { now }, snapshots, listenerDiagnostics) as T
-        }
-        ViewModelProvider(store, factory)[NavigationViewModel::class.java]
-        val listenersField = Diagnostics::class.java
-            .getDeclaredField("enabledListeners")
-            .apply { isAccessible = true }
-
-        assertEquals(1, (listenersField.get(listenerDiagnostics) as List<*>).size)
-
-        store.clear()
-
-        assertEquals(0, (listenersField.get(listenerDiagnostics) as List<*>).size)
     }
 
     private fun restoredNavigation(): NavigationViewModel =

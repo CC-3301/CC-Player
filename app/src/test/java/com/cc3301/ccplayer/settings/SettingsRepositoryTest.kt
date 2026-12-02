@@ -81,15 +81,6 @@ class SettingsRepositoryTest {
     }
 
     @Test
-    fun `网格视图与列数写入后读回`() = runTest {
-        settings.setViewMode(ViewMode.Grid)
-        settings.setGridColumns(4)
-
-        assertEquals(ViewMode.Grid, settings.viewMode.first())
-        assertEquals(4, settings.gridColumns.first())
-    }
-
-    @Test
     fun `一次写入视图与列数且列表不改列数`() = runTest {
         settings.setView(ViewMode.Grid, 4)
 

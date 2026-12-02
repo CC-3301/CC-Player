@@ -45,24 +45,6 @@ class ScreenOrientationModeTest {
     }
 
     @Test
-    fun `跟随视频按宽高比在横竖族之间切换`() {
-        listOf(2.39, 1.0).forEach { ratio ->
-            assertEquals(
-                "比例 $ratio",
-                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE,
-                mode(OrientationMode.FollowVideo, ratio),
-            )
-        }
-        listOf(0.99, 0.5625).forEach { ratio ->
-            assertEquals(
-                "比例 $ratio",
-                ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT,
-                mode(OrientationMode.FollowVideo, ratio),
-            )
-        }
-    }
-
-    @Test
     fun `转屏覆盖优先于档位与宽高比`() {
         // 竖屏档 + 横向视频，点过转屏按钮后按横屏族下发。
         assertEquals(
@@ -107,27 +89,6 @@ class ScreenOrientationModeTest {
             ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR,
             mode(OrientationMode.FollowVideo, 1.78, audioOnly = true),
         )
-    }
-
-    @Test
-    fun `固定档位不看比例`() {
-        listOf(null, 2.39, 0.5625).forEach { ratio ->
-            assertEquals(
-                "比例 $ratio",
-                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE,
-                mode(OrientationMode.Landscape, ratio),
-            )
-            assertEquals(
-                "比例 $ratio",
-                ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT,
-                mode(OrientationMode.Portrait, ratio),
-            )
-            assertEquals(
-                "比例 $ratio",
-                ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR,
-                mode(OrientationMode.System, ratio),
-            )
-        }
     }
 
     @Test

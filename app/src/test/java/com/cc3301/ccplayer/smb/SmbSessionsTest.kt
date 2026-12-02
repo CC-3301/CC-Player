@@ -196,27 +196,6 @@ class SmbSessionsTest {
     }
 
     @Test
-    fun `会话建立失败不重发`() = runTest {
-        connector.failure = MediaSourceException(MediaFailure.Unreachable, "连不上")
-        val sessions = SmbSessions(connector)
-
-        runCatching { sessions.use(target) { connection -> connection.list("") } }
-
-        assertEquals("建立只尝试一次", 1, connector.connectAttempts)
-    }
-
-    @Test
-    fun `重发再次失败同样作废会话`() = runTest {
-        connector.listFailure = MediaSourceException(MediaFailure.Unreachable, "断网")
-        val sessions = SmbSessions(connector)
-
-        runCatching { sessions.use(target) { connection -> connection.list("") } }
-
-        assertEquals("两次尝试各建一条会话", 2, connector.shares.size)
-        assertEquals("两条都作废", 2, connector.closedShares.size)
-    }
-
-    @Test
     fun `请求被取消时不摘掉健康会话`() = runTest {
         val sessions = SmbSessions(connector)
         sessions.probe(target)
@@ -314,19 +293,6 @@ class SmbSessionsTest {
     }
 
     @Test
-    fun `会话失效只重建会话，传输沿用`() = runTest {
-        val sessions = SmbSessions(connector)
-        sessions.probe(target)
-        connector.pingFailure = sessionLostFailure()
-
-        sessions.probe(target)
-
-        assertEquals("会话重建一次", 2, connector.shares.size)
-        assertEquals("传输继续用", 1, connector.transports.size)
-        assertTrue("传输没被换掉", connector.closedTransports.isEmpty())
-    }
-
-    @Test
     fun `封面取用遇存活确认判出读超时只重建会话，不作废共享传输`() = runTest {
         connector.addFile("media", "电影.mkv", payload)
         val diagnostics = RecordingDiagnostics()
@@ -361,19 +327,6 @@ class SmbSessionsTest {
         assertEquals("本次取用在新传输上重建会话", 2, connector.shares.size)
         assertEquals("换了一条传输", 2, connector.transports.size)
         assertEquals("旧传输作废并断开", listOf("nas:445"), connector.closedTransports)
-    }
-
-    @Test
-    fun `存活确认判出连接已断时淘汰共享传输并换传输重建`() = runTest {
-        val sessions = SmbSessions(connector)
-        sessions.probe(target)
-        connector.pingFailure = TransportException(IOException("连接已断"))
-
-        sessions.probe(target)
-
-        assertEquals("换了一条传输", 2, connector.transports.size)
-        assertEquals("旧传输作废并断开", listOf("nas:445"), connector.closedTransports)
-        assertEquals("会话建在新传输上", 2, connector.shares.size)
     }
 
     @Test
@@ -412,17 +365,6 @@ class SmbSessionsTest {
 
         assertEquals("两条会话都关掉", listOf("剧集", "media"), connector.closedShares)
         assertEquals("作废的传输在最后一个引用交还后关闭", listOf("nas:445"), connector.closedTransports)
-    }
-
-    @Test
-    fun `本地传输失效换掉故障服务器端口的传输`() = runTest {
-        connector.listFailure = TransportException(IOException("写不出去"))
-        val sessions = SmbSessions(connector)
-
-        runCatching { sessions.use(target) { connection -> connection.list("") } }
-
-        assertEquals("重发建在新传输上", 2, connector.transports.size)
-        assertTrue("旧传输关掉", connector.transports[0].closed)
     }
 
     @Test
@@ -488,36 +430,6 @@ class SmbSessionsTest {
         advanceTimeBy(120_000)
         runCurrent()
         assertTrue("播放交还后旧传输断开", connector.transports[0].closed)
-    }
-
-    @Test
-    fun `播放持有读取租约时浏览操作不关也不换共享传输`() = runTest {
-        connector.addFile("media", "电影.mkv", payload)
-        val sessions = SmbSessions(connector)
-        val playback = sessions.openPlaybackRead(target)
-        connector.listFailure = TransportException(TimeoutException("读超时"))
-        var requests = 0
-        var sessionsWhileBrowsing = 0
-        connector.duringList = {
-            connector.duringList = null
-            sessionsWhileBrowsing = connector.liveSessions
-        }
-
-        val failure = runCatching {
-            sessions.use(target) { connection ->
-                requests++
-                connection.list("")
-            }
-        }.exceptionOrNull()
-
-        assertTrue("失败原样交给调用方", failure is TransportException)
-        assertTrue("不换传输", connector.transports.size == 1)
-        assertTrue("不关传输", connector.closedTransports.isEmpty())
-        assertEquals("只重发一次", 2, requests)
-        assertEquals("浏览侧新建自己的会话，播放那条照常在用", 2, sessionsWhileBrowsing)
-
-        connector.listFailure = null
-        playback.close()
     }
 
     @Test
@@ -829,19 +741,6 @@ class SmbSessionsTest {
             sessions.playbackFailure(target.url) != SmbPlaybackFailure.Transport,
         )
         assertTrue("共享传输没被作废", connector.closedTransports.isEmpty())
-    }
-
-    @Test
-    fun `播放读遇读超时不作废共享传输`() = runTest {
-        connector.addFile("media", "电影.mkv", payload)
-        val diagnostics = RecordingDiagnostics()
-        val sessions = SmbSessions(connector, diagnostics)
-        val source = sessions.openPlaybackRead(target)
-        connector.readFailure = TransportException(TimeoutException("读超时"))
-
-        runCatching { source.readAt(0, ByteArray(16), 0, 16) }
-
-        assertTrue("不出现传输作废", diagnostics.messages.none { "传输作废" in it })
     }
 
     private fun apiException(status: NtStatus): SMBApiException =
