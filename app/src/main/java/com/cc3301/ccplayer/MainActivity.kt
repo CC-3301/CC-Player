@@ -62,12 +62,10 @@ import com.cc3301.ccplayer.network.NetworkSourceRepository
 import com.cc3301.ccplayer.network.NetworkStreams
 import com.cc3301.ccplayer.network.RoutingNetworkStreams
 import com.cc3301.ccplayer.network.SourceProtocol
-import com.cc3301.ccplayer.playback.DecodeMode
-import com.cc3301.ccplayer.playback.LoopMode
 import com.cc3301.ccplayer.playback.OPEN_PLAYER_ACTION
+import com.cc3301.ccplayer.playback.PlaybackController
 import com.cc3301.ccplayer.playback.PlaybackService
 import com.cc3301.ccplayer.playback.PlaybackState
-import com.cc3301.ccplayer.playback.SleepTimerOption
 import com.cc3301.ccplayer.playback.SurfaceMountRecovery
 import com.cc3301.ccplayer.playback.SurfaceSession
 import com.cc3301.ccplayer.playback.VideoOutputQueue
@@ -104,7 +102,6 @@ import com.cc3301.ccplayer.ui.ScreenOrientation
 import com.cc3301.ccplayer.ui.SettingsScreen
 import com.cc3301.ccplayer.ui.SettingsViewModel
 import com.cc3301.ccplayer.ui.SourceListScreen
-import com.cc3301.ccplayer.ui.SubtitleMenuItem
 import com.cc3301.ccplayer.ui.browseInsetPadding
 import com.cc3301.ccplayer.ui.failedEntryExit
 import com.cc3301.ccplayer.ui.libraryEntryAction
@@ -112,7 +109,6 @@ import com.cc3301.ccplayer.ui.mediaFailureText
 import com.cc3301.ccplayer.ui.notificationOpenAction
 import com.cc3301.ccplayer.ui.playerBackAction
 import com.cc3301.ccplayer.ui.playerTopBarBackEndsPlayback
-import com.cc3301.ccplayer.ui.relativeSeekTarget
 import com.cc3301.ccplayer.ui.screenOrientationMode
 import com.cc3301.ccplayer.ui.theme.CcPlayerTheme
 import com.cc3301.ccplayer.webdav.OkHttpWebDavTransport
@@ -655,58 +651,13 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback, PlayerActions
         }
     }
 
-    /** 双击三分区的快退/快进：返回夹取后的实际位移，时长未知时不动作。 */
-    override fun seekBy(deltaMillis: Long): Long {
-        val controller = playback?.controller ?: return 0L
-        val target = relativeSeekTarget(
-            positionMillis = playerScreen.progress.positionMillis,
-            durationMillis = playerScreen.progress.durationMillis,
-            deltaMillis = deltaMillis,
-        ) ?: return 0L
-        controller.seekTo(target.targetMillis)
-        return target.deltaMillis
-    }
+    /** 播放控制层能力：宿主在这一处接入，动作接口按方法转发。 */
+    override val controller: PlaybackController?
+        get() = playback?.controller
 
-    override fun playPause() {
-        playback?.controller?.togglePlayPause()
-            ?: diagnostics.log { "播放键未执行: 播放会话已断开" }
-    }
-
-    override fun previous() {
-        playback?.controller?.previous()
-            ?: diagnostics.log { "上一集未执行: 播放会话已断开" }
-    }
-
-    override fun next() {
-        playback?.controller?.next()
-            ?: diagnostics.log { "下一集未执行: 播放会话已断开" }
-    }
-
-    override fun seekPreview(positionMillis: Long, requestSeek: Boolean) {
-        playback?.controller?.updateSeekPreview(positionMillis, requestSeek)
-    }
-
-    override fun seekCommit() {
-        playback?.controller?.commitSeekPreview()
-    }
-
-    override fun seekStep(deltaMillis: Long): Long? =
-        playback?.controller?.updateSeekPreviewBy(deltaMillis)
-
-    override fun seekHeartbeat() {
-        playback?.controller?.seekPreviewHeartbeat()
-    }
-
-    override fun selectPlaylistItem(media: MediaFile) {
-        playback?.controller?.play(media)
-    }
-
-    override fun selectDecodeMode(mode: DecodeMode) {
-        playback?.controller?.setDecodeMode(mode)
-    }
-
-    override fun selectLoopMode(mode: LoopMode) {
-        playback?.controller?.setLoopMode(mode)
+    /** 控制层动作无处可发：播放会话已断开。 */
+    override fun reportUnavailable(action: String) {
+        diagnostics.log { "$action 未执行: 播放会话已断开" }
     }
 
     override fun selectOrientationMode(mode: OrientationMode) {
@@ -716,23 +667,6 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback, PlayerActions
 
     override fun toggleAutoPlayNext() {
         lifecycleScope.launch { settings.setAutoPlayNext(!settings.autoPlayNext.first()) }
-    }
-
-    override fun selectSleepTimer(option: SleepTimerOption) {
-        playback?.controller?.startSleepTimer(option)
-    }
-
-    override fun cancelSleepTimer() {
-        playback?.controller?.cancelSleepTimer()
-    }
-
-    override fun selectSubtitle(item: SubtitleMenuItem) {
-        val controller = playback?.controller
-        when (item) {
-            is SubtitleMenuItem.Embedded -> controller?.selectEmbeddedSubtitle(item.trackId)
-            is SubtitleMenuItem.External -> controller?.selectExternalSubtitle(item.location)
-            is SubtitleMenuItem.Off -> controller?.disableSubtitles()
-        }
     }
 
     override fun toggleRotation() {
