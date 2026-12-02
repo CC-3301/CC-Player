@@ -4,86 +4,134 @@ import com.cc3301.ccplayer.library.MediaFile
 import com.cc3301.ccplayer.playback.DecodeMode
 import com.cc3301.ccplayer.playback.LoopMode
 import com.cc3301.ccplayer.playback.PlaybackController
+import com.cc3301.ccplayer.playback.PlaybackProgress
 import com.cc3301.ccplayer.playback.SleepTimerOption
 import com.cc3301.ccplayer.settings.OrientationMode
 
 /**
- * 播放页的动作接口：每个动作一个方法，不装数据。
- *
- * 播放控制层能力由宿主在一处接入；只转控制层的动作在这里给出默认实现，
- * 其余动作由宿主实现。新增控制层动作只改这一个接口。
+ * 播放页的动作接口：每个动作一个方法，不装数据，只放用户动作。
  */
 interface PlayerActions {
-    /** 播放控制层能力；播放会话已断开时为空。 */
-    val controller: PlaybackController?
+    fun playPause()
 
-    /** 动作没有执行时记一条诊断：只有播放会话断开这一种情况。 */
-    fun reportUnavailable(action: String)
+    fun previous()
 
-    fun playPause() {
-        controller?.togglePlayPause() ?: reportUnavailable("播放键")
-    }
+    fun next()
 
-    fun previous() {
-        controller?.previous() ?: reportUnavailable("上一集")
-    }
+    fun seekPreview(positionMillis: Long, requestSeek: Boolean)
 
-    fun next() {
-        controller?.next() ?: reportUnavailable("下一集")
-    }
-
-    fun seekPreview(positionMillis: Long, requestSeek: Boolean) {
-        controller?.updateSeekPreview(positionMillis, requestSeek)
-    }
-
-    fun seekCommit() {
-        controller?.commitSeekPreview()
-    }
+    fun seekCommit()
 
     /** 双击三分区的快退/快进：返回夹取后的实际位移，时长未知时不动作。 */
-    fun seekBy(deltaMillis: Long): Long {
-        val control = controller ?: return 0L
+    fun seekBy(deltaMillis: Long): Long
+
+    fun seekStep(deltaMillis: Long): Long?
+
+    fun seekHeartbeat()
+
+    fun selectPlaylistItem(media: MediaFile)
+
+    fun selectDecodeMode(mode: DecodeMode)
+
+    fun selectLoopMode(mode: LoopMode)
+
+    fun selectOrientationMode(mode: OrientationMode)
+
+    fun toggleAutoPlayNext()
+
+    fun selectSleepTimer(option: SleepTimerOption)
+
+    fun cancelSleepTimer()
+
+    fun selectSubtitle(item: SubtitleMenuItem)
+
+    fun toggleRotation()
+
+    /** 顶栏返回：准备期撤回打开，其余结束播放或按返回规则处理。 */
+    fun back()
+}
+
+/**
+ * 动作适配器：宿主在这一处接入播放控制层与自身动作，界面只调 [PlayerActions]。
+ *
+ * 转发控制层的动作在这里逐个转到控制层；新增一个动作改接口与本类两处。
+ */
+class PlayerActionsAdapter(
+    /** 播放控制层能力；播放会话已断开时为空。 */
+    private val controller: () -> PlaybackController?,
+    /** 当前播放位置与时长：取会话事实，不另读控制层。 */
+    private val progress: () -> PlaybackProgress,
+    /** 动作没有执行时的诊断。 */
+    private val onDiagnostic: (String) -> Unit,
+    private val onSelectOrientationMode: (OrientationMode) -> Unit,
+    private val onToggleAutoPlayNext: () -> Unit,
+    private val onToggleRotation: () -> Unit,
+    private val onBack: () -> Unit,
+) : PlayerActions {
+    override fun playPause() {
+        controller()?.togglePlayPause() ?: onDiagnostic("播放键未执行: 播放会话已断开")
+    }
+
+    override fun previous() {
+        controller()?.previous() ?: onDiagnostic("上一集未执行: 播放会话已断开")
+    }
+
+    override fun next() {
+        controller()?.next() ?: onDiagnostic("下一集未执行: 播放会话已断开")
+    }
+
+    override fun seekPreview(positionMillis: Long, requestSeek: Boolean) {
+        controller()?.updateSeekPreview(positionMillis, requestSeek)
+    }
+
+    override fun seekCommit() {
+        controller()?.commitSeekPreview()
+    }
+
+    override fun seekBy(deltaMillis: Long): Long {
+        val control = controller() ?: return 0L
+        val current = progress()
         val target = relativeSeekTarget(
-            positionMillis = control.progress.value.positionMillis,
-            durationMillis = control.progress.value.durationMillis,
+            positionMillis = current.positionMillis,
+            durationMillis = current.durationMillis,
             deltaMillis = deltaMillis,
         ) ?: return 0L
         control.seekTo(target.targetMillis)
         return target.deltaMillis
     }
 
-    fun seekStep(deltaMillis: Long): Long? = controller?.updateSeekPreviewBy(deltaMillis)
+    override fun seekStep(deltaMillis: Long): Long? = controller()?.updateSeekPreviewBy(deltaMillis)
 
-    fun seekHeartbeat() {
-        controller?.seekPreviewHeartbeat()
+    override fun seekHeartbeat() {
+        controller()?.seekPreviewHeartbeat()
     }
 
-    fun selectPlaylistItem(media: MediaFile) {
-        controller?.play(media)
+    override fun selectPlaylistItem(media: MediaFile) {
+        controller()?.play(media)
     }
 
-    fun selectDecodeMode(mode: DecodeMode) {
-        controller?.setDecodeMode(mode)
+    override fun selectDecodeMode(mode: DecodeMode) {
+        controller()?.setDecodeMode(mode)
     }
 
-    fun selectLoopMode(mode: LoopMode) {
-        controller?.setLoopMode(mode)
+    override fun selectLoopMode(mode: LoopMode) {
+        controller()?.setLoopMode(mode)
     }
 
-    fun selectOrientationMode(mode: OrientationMode)
+    override fun selectOrientationMode(mode: OrientationMode) = onSelectOrientationMode(mode)
 
-    fun toggleAutoPlayNext()
+    override fun toggleAutoPlayNext() = onToggleAutoPlayNext()
 
-    fun selectSleepTimer(option: SleepTimerOption) {
-        controller?.startSleepTimer(option)
+    override fun selectSleepTimer(option: SleepTimerOption) {
+        controller()?.startSleepTimer(option)
     }
 
-    fun cancelSleepTimer() {
-        controller?.cancelSleepTimer()
+    override fun cancelSleepTimer() {
+        controller()?.cancelSleepTimer()
     }
 
-    fun selectSubtitle(item: SubtitleMenuItem) {
-        val control = controller ?: return
+    override fun selectSubtitle(item: SubtitleMenuItem) {
+        val control = controller() ?: return
         when (item) {
             is SubtitleMenuItem.Embedded -> control.selectEmbeddedSubtitle(item.trackId)
             is SubtitleMenuItem.External -> control.selectExternalSubtitle(item.location)
@@ -91,10 +139,9 @@ interface PlayerActions {
         }
     }
 
-    fun toggleRotation()
+    override fun toggleRotation() = onToggleRotation()
 
-    /** 顶栏返回：准备期撤回打开，其余结束播放或按返回规则处理。 */
-    fun back()
+    override fun back() = onBack()
 }
 
 /** 播放页的接入口：宿主与平台接入点。 */
