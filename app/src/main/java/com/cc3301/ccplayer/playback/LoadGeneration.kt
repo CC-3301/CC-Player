@@ -150,7 +150,9 @@ internal class LoadGeneration(
 
     /** 本轮加载的起点与引擎上报过的时长；就绪时用来初始化进度。 */
     var startPositionMillis: Long = 0L
+        private set
     var durationMillis: Long = 0L
+        private set
 
     /** 就绪判据：续播 seek、续播查询、目标接管视频输出。 */
     var seekPendingForReady: Boolean = false
@@ -168,22 +170,38 @@ internal class LoadGeneration(
     val elapsed = RunningDuration(nowMillis)
 
     var completedAtMillis: Long? = null
+        private set
     var firstFrameAtMillis: Long? = null
+        private set
     var positionAdvancedAtMillis: Long? = null
+        private set
     var outputLiveAtMillis: Long? = null
+        private set
     var retriedAtMillis: Long? = null
+        private set
     var guardRetried: Boolean = false
+        private set
     var retryInFlight: Boolean = false
+        private set
     var retrySerial: Int = 0
+        private set
     var byteSourceRebuilds: Int = 0
+        private set
     var discardSkipped: Boolean = false
+        private set
 
     /** 本代际已经换了几次传输：真实进展清零，同一目标连续最多两次。 */
     var transportSwitches: Int = 0
+        private set
 
     /** 最近一次换传输的新传输结果；没有换过传输时为空。 */
     var transportResult: String? = null
-    val retargets: MutableList<String> = mutableListOf()
+        private set
+
+    /** 本次加载的目标前移记录；连点只并进事件时间线，不单独写日志。 */
+    val retargets: List<String> get() = retargetTimeline
+
+    private val retargetTimeline = mutableListOf<String>()
 
     /** 首次打开：没有可沿用的旧目标，屏上从黑屏开始，目标可以出声。 */
     fun beginFirst(targetIndex: Int, targetUrl: String?) {
@@ -343,9 +361,10 @@ internal class LoadGeneration(
         deferredReadyNeedsFrame = null
     }
 
-    /** 目标接管视频输出：记录这次加载已经开始出画面。 */
-    fun noteOutputLive() {
+    /** 目标接管视频输出：记录这次加载已经开始出画面与接管时刻。 */
+    fun noteOutputLive(atMillis: Long) {
         outputLive = true
+        if (outputLiveAtMillis == null) outputLiveAtMillis = atMillis
     }
 
     /** 进入新一轮加载：上一轮的加载与就绪证据作废；[resumeLookupDone] 表示这次不用再查续播位置。 */
@@ -356,6 +375,9 @@ internal class LoadGeneration(
         if (screenFrame == ScreenFrame.Target) screenFrame = ScreenFrame.None
         requiredSeekSerial = 0
         this.resumeLookupDone = resumeLookupDone
+        // 上一轮的落点与时长不属于这一轮。
+        startPositionMillis = 0L
+        durationMillis = 0L
     }
 
     /** 媒体还没加载完成、就绪证据作废：新的一次尝试与新的一轮加载共用这一组重置。 */
@@ -446,6 +468,105 @@ internal class LoadGeneration(
     /** 交接窗口内旧会话自然播完：只记片尾事实，不触发连播。 */
     fun noteHandoverEndedAtEpisode() {
         handoverEndedAtEpisode = true
+    }
+
+    /**
+     * 本轮看护以最近一次目标重新起算：重发预算、失败判据与传输现场归零。
+     * [newLoad] 为真表示新的一次加载（首次打开、切集、恢复原片），事件时间线一并清空；
+     * 为假（目标前移）保留时间线，让失败行看得到整轮经过。
+     */
+    fun beginGuardTracking(newLoad: Boolean) {
+        if (newLoad) {
+            retargetTimeline.clear()
+            byteSourceRebuilds = 0
+            discardSkipped = false
+            transportSwitches = 0
+            transportResult = null
+            completedAtMillis = null
+            firstFrameAtMillis = null
+            positionAdvancedAtMillis = null
+            outputLiveAtMillis = null
+        }
+        guardRetried = false
+        retrySerial++
+        retryInFlight = false
+        retriedAtMillis = null
+    }
+
+    /** 开始一次重发准备：返回本轮的重发序号，迟到的旧协程不能清掉新目标刚置的在途标记。 */
+    fun beginRetryAttempt(): Int {
+        retrySerial++
+        retryInFlight = true
+        return retrySerial
+    }
+
+    /** 只有当前代的重发准备才能结束在途标记。 */
+    fun finishRetryAttempt(serial: Int) {
+        if (retrySerial == serial) retryInFlight = false
+    }
+
+    /** 重发真的发出：本轮的重发预算用掉，时刻记进事件时间线。 */
+    fun noteRetryIssued(atMillis: Long) {
+        guardRetried = true
+        retriedAtMillis = atMillis
+    }
+
+    /** 丢弃字节源的结果：重建过一次，或出口不可用而没能重建。 */
+    fun noteSourceDiscarded(discarded: Boolean) {
+        if (discarded) byteSourceRebuilds++ else discardSkipped = true
+    }
+
+    /** 换传输开始：连续次数加一，新传输结果等它真的恢复或再失败才写。 */
+    fun beginTransportSwitch() {
+        transportSwitches++
+        transportResult = null
+    }
+
+    /** 换传输的结论：网络／服务器终态、耗尽后仍是本地异常，或新传输已恢复。 */
+    fun noteTransportResult(result: String) {
+        transportResult = result
+    }
+
+    /** 换传输沿用同一目标的预算：换的是传输不是新的一次加载，连续次数与结果跟着目标走。 */
+    fun carryTransportBudgetFrom(previous: LoadGeneration?) {
+        transportSwitches = previous?.transportSwitches ?: 0
+        transportResult = previous?.transportResult
+    }
+
+    /** 真实进展证明新传输可用：连续换传输次数清零，结果记成已恢复。 */
+    fun noteTransportRecovered() {
+        if (transportSwitches > 0) transportResult = "新传输已恢复"
+        transportSwitches = 0
+    }
+
+    /** 本轮加载的落点：续播位置、恢复起点或用户跳转目标。 */
+    fun noteLoadStartPosition(millis: Long) {
+        startPositionMillis = millis
+    }
+
+    /** 引擎在加载期间上报的目标时长；就绪时用它初始化进度。 */
+    fun noteLoadDuration(millis: Long) {
+        durationMillis = millis
+    }
+
+    /** 目标文件已打开：只记进事件时间线，本身不算进展。 */
+    fun noteLoadCompleted(atMillis: Long) {
+        if (completedAtMillis == null) completedAtMillis = atMillis
+    }
+
+    /** 目标首个新帧上屏：只记第一次。 */
+    fun noteFirstFrame(atMillis: Long) {
+        if (firstFrameAtMillis == null) firstFrameAtMillis = atMillis
+    }
+
+    /** 播放位置真的前进：只记第一次。 */
+    fun notePositionAdvanced(atMillis: Long) {
+        if (positionAdvancedAtMillis == null) positionAdvancedAtMillis = atMillis
+    }
+
+    /** 目标前移记进事件时间线：连点只并进时间线，不单独写日志。 */
+    fun noteRetarget(name: String, atMillis: Long) {
+        retargetTimeline += "目标前移@${atMillis}ms($name)"
     }
 }
 
