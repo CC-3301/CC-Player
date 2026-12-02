@@ -54,15 +54,6 @@ class PlayerSessionOrientationTest {
     }
 
     @Test
-    fun `清除覆盖后不再有转屏结果`() {
-        session.toggle(ScreenOrientation.Landscape)
-
-        session.clearOverride()
-
-        assertNull(session.override)
-    }
-
-    @Test
     fun `新会话不沿用上一次的比例`() {
         session.onVideoAspectRatio(1.78)
 

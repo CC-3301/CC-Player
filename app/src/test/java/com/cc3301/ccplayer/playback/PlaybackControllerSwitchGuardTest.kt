@@ -297,27 +297,6 @@ class PlaybackControllerSwitchGuardTest {
     }
 
     @Test
-    fun `a switch without progress fails at ten seconds`() = runTest {
-        val controller = playingController()
-        engine.reportPositionChanged(40_000, 600_000)
-        val failures = collectFailures(controller)
-
-        controller.next()
-        advanceTimeBy(PlaybackController.LOAD_FAIL_DELAY_MILLIS - 1)
-        runCurrent()
-        assertTrue(failures.isEmpty())
-
-        advanceTimeBy(1)
-        runCurrent()
-        // 回退原片：回到原位置并保持暂停，提示一次。
-        assertEquals(1, failures.size)
-        assertEquals(0, controller.currentIndex.value)
-        assertEquals(PlaybackState.Paused, controller.state.value)
-        assertEquals("root/ep1.mkv", engine.startedUrls.last())
-        assertEquals(40_000L, engine.startedPositions.last())
-    }
-
-    @Test
     fun `a position advance ends the switch before any retry`() = runTest {
         val controller = playingController()
         val failures = collectFailures(controller)

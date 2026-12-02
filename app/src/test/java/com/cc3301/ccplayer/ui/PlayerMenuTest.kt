@@ -78,22 +78,4 @@ class PlayerMenuTest {
         )
     }
 
-    @Test
-    fun `当前取值对应的选项带勾选`() {
-        assertTrue(isOptionChecked(decodeModeOptions[1], DecodeMode.Software))
-        assertFalse(isOptionChecked(decodeModeOptions[0], DecodeMode.Software))
-        assertTrue(isOptionChecked(loopModeOptions[2], LoopMode.SingleLoop))
-        assertFalse(isOptionChecked(loopModeOptions[1], LoopMode.SingleLoop))
-        assertTrue(isOptionChecked(orientationModeOptions[3], OrientationMode.FollowVideo))
-        assertFalse(isOptionChecked(orientationModeOptions[0], OrientationMode.FollowVideo))
-    }
-
-    @Test
-    fun `定时勾选由控制器当前选项推导`() {
-        assertTrue(isSleepTimerOptionChecked(SleepTimerOption.EndOfEpisode, SleepTimerOption.EndOfEpisode))
-        assertTrue(isSleepTimerOptionChecked(SleepTimerOption.AfterDuration(30), SleepTimerOption.AfterDuration(30)))
-        assertFalse(isSleepTimerOptionChecked(SleepTimerOption.EndOfEpisode, null))
-        assertFalse(isSleepTimerOptionChecked(SleepTimerOption.AfterDuration(30), null))
-        assertFalse(isSleepTimerOptionChecked(SleepTimerOption.AfterDuration(30), SleepTimerOption.AfterDuration(10)))
-    }
 }

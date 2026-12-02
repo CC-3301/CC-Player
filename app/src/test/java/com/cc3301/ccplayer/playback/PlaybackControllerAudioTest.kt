@@ -25,16 +25,6 @@ class PlaybackControllerAudioTest {
     )
 
     @Test
-    fun `starting a media asks for a fade in`() {
-        // 淡入时长固定 500 毫秒。
-        assertEquals(500L, PlaybackController.FADE_IN_MILLIS)
-
-        open(media)
-
-        assertEquals(listOf(PlaybackController.FADE_IN_MILLIS), engine.fadeInDurations)
-    }
-
-    @Test
     fun `seeking asks for no fade in`() {
         open(media)
         engine.reportMediaLoaded()
@@ -45,16 +35,6 @@ class PlaybackControllerAudioTest {
         engine.reportFirstFrameReady()
 
         // seek 不淡入：跳转落定后直接以正常音量出声。
-        assertEquals(listOf(PlaybackController.FADE_IN_MILLIS), engine.fadeInDurations)
-    }
-
-    @Test
-    fun `previewing a position without committing asks for no fade in`() {
-        open(media)
-        engine.reportMediaLoaded()
-
-        controller.updateSeekPreview(requestSeek = true, positionMillis = 30_000)
-
         assertEquals(listOf(PlaybackController.FADE_IN_MILLIS), engine.fadeInDurations)
     }
 

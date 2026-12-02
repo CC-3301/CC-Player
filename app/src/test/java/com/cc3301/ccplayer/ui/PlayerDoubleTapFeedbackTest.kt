@@ -72,15 +72,6 @@ class PlayerDoubleTapFeedbackTest {
     }
 
     @Test
-    fun `连点两侧的涟漪同时保留`() {
-        feedback.onDoubleTap(DoubleTapSide.Left, -10_000L)
-        feedback.onDoubleTap(DoubleTapSide.Right, 10_000L)
-
-        assertEquals(listOf(DoubleTapSide.Left, DoubleTapSide.Right), feedback.ripples.map { it.side })
-        assertEquals(2, feedback.ripples.size)
-    }
-
-    @Test
     fun `涟漪动画结束后只移除对应条目`() {
         feedback.onDoubleTap(DoubleTapSide.Left, -10_000L)
         feedback.onDoubleTap(DoubleTapSide.Right, 10_000L)

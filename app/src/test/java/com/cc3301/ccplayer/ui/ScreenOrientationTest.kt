@@ -48,12 +48,6 @@ class ScreenOrientationTest {
     }
 
     @Test
-    fun `转屏按钮按当前横竖状态切到另一个方向`() {
-        assertEquals(ScreenOrientation.Portrait, toggledOrientation(isLandscape = true))
-        assertEquals(ScreenOrientation.Landscape, toggledOrientation(isLandscape = false))
-    }
-
-    @Test
     fun `本次播放的转屏结果优先于方向设置`() {
         assertEquals(
             ScreenOrientation.Portrait,

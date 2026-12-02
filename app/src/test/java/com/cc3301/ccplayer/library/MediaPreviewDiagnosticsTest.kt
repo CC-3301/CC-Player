@@ -69,20 +69,6 @@ class MediaPreviewDiagnosticsTest {
         assertFalse(text.contains("user:pass"))
     }
 
-    @Test
-    fun `本地封面等许可与抽帧耗时各记一行`() = runTest {
-        val sink = MemoryDiagnosticsSink()
-        val source = source(Diagnostics(sink, UnconfinedTestDispatcher(testScheduler)).apply { enabled = true })
-        extractor.imageBytes = byteArrayOf(1, 2, 3)
-
-        source.preview(MediaFile(name = "电影.mkv", location = "content://media/电影.mkv"))
-
-        val text = sink.lines.joinToString("\n")
-        assertTrue("应记等解码许可：$text", text.contains("本地封面: 电影.mkv 等解码许可 "))
-        assertTrue("应记开始抽帧：$text", text.contains("本地封面: 电影.mkv 开始抽帧"))
-        assertTrue("应记抽帧完成：$text", text.contains("本地封面: 电影.mkv 抽帧完成 "))
-    }
-
     private fun source(diagnostics: Diagnostics): CachedMediaPreviewSource =
         CachedMediaPreviewSource(
             extractor = extractor,

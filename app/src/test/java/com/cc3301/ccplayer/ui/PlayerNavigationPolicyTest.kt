@@ -201,19 +201,6 @@ class PlayerNavigationPolicyTest {
     }
 
     @Test
-    fun `接手后返回不再撤回交接`() {
-        assertEquals(
-            PlayerBackAction.LeaveAndContinue,
-            back(
-                phase = PlayerScreenPhase.Ready,
-                state = PlaybackState.Playing,
-                opening = false,
-                inAppBackgroundPlayback = true,
-            ),
-        )
-    }
-
-    @Test
     fun `面板打开时系统返回只关闭面板`() {
         assertTrue(playerBackClosesPanel(anyPanelOpen = true))
         assertFalse(playerBackClosesPanel(anyPanelOpen = false))

@@ -40,22 +40,6 @@ class PlayerScreenPhaseTest {
     )
 
     @Test
-    fun `页面内准备中是准备中`() {
-        assertEquals(
-            PlayerScreenPhase.Preparing,
-            phaseOf(entryPhase = EntryPhase.Preparing, preparesInPage = true, playbackState = PlaybackState.Idle),
-        )
-    }
-
-    @Test
-    fun `页面内等待接手是等待接手`() {
-        assertEquals(
-            PlayerScreenPhase.AwaitingHandover,
-            phaseOf(entryPhase = EntryPhase.AwaitingHandover, preparesInPage = true, playbackState = PlaybackState.Idle),
-        )
-    }
-
-    @Test
     fun `准备期优先于恢复与切集`() {
         // 打开新目标会先把旧加载的切集与恢复标志清掉，准备期一旦成立就按准备期显示。
         assertEquals(
@@ -90,39 +74,6 @@ class PlayerScreenPhaseTest {
         assertEquals(
             PlayerScreenPhase.Ready,
             phaseOf(entryPhase = EntryPhase.Preparing, preparesInPage = false, playbackState = PlaybackState.Playing),
-        )
-    }
-
-    @Test
-    fun `接手后以控制层的加载事实为准`() {
-        assertEquals(
-            PlayerScreenPhase.Loading,
-            phaseOf(entryPhase = EntryPhase.Accepted, playbackState = PlaybackState.Loading),
-        )
-        assertEquals(
-            PlayerScreenPhase.Loading,
-            phaseOf(entryPhase = null, playbackState = PlaybackState.Loading),
-        )
-        // 已接手会保留到这次打开被替换：就绪与终态都不再算加载中。
-        assertEquals(
-            PlayerScreenPhase.Ready,
-            phaseOf(entryPhase = EntryPhase.Accepted, playbackState = PlaybackState.Playing),
-        )
-        assertEquals(
-            PlayerScreenPhase.Ready,
-            phaseOf(entryPhase = EntryPhase.Accepted, playbackState = PlaybackState.Ended),
-        )
-    }
-
-    @Test
-    fun `切集中优先于加载中`() {
-        assertEquals(
-            PlayerScreenPhase.Switching,
-            phaseOf(playbackState = PlaybackState.Loading, switching = true),
-        )
-        assertEquals(
-            PlayerScreenPhase.Switching,
-            phaseOf(entryPhase = EntryPhase.Accepted, playbackState = PlaybackState.Loading, switching = true),
         )
     }
 

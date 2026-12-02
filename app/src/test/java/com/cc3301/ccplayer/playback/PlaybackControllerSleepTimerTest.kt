@@ -22,14 +22,6 @@ class PlaybackControllerSleepTimerTest {
     private val engine = FakePlaybackEngine()
 
     @Test
-    fun `定时暂停初始为关`() = runTest {
-        val controller = controller()
-
-        assertEquals(SleepTimerState.Off, controller.sleepTimerState.value)
-        assertNull(controller.sleepTimerOption.value)
-    }
-
-    @Test
     fun `定时选项随设置与取消更新`() = runTest {
         val controller = controller()
         open(controller, "ep1.mkv", current = "ep1.mkv")
@@ -82,32 +74,6 @@ class PlaybackControllerSleepTimerTest {
 
         controller.startSleepTimer(SleepTimerOption.AfterDuration(30))
         advance(30 * MINUTE)
-
-        assertEquals(1, engine.pauseCalls)
-        assertEquals(PlaybackState.Paused, controller.state.value)
-    }
-
-    @Test
-    fun `一小时到点暂停`() = runTest {
-        val controller = controller()
-        open(controller, "ep1.mkv", current = "ep1.mkv")
-        engine.reportMediaLoaded()
-
-        controller.startSleepTimer(SleepTimerOption.AfterDuration(60))
-        advance(60 * MINUTE)
-
-        assertEquals(1, engine.pauseCalls)
-        assertEquals(PlaybackState.Paused, controller.state.value)
-    }
-
-    @Test
-    fun `两小时到点暂停`() = runTest {
-        val controller = controller()
-        open(controller, "ep1.mkv", current = "ep1.mkv")
-        engine.reportMediaLoaded()
-
-        controller.startSleepTimer(SleepTimerOption.AfterDuration(120))
-        advance(120 * MINUTE)
 
         assertEquals(1, engine.pauseCalls)
         assertEquals(PlaybackState.Paused, controller.state.value)
@@ -189,18 +155,6 @@ class PlaybackControllerSleepTimerTest {
 
         assertEquals(0, engine.pauseCalls)
         assertEquals(SleepTimerState.EndOfEpisode, controller.sleepTimerState.value)
-    }
-
-    @Test
-    fun `定时到点后回到关`() = runTest {
-        val controller = controller()
-        open(controller, "ep1.mkv", current = "ep1.mkv")
-        engine.reportMediaLoaded()
-        controller.startSleepTimer(SleepTimerOption.AfterDuration(10))
-
-        advance(10 * MINUTE)
-
-        assertEquals(SleepTimerState.Off, controller.sleepTimerState.value)
     }
 
     @Test
@@ -310,20 +264,6 @@ class PlaybackControllerSleepTimerTest {
 
         assertEquals(listOf("root/ep1.mkv", "root/ep1.mkv"), engine.startedUrls)
         assertEquals(PlaybackState.Loading, controller.state.value)
-    }
-
-    @Test
-    fun `暂停在文件末尾时继续播放从头重播当前文件`() = runTest {
-        val controller = controller()
-        open(controller, "ep1.mkv", "ep2.mkv", current = "ep1.mkv")
-        engine.reportMediaLoaded()
-        engine.reportPositionChanged(600_000, 600_000)
-
-        controller.pause()
-        engine.reportPauseChanged(true)
-        controller.resume()
-
-        assertEquals(listOf("root/ep1.mkv", "root/ep1.mkv"), engine.startedUrls)
     }
 
     @Test

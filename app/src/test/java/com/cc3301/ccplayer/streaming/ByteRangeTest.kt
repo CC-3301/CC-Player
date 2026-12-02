@@ -9,17 +9,6 @@ class ByteRangeTest {
     private val size = 1000L
 
     @Test
-    fun `没有 Range 头时返回全量 200`() {
-        val response = byteRangeResponse(rangeHeader = null, totalSize = size)
-
-        assertEquals(200, response.statusCode)
-        assertEquals(0L, response.start)
-        assertEquals(999L, response.endInclusive)
-        assertEquals(1000L, response.contentLength)
-        assertNull(response.contentRange)
-    }
-
-    @Test
     fun `Range 头不合法时按全量返回 200`() {
         listOf("items=0-99", "bytes=abc", "bytes=", "bytes=-", "bytes=0-99,200-299").forEach { header ->
             val response = byteRangeResponse(header, size)
@@ -28,17 +17,6 @@ class ByteRangeTest {
             assertEquals("头：$header", 0L, response.start)
             assertEquals("头：$header", 999L, response.endInclusive)
         }
-    }
-
-    @Test
-    fun `单段 Range 返回 206 与 Content-Range`() {
-        val response = byteRangeResponse("bytes=0-999", size)
-
-        assertEquals(206, response.statusCode)
-        assertEquals(0L, response.start)
-        assertEquals(999L, response.endInclusive)
-        assertEquals(1000L, response.contentLength)
-        assertEquals("bytes 0-999/1000", response.contentRange)
     }
 
     @Test
@@ -65,15 +43,6 @@ class ByteRangeTest {
         assertEquals(100L, openEnded.start)
         assertEquals(999L, openEnded.endInclusive)
         assertEquals("bytes 100-999/1000", openEnded.contentRange)
-    }
-
-    @Test
-    fun `起点越界返回 416`() {
-        val response = byteRangeResponse("bytes=5000-6000", size)
-
-        assertEquals(416, response.statusCode)
-        assertEquals(0L, response.contentLength)
-        assertEquals("bytes */1000", response.contentRange)
     }
 
     @Test

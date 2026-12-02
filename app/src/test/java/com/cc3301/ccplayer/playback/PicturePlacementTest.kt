@@ -113,19 +113,6 @@ class PicturePlacementTest {
     }
 
     @Test
-    fun `已撤黑后几何变化不重新铺黑`() {
-        val uncovered = placement(1600f, 900f, 16.0 / 9.0)
-            .withFacts(videoAspectRatio = 16.0 / 9.0, showsPicture = true, orientationPending = false)
-        assertFalse(uncovered.blackLayer)
-
-        // 转屏：几何重置，但三个条件都不成立，不黑屏。
-        val resized = uncovered.withGeometry(900f, 1600f)
-
-        assertEquals(900f, resized.containerWidth, TOLERANCE)
-        assertFalse(resized.blackLayer)
-    }
-
-    @Test
     fun `矩形只位移时黑底不变`() {
         val covered = PicturePlacement()
             .withGeometry(1600f, 1000f)

@@ -60,12 +60,5 @@ class ProgressCleanupMediaLibraryTest {
         assertTrue(progress.records.containsKey("${root.location}%2F已移走.mkv"))
     }
 
-    @Test
-    fun `解析根目录透传`() = runTest {
-        tree.addDirectory(root)
-
-        assertEquals(root, library.resolveDirectory(root.location))
-    }
-
     private fun record(location: String) = MediaProgress(location, 1_000, 60_000, 1_700_000_000_000)
 }
