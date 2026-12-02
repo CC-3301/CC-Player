@@ -51,13 +51,24 @@ data class PlayerLoadingFacts(
 data class PlayerMenuFacts(
     val decodeMode: DecodeMode = DecodeMode.Hardware,
     val loopMode: LoopMode = LoopMode.Sequential,
+    /** 方向与连播：由宿主按当帧取值传入，不存进 ViewModel。 */
+    val host: PlayerHostMenuFacts = PlayerHostMenuFacts(),
+    val sleepTimerState: SleepTimerState = SleepTimerState.Off,
+    val sleepTimerOption: SleepTimerOption? = null,
+    val subtitleSelection: SubtitleSelection = SubtitleSelection.Off,
+)
+
+/**
+ * 宿主给的方向与连播：方向档位、本次转屏结果、屏幕方向与自动连播。
+ *
+ * 取值每帧从设置、屏幕方向与本次播放的转屏结果算出，只作会话事实的组装输入：
+ * 写进 ViewModel 就成了组合期写状态。新增这类取值改这一组与它唯一的传递处。
+ */
+data class PlayerHostMenuFacts(
     val orientationMode: OrientationMode = SettingsRepository.DEFAULT_ORIENTATION_MODE,
     val orientationOverride: ScreenOrientation? = null,
     val screenOrientation: ScreenOrientation = ScreenOrientation.Portrait,
     val autoPlayNext: Boolean = SettingsRepository.DEFAULT_AUTO_PLAY_NEXT,
-    val sleepTimerState: SleepTimerState = SleepTimerState.Off,
-    val sleepTimerOption: SleepTimerOption? = null,
-    val subtitleSelection: SubtitleSelection = SubtitleSelection.Off,
 )
 
 /** 播放页的内容：列表与文件。事实对象不放这些，避免整组事实被判不稳定。 */
