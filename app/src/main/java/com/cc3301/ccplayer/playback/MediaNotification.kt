@@ -4,7 +4,6 @@ import com.cc3301.ccplayer.library.MediaFile
 import com.cc3301.ccplayer.library.ThumbnailCache
 import com.cc3301.ccplayer.library.ThumbnailPolicy
 import com.cc3301.ccplayer.library.systemCoverCacheKey
-import com.cc3301.ccplayer.library.systemMonotonicMillis
 import java.io.File
 
 /** 点击媒体通知回到播放页的入口动作。 */
@@ -89,42 +88,7 @@ internal class NotificationCoverCache(
     }
 }
 
-/**
- * 系统封面补发：通知刷新发现当前媒体没有系统封面时再发起一次生成。
- * 同一媒体最多补发 3 次，两次之间至少间隔 2 秒；生成在跑时不补发。
- */
-internal class SystemCoverRetry(private val now: () -> Long = ::systemMonotonicMillis) {
-    private var media: MediaFile? = null
-    private var attempts = 0
-    private var lastAttemptAt = 0L
-
-    /** 换媒体发起生成：补发次数从零计，并以此刻作为下一次补发的计时起点。 */
-    fun started(media: MediaFile) {
-        this.media = media
-        attempts = 0
-        lastAttemptAt = now()
-    }
-
-    /** 本次刷新是否补发一次生成；返回 true 时记为已补发一次。 */
-    fun allowsRetry(media: MediaFile, running: Boolean): Boolean {
-        if (running || media != this.media) return false
-        if (attempts >= MAX_ATTEMPTS) return false
-        val current = now()
-        if (current - lastAttemptAt < RETRY_INTERVAL_MILLIS) return false
-        attempts += 1
-        lastAttemptAt = current
-        return true
-    }
-
-    private companion object {
-        /** 同一媒体最多补发几次。 */
-        const val MAX_ATTEMPTS = 3
-        /** 两次补发之间的最短间隔。 */
-        const val RETRY_INTERVAL_MILLIS = 2_000L
-    }
-}
-
 const val NOTIFICATION_REFRESH_INTERVAL_MILLIS = 1_000L
 
-/** 非播放中刷新通知的间隔：加载、暂停与结束时不产生每秒进度，按这个间隔刷新；与系统封面生成无关。 */
-const val COVER_RETRY_INTERVAL_MILLIS = 2_000L
+/** 非播放中刷新通知的间隔：加载、暂停与结束时不产生每秒进度，按这个间隔刷新。 */
+const val NOTIFICATION_NOT_PLAYING_REFRESH_INTERVAL_MILLIS = 2_000L
