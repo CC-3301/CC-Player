@@ -56,84 +56,37 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun `诊断日志开关改动写回设置并反映到状态`() = runTest {
+    fun `各设置项改动都写回设置并反映到状态`() = runTest {
         viewModel.setDiagnosticsEnabled(true)
-        advanceUntilIdle()
-
-        assertTrue(settings.diagnosticsEnabled.first())
-        assertTrue(viewModel.state.value.diagnosticsEnabled)
-    }
-
-    @Test
-    fun `连播开关改动写回设置并反映到状态`() = runTest {
         viewModel.setAutoPlayNext(false)
-        advanceUntilIdle()
-
-        assertFalse(settings.autoPlayNext.first())
-        assertFalse(viewModel.state.value.autoPlayNext)
-    }
-
-    @Test
-    fun `后台播放开关改动写回设置并反映到状态`() = runTest {
         viewModel.setBackgroundPlayback(false)
-        advanceUntilIdle()
-
-        assertFalse(settings.backgroundPlayback.first())
-        assertFalse(viewModel.state.value.backgroundPlayback)
-    }
-
-    @Test
-    fun `APP 内后台播放开关改动写回设置并反映到状态`() = runTest {
         viewModel.setInAppBackgroundPlayback(true)
-        advanceUntilIdle()
-
-        assertTrue(settings.inAppBackgroundPlayback.first())
-        assertTrue(viewModel.state.value.inAppBackgroundPlayback)
-    }
-
-    @Test
-    fun `续播模式改动写回设置并反映到状态`() = runTest {
         viewModel.setResumeMode(ResumeMode.FromStart)
-        advanceUntilIdle()
-
-        assertEquals(ResumeMode.FromStart, settings.resumeMode.first())
-        assertEquals(ResumeMode.FromStart, viewModel.state.value.resumeMode)
-    }
-
-    @Test
-    fun `位置记忆开关改动写回设置并反映到状态`() = runTest {
         viewModel.setAutoRestorePosition(false)
-        advanceUntilIdle()
-
-        assertFalse(settings.autoRestorePosition.first())
-        assertFalse(viewModel.state.value.autoRestorePosition)
-    }
-
-    @Test
-    fun `启动目录恢复开关改动写回设置并反映到状态`() = runTest {
         viewModel.setRestoreLastDirectory(false)
-        advanceUntilIdle()
-
-        assertFalse(settings.restoreLastDirectory.first())
-        assertFalse(viewModel.state.value.restoreLastDirectory)
-    }
-
-    @Test
-    fun `解码模式改动写回设置并反映到状态`() = runTest {
         viewModel.setDecodeMode(DecodeMode.Software)
-        advanceUntilIdle()
-
-        assertEquals(DecodeMode.Software, settings.decodeMode.first())
-        assertEquals(DecodeMode.Software, viewModel.state.value.decodeMode)
-    }
-
-    @Test
-    fun `方向模式改动写回设置并反映到状态`() = runTest {
         viewModel.setOrientationMode(OrientationMode.FollowVideo)
         advanceUntilIdle()
 
+        val state = viewModel.state.value
+        assertTrue(settings.diagnosticsEnabled.first())
+        assertTrue(state.diagnosticsEnabled)
+        assertFalse(settings.autoPlayNext.first())
+        assertFalse(state.autoPlayNext)
+        assertFalse(settings.backgroundPlayback.first())
+        assertFalse(state.backgroundPlayback)
+        assertTrue(settings.inAppBackgroundPlayback.first())
+        assertTrue(state.inAppBackgroundPlayback)
+        assertEquals(ResumeMode.FromStart, settings.resumeMode.first())
+        assertEquals(ResumeMode.FromStart, state.resumeMode)
+        assertFalse(settings.autoRestorePosition.first())
+        assertFalse(state.autoRestorePosition)
+        assertFalse(settings.restoreLastDirectory.first())
+        assertFalse(state.restoreLastDirectory)
+        assertEquals(DecodeMode.Software, settings.decodeMode.first())
+        assertEquals(DecodeMode.Software, state.decodeMode)
         assertEquals(OrientationMode.FollowVideo, settings.orientationMode.first())
-        assertEquals(OrientationMode.FollowVideo, viewModel.state.value.orientationMode)
+        assertEquals(OrientationMode.FollowVideo, state.orientationMode)
     }
 
     @Test

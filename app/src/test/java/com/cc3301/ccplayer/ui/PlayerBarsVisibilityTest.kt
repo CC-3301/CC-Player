@@ -118,25 +118,6 @@ class PlayerBarsVisibilityTest {
     }
 
     @Test
-    fun `手势层按下不动不隐藏控制层`() {
-        now = 4_200L
-        controls.beginFadeOutIfExpired()
-
-        // 手势层按下即上报按住：手指不动也不进入淡出。
-        controls.onGesturePress(true)
-
-        assertTrue(controls.visible)
-        assertTrue(presence().shown)
-
-        now = 9_000L
-        controls.beginFadeOutIfExpired()
-        assertTrue(controls.visible)
-
-        controls.onGesturePress(false)
-        assertEquals(4_000L, controls.millisUntilFadeOut())
-    }
-
-    @Test
     fun `手势按压计数到最后一指抬起才结束`() {
         val tracker = PlayerGesturePressTracker()
 

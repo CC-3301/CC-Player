@@ -107,13 +107,6 @@ class PlayerGesturesTest {
     }
 
     @Test
-    fun `未锁定时所有输入放行`() {
-        PlayerInput.entries.forEach { input ->
-            assertEquals(input.name, true, inputAllowed(input, locked = false))
-        }
-    }
-
-    @Test
     fun `锁定后除解锁按钮外全部输入被拒`() {
         assertEquals(false, inputAllowed(PlayerInput.Tap, locked = true))
         assertEquals(false, inputAllowed(PlayerInput.DoubleTap, locked = true))

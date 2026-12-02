@@ -26,25 +26,19 @@ class SettingsRepositoryTest {
     private val AUTO_RESTORE_KEY = booleanPreferencesKey("auto_restore_position")
 
     @Test
-    fun `默认单列列表、3 列网格与名称升序`() = runTest {
+    fun `未写入时各项取默认值`() = runTest {
         assertEquals(ViewMode.List, settings.viewMode.first())
         assertEquals(3, settings.gridColumns.first())
         assertEquals(SortOrder.NameAscending, settings.sortOrder.first())
-    }
-
-    @Test
-    fun `默认自动播放下一个`() = runTest {
         assertTrue(settings.autoPlayNext.first())
-    }
-
-    @Test
-    fun `默认开启后台播放`() = runTest {
         assertTrue(settings.backgroundPlayback.first())
-    }
-
-    @Test
-    fun `默认关闭 APP 内后台播放`() = runTest {
         assertFalse(settings.inAppBackgroundPlayback.first())
+        assertFalse(settings.diagnosticsEnabled.first())
+        assertEquals(OrientationMode.System, settings.orientationMode.first())
+        assertEquals(ResumeMode.LastPosition, settings.resumeMode.first())
+        assertTrue(settings.autoRestorePosition.first())
+        assertTrue(settings.restoreLastDirectory.first())
+        assertEquals(DecodeMode.Hardware, settings.decodeMode.first())
     }
 
     @Test
@@ -52,11 +46,6 @@ class SettingsRepositoryTest {
         settings.setInAppBackgroundPlayback(true)
 
         assertTrue(settings.inAppBackgroundPlayback.first())
-    }
-
-    @Test
-    fun `默认关闭诊断日志`() = runTest {
-        assertFalse(settings.diagnosticsEnabled.first())
     }
 
     @Test
@@ -117,11 +106,6 @@ class SettingsRepositoryTest {
     }
 
     @Test
-    fun `默认方向模式为屏幕方向`() = runTest {
-        assertEquals(OrientationMode.System, settings.orientationMode.first())
-    }
-
-    @Test
     fun `四种方向模式写入后读回`() = runTest {
         OrientationMode.entries.forEach { mode ->
             settings.setOrientationMode(mode)
@@ -138,11 +122,6 @@ class SettingsRepositoryTest {
     }
 
     @Test
-    fun `默认播放上次位置`() = runTest {
-        assertEquals(ResumeMode.LastPosition, settings.resumeMode.first())
-    }
-
-    @Test
     fun `续播模式写入后读回`() = runTest {
         settings.setResumeMode(ResumeMode.FromStart)
 
@@ -150,20 +129,10 @@ class SettingsRepositoryTest {
     }
 
     @Test
-    fun `默认开启进入目录时回到上次停留的位置`() = runTest {
-        assertTrue(settings.autoRestorePosition.first())
-    }
-
-    @Test
     fun `位置记忆开关写入后读回`() = runTest {
         settings.setAutoRestorePosition(false)
 
         assertFalse(settings.autoRestorePosition.first())
-    }
-
-    @Test
-    fun `默认开启启动时回到上次浏览的目录`() = runTest {
-        assertTrue(settings.restoreLastDirectory.first())
     }
 
     @Test
@@ -195,11 +164,6 @@ class SettingsRepositoryTest {
         val preferences = storage.data.first()
         assertTrue(preferences[AUTO_RESTORE_KEY] ?: false)
         assertNull(preferences[LEGACY_AUTO_SCROLL_KEY])
-    }
-
-    @Test
-    fun `默认硬解`() = runTest {
-        assertEquals(DecodeMode.Hardware, settings.decodeMode.first())
     }
 
     @Test

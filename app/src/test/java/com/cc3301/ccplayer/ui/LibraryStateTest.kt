@@ -13,11 +13,12 @@ import org.junit.Test
 class LibraryStateTest {
 
     @Test
-    fun `默认名称升序与单列列表`() {
+    fun `默认名称升序、单列列表并开启位置记忆`() {
         val state = LibraryState()
 
         assertEquals(SortOrder.NameAscending, state.sortOrder)
         assertEquals(ViewMode.List, state.viewMode)
+        assertTrue(state.autoRestorePosition)
     }
 
     @Test
@@ -37,11 +38,6 @@ class LibraryStateTest {
                 autoRestorePosition = true,
             ).visibleEntries.map { it.name },
         )
-    }
-
-    @Test
-    fun `默认开启位置记忆`() {
-        assertTrue(LibraryState().autoRestorePosition)
     }
 
     @Test

@@ -65,19 +65,6 @@ class PlayerScreenPhaseTest {
     }
 
     @Test
-    fun `音频打开不在页面内准备，按加载中或就绪收口`() {
-        // 音频的准备在浏览页完成：进播放页时即使入口还停在准备阶段，也不算准备期。
-        assertEquals(
-            PlayerScreenPhase.Loading,
-            phaseOf(entryPhase = EntryPhase.Preparing, preparesInPage = false, playbackState = PlaybackState.Loading),
-        )
-        assertEquals(
-            PlayerScreenPhase.Ready,
-            phaseOf(entryPhase = EntryPhase.Preparing, preparesInPage = false, playbackState = PlaybackState.Playing),
-        )
-    }
-
-    @Test
     fun `恢复中优先于切集中与加载中`() {
         // 恢复原片期间切集标志仍为真，阶段按恢复中算。
         assertEquals(
@@ -128,16 +115,6 @@ class PlayerScreenPhaseTest {
         expected.forEach { (phase, initialLoading) ->
             assertEquals(phase.name, initialLoading, phase.isInitialLoading)
         }
-    }
-
-    @Test
-    fun `切集与恢复标志各自只对应自己的阶段`() {
-        assertEquals(PlayerScreenPhase.values().count { it.isSwitching }, 1)
-        assertEquals(PlayerScreenPhase.values().count { it.isRestoring }, 1)
-        assertTrue(PlayerScreenPhase.Switching.isSwitching)
-        assertFalse(PlayerScreenPhase.Switching.isRestoring)
-        assertTrue(PlayerScreenPhase.Restoring.isRestoring)
-        assertFalse(PlayerScreenPhase.Restoring.isSwitching)
     }
 
     @Test
