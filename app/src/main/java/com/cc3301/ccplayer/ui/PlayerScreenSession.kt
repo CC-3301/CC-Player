@@ -35,6 +35,8 @@ data class PlayerProgressFacts(
     val currentIndex: Int = -1,
     /** 画面摆放结论：屏幕上该显示什么、视图矩形与黑底都只从这里读。 */
     val picturePlacement: PicturePlacement = PicturePlacement(),
+    /** 这次黑屏不显示缓冲提示。 */
+    val quietBlack: Boolean = false,
     /** 当前目标是纯音频：只有这类目标使用封面层。 */
     val audioTarget: Boolean = false,
 )

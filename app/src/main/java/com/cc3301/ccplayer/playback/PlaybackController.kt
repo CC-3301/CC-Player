@@ -153,6 +153,12 @@ class PlaybackController(
      */
     private val _picturePlacement = MutableStateFlow(PicturePlacement())
     val picturePlacement: StateFlow<PicturePlacement> = _picturePlacement.asStateFlow()
+    /** 当前加载目标有没有视频轨：没有视频轨的条目没有视频方向，按屏幕方向档处理。 */
+    private val _targetHasVideo = MutableStateFlow(true)
+    val targetHasVideo: StateFlow<Boolean> = _targetHasVideo.asStateFlow()
+    /** 这次黑屏不显示缓冲提示：后台切集与播放态回前台撤帧。 */
+    private val _quietBlack = MutableStateFlow(false)
+    val quietBlack: StateFlow<Boolean> = _quietBlack.asStateFlow()
 
     /**
      * 当前加载代际：目标、令牌、出声归属、屏上画面与就绪证据都只由它持有。
@@ -190,7 +196,7 @@ class PlaybackController(
      * 黑屏期间不显示缓冲提示：后台切集、播放态回前台撤帧与打开另一个目标这三类黑屏。
      * 出画面、回退原片、新加载与会话结束时清除。
      */
-    private val quietBlack: Boolean
+    private val generationQuietBlack: Boolean
         get() = generation?.quietBlack ?: false
 
     /**
@@ -308,7 +314,7 @@ class PlaybackController(
         get() = generation?.mediaLoaded ?: false
 
     /** 当前加载目标是否有视频轨；纯音频没有可显示的画面。 */
-    private val targetHasVideo: Boolean
+    private val generationTargetHasVideo: Boolean
         get() = generation?.hasVideo ?: true
 
     /** 本次加载所处的阶段；[LoadPhase.None] 表示没有进行中的加载。 */
@@ -1054,13 +1060,15 @@ class PlaybackController(
     private fun settlePresentation() {
         val presentation = deriveSurfacePresentation(
             screenFrame = screenFrame,
-            targetHasVideo = targetHasVideo,
+            targetHasVideo = generationTargetHasVideo,
             holdBlack = holdBlack,
             originAspectRatio = originAspectRatio,
             targetAspectRatio = _videoAspectRatio.value,
-            quietBlack = quietBlack,
+            quietBlack = generationQuietBlack,
         )
         _picturePlacement.value = _picturePlacement.value.withPresentation(presentation)
+        _targetHasVideo.value = presentation.targetHasVideo
+        _quietBlack.value = presentation.quietBlack
     }
 
     /** 切集目标切换时共用的状态重置；缓冲计时由调用方决定。 */
@@ -1959,7 +1967,7 @@ class PlaybackController(
         _switching.value = false
         // 只有在没拿到「帧已上屏」的证据时才保留原片信息，由等新帧窗口兜底；
         // 强信号（首帧可显示）与位置前进都算已上屏，不再排那条窗口。
-        switchFramePending = targetHasVideo && !frameConfirmed
+        switchFramePending = generationTargetHasVideo && !frameConfirmed
         if (!switchFramePending) {
             switchOriginIndex = NO_MEDIA
             switchOriginEnded = false

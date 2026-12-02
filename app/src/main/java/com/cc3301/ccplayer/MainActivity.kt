@@ -403,7 +403,7 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback, PlayerActions
                     sessionOrientation.override,
                     // 进页时播放列表还没落地；媒介身份与视频轨变化后要重算一次「有无视频方向」。
                     playerScreen.currentMedia?.location,
-                    playerScreen.picturePlacement.targetHasVideo,
+                    playerScreen.targetHasVideo,
                 ) {
                     // 不在播放页时传空：方向交回系统。
                     dispatchPlayerOrientation(if (playerVisible) orientationMode else null)
@@ -1176,7 +1176,7 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback, PlayerActions
      */
     private fun currentTargetHasNoVideo(): Boolean =
         playerScreen.currentMedia?.let { mediaKindOf(it.name) == MediaKind.Audio } == true ||
-            !playerScreen.picturePlacement.targetHasVideo
+            !playerScreen.targetHasVideo
 
     /**
      * 每次方向真正切换都写一条日志。

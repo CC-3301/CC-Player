@@ -239,6 +239,7 @@ class PlaybackControllerSwitchTest {
         engine.reportMediaLoaded()
 
         // 目标没有视频轨：切集结束即撤掉沿用标记，黑底按原有规则处理。
+        assertFalse(controller.targetHasVideo.value)
         assertFalse(controller.switching.value)
         assertFalse(showsPicture(controller))
     }

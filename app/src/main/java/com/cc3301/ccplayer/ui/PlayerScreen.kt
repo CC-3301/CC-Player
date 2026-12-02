@@ -703,7 +703,7 @@ fun PlayerScreen(
                 kind = bufferingKind,
                 buffering = buffering,
                 showsPicture = picturePlacement.showsPicture,
-                quietBlack = picturePlacement.quietBlack,
+                quietBlack = progressFacts.quietBlack,
             )
         ) {
             BufferingIndicator(modifier = Modifier.align(Alignment.Center))

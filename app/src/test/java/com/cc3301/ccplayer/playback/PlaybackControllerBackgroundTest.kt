@@ -454,7 +454,7 @@ class PlaybackControllerBackgroundTest {
         // 切集缓冲灯照常亮起，但屏上旧画面已撤：黑屏期间不显示提示。
         assertTrue(controller.buffering.value)
         assertFalse(controller.picturePlacement.value.showsPicture)
-        assertTrue(controller.picturePlacement.value.quietBlack)
+        assertTrue(controller.quietBlack.value)
     }
 
     @Test
@@ -464,14 +464,14 @@ class PlaybackControllerBackgroundTest {
         // Surface 销毁只撤帧，不改这次黑屏是否显示提示。
         reattach(controller)
         assertFalse(controller.picturePlacement.value.showsPicture)
-        assertFalse(controller.picturePlacement.value.quietBlack)
+        assertFalse(controller.quietBlack.value)
 
         controller.setAppInForeground(false)
         controller.setAppInForeground(true)
 
         // 本来就没有画面但确实进入等新帧：同样按黑屏无提示处理。
         assertFalse(controller.picturePlacement.value.showsPicture)
-        assertTrue(controller.picturePlacement.value.quietBlack)
+        assertTrue(controller.quietBlack.value)
 
         advanceTimeBy(PlaybackController.SURFACE_RESTORE_WAIT_MILLIS)
         runCurrent()
@@ -486,7 +486,7 @@ class PlaybackControllerBackgroundTest {
         controller.setAppInForeground(false)
         controller.setAppInForeground(true)
 
-        assertFalse(controller.picturePlacement.value.quietBlack)
+        assertFalse(controller.quietBlack.value)
     }
 
     private fun TestScope.controller(): PlaybackController {
