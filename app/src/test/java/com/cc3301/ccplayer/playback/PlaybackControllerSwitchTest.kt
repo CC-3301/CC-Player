@@ -175,7 +175,7 @@ class PlaybackControllerSwitchTest {
         engine.reportPlaybackEnded()
         assertTrue(showsPicture(controller))
         assertFalse(blackLayer(controller))
-        assertEquals(1920.0 / 1080.0, controller.surfacePresentation.value.aspectRatio!!, RATIO_TOLERANCE)
+        assertEquals(1920.0 / 1080.0, controller.picturePlacement.value.aspectRatio!!, RATIO_TOLERANCE)
 
         engine.reportFileLoaded()
         engine.reportVideoSizeChanged(1080, 1920)
@@ -185,7 +185,7 @@ class PlaybackControllerSwitchTest {
         // 首帧已可显示：撤掉旧帧，屏上是新画面与新文件比例，不铺黑底。
         assertTrue(showsPicture(controller))
         assertFalse(blackLayer(controller))
-        assertEquals(1080.0 / 1920.0, controller.surfacePresentation.value.aspectRatio!!, RATIO_TOLERANCE)
+        assertEquals(1080.0 / 1920.0, controller.picturePlacement.value.aspectRatio!!, RATIO_TOLERANCE)
     }
 
     @Test
@@ -204,7 +204,7 @@ class PlaybackControllerSwitchTest {
         assertTrue(controller.switching.value)
         assertTrue(showsPicture(controller))
         assertFalse(blackLayer(controller))
-        assertEquals(1920.0 / 1080.0, controller.surfacePresentation.value.aspectRatio!!, RATIO_TOLERANCE)
+        assertEquals(1920.0 / 1080.0, controller.picturePlacement.value.aspectRatio!!, RATIO_TOLERANCE)
     }
 
     @Test
@@ -225,7 +225,7 @@ class PlaybackControllerSwitchTest {
         assertTrue(showsPicture(controller))
         assertFalse(blackLayer(controller))
         // 屏上已经是目标画面：比例跟着它换，不再等续播那一跳。
-        assertEquals(1080.0 / 1920.0, controller.surfacePresentation.value.aspectRatio!!, RATIO_TOLERANCE)
+        assertEquals(1080.0 / 1920.0, controller.picturePlacement.value.aspectRatio!!, RATIO_TOLERANCE)
     }
 
     @Test
@@ -322,7 +322,7 @@ class PlaybackControllerSwitchTest {
         engine.reportVideoReconfigured()
         assertTrue(controller.switching.value)
         assertEquals(1, engine.resumeCalls)
-        assertEquals(1920.0 / 1080.0, controller.surfacePresentation.value.aspectRatio!!, RATIO_TOLERANCE)
+        assertEquals(1920.0 / 1080.0, controller.picturePlacement.value.aspectRatio!!, RATIO_TOLERANCE)
 
         // 就绪后又暂停：不能再等位置前进，直接按已就绪暂停收尾。
         controller.pause()
@@ -332,7 +332,7 @@ class PlaybackControllerSwitchTest {
         assertEquals(PlaybackState.Paused, controller.state.value)
         assertTrue(showsPicture(controller))
         assertFalse(blackLayer(controller))
-        assertEquals(1080.0 / 1920.0, controller.surfacePresentation.value.aspectRatio!!, RATIO_TOLERANCE)
+        assertEquals(1080.0 / 1920.0, controller.picturePlacement.value.aspectRatio!!, RATIO_TOLERANCE)
     }
 
     @Test
@@ -2015,7 +2015,7 @@ class PlaybackControllerSwitchTest {
         val controller = playingController()
         engine.reportVideoSizeChanged(1920, 1080)
         engine.reportFramePresented()
-        assertEquals(1920.0 / 1080.0, controller.surfacePresentation.value.aspectRatio!!, RATIO_TOLERANCE)
+        assertEquals(1920.0 / 1080.0, controller.picturePlacement.value.aspectRatio!!, RATIO_TOLERANCE)
 
         controller.next()
         engine.reportFileLoaded()
@@ -2023,7 +2023,7 @@ class PlaybackControllerSwitchTest {
 
         // 屏上仍是原片画面：比例不跟着新文件换。
         assertTrue(showsPicture(controller))
-        assertEquals(1920.0 / 1080.0, controller.surfacePresentation.value.aspectRatio!!, RATIO_TOLERANCE)
+        assertEquals(1920.0 / 1080.0, controller.picturePlacement.value.aspectRatio!!, RATIO_TOLERANCE)
 
         controller.pause()
         engine.reportVideoReconfigured()
@@ -2032,7 +2032,7 @@ class PlaybackControllerSwitchTest {
         assertFalse(controller.switching.value)
         assertTrue(showsPicture(controller))
         assertFalse(blackLayer(controller))
-        assertEquals(1080.0 / 1920.0, controller.surfacePresentation.value.aspectRatio!!, RATIO_TOLERANCE)
+        assertEquals(1080.0 / 1920.0, controller.picturePlacement.value.aspectRatio!!, RATIO_TOLERANCE)
     }
 
     @Test
@@ -2085,7 +2085,7 @@ class PlaybackControllerSwitchTest {
         engine.reportFileLoaded()
         engine.reportVideoSizeChanged(1080, 1920)
         // 还没有真正的出帧：屏上是原片画面与原片比例。
-        assertEquals(1920.0 / 1080.0, controller.surfacePresentation.value.aspectRatio!!, RATIO_TOLERANCE)
+        assertEquals(1920.0 / 1080.0, controller.picturePlacement.value.aspectRatio!!, RATIO_TOLERANCE)
 
         // 播放位置前进：新帧真的上屏，撤旧帧并换成新文件比例；出帧即完成切集。
         engine.reportFramePresented()
@@ -2093,7 +2093,7 @@ class PlaybackControllerSwitchTest {
         assertFalse(controller.switching.value)
         assertTrue(showsPicture(controller))
         assertFalse(blackLayer(controller))
-        assertEquals(1080.0 / 1920.0, controller.surfacePresentation.value.aspectRatio!!, RATIO_TOLERANCE)
+        assertEquals(1080.0 / 1920.0, controller.picturePlacement.value.aspectRatio!!, RATIO_TOLERANCE)
     }
 
     @Test
@@ -2118,7 +2118,7 @@ class PlaybackControllerSwitchTest {
         assertEquals(PlaybackState.Paused, controller.state.value)
         assertTrue(showsPicture(controller))
         assertFalse(blackLayer(controller))
-        assertEquals(1080.0 / 1920.0, controller.surfacePresentation.value.aspectRatio!!, RATIO_TOLERANCE)
+        assertEquals(1080.0 / 1920.0, controller.picturePlacement.value.aspectRatio!!, RATIO_TOLERANCE)
     }
 
     @Test
@@ -2161,7 +2161,7 @@ class PlaybackControllerSwitchTest {
 
     /** 控制层派生的画面判据：屏幕上有没有可显示的画面。 */
     private fun showsPicture(controller: PlaybackController): Boolean =
-        controller.surfacePresentation.value.showsPicture
+        controller.picturePlacement.value.showsPicture
 
     /** 界面按同一判据决定是否铺黑底：有没有画面、比例知不知道、是否在等方向。 */
     private fun blackLayer(controller: PlaybackController): Boolean =

@@ -10,7 +10,6 @@ import com.cc3301.ccplayer.playback.SleepTimerOption
 import com.cc3301.ccplayer.playback.SleepTimerState
 import com.cc3301.ccplayer.playback.SubtitleSelection
 import com.cc3301.ccplayer.playback.SubtitleTrack
-import com.cc3301.ccplayer.playback.SurfacePresentation
 import com.cc3301.ccplayer.settings.OrientationMode
 import com.cc3301.ccplayer.settings.SettingsRepository
 import java.io.File
@@ -34,8 +33,7 @@ data class PlayerProgressFacts(
     val seekSettlement: SeekSettlement? = null,
     /** 当前播放列表位置；没有条目时为 -1。 */
     val currentIndex: Int = -1,
-    val surfacePresentation: SurfacePresentation = SurfacePresentation(),
-    /** 画面摆放结论：视图矩形与黑底都只从这里读。 */
+    /** 画面摆放结论：屏幕上该显示什么、视图矩形与黑底都只从这里读。 */
     val picturePlacement: PicturePlacement = PicturePlacement(),
     /** 当前目标是纯音频：只有这类目标使用封面层。 */
     val audioTarget: Boolean = false,

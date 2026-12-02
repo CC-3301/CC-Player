@@ -58,14 +58,14 @@ class PlaybackControllerOpenHandoverTest {
     @Test
     fun `打开另一个目标撤掉旧画面并铺静默黑屏`() = runTest {
         val controller = playingController()
-        assertTrue(controller.surfacePresentation.value.showsPicture)
+        assertTrue(controller.picturePlacement.value.showsPicture)
 
         controller.beginOpenHandover()
 
-        assertFalse(controller.surfacePresentation.value.showsPicture)
-        assertTrue(controller.surfacePresentation.value.quietBlack)
+        assertFalse(controller.picturePlacement.value.showsPicture)
+        assertTrue(controller.picturePlacement.value.quietBlack)
         // 旧目标的比例不再挂在屏上：方向按新目标判定。
-        assertNull(controller.surfacePresentation.value.aspectRatio)
+        assertNull(controller.picturePlacement.value.aspectRatio)
     }
 
     @Test
@@ -78,8 +78,8 @@ class PlaybackControllerOpenHandoverTest {
         engine.reportMediaLoaded(loadToken = oldToken)
         engine.reportFramePresented(loadToken = oldToken)
 
-        assertFalse(controller.surfacePresentation.value.showsPicture)
-        assertTrue(controller.surfacePresentation.value.quietBlack)
+        assertFalse(controller.picturePlacement.value.showsPicture)
+        assertTrue(controller.picturePlacement.value.quietBlack)
         assertEquals(listOf(true), engine.muteCalls)
     }
 
@@ -90,16 +90,16 @@ class PlaybackControllerOpenHandoverTest {
 
         controller.beginOpenHandover()
         engine.reportVideoSizeChanged(1920, 1080)
-        assertNull(controller.surfacePresentation.value.aspectRatio)
+        assertNull(controller.picturePlacement.value.aspectRatio)
 
         controller.openPlaylistForTest(TEST_ENTRY_GENERATION, listOf(mediaFile("c.mkv")), mediaFile("c.mkv"))
         engine.reportVideoSizeChanged(1080, 1920)
         engine.reportMediaLoaded()
-        assertEquals(1080.0 / 1920.0, controller.surfacePresentation.value.aspectRatio!!, 0.0001)
+        assertEquals(1080.0 / 1920.0, controller.picturePlacement.value.aspectRatio!!, 0.0001)
 
         // 旧目标迟到的尺寸在新目标上屏后才到：不采纳，方向不摆回旧比例。
         engine.reportVideoSizeChanged(1920, 1080, loadToken = oldToken)
-        assertEquals(1080.0 / 1920.0, controller.surfacePresentation.value.aspectRatio!!, 0.0001)
+        assertEquals(1080.0 / 1920.0, controller.picturePlacement.value.aspectRatio!!, 0.0001)
     }
 
     @Test
@@ -109,19 +109,19 @@ class PlaybackControllerOpenHandoverTest {
         controller.beginOpenHandover()
         controller.openPlaylistForTest(TEST_ENTRY_GENERATION, listOf(mediaFile("c.mkv")), mediaFile("c.mkv"))
 
-        assertFalse(controller.surfacePresentation.value.showsPicture)
-        assertTrue(controller.surfacePresentation.value.quietBlack)
+        assertFalse(controller.picturePlacement.value.showsPicture)
+        assertTrue(controller.picturePlacement.value.quietBlack)
         // loadfile 之后仍保持静音：播放核心处理替换之前旧片不能漏出残音。
         assertEquals(listOf(true), engine.muteCalls)
 
         // 旧目标迟到的首帧仍不算新目标。
         engine.reportFirstFrameReady(loadToken = engine.currentLoadToken - 1)
-        assertFalse(controller.surfacePresentation.value.showsPicture)
+        assertFalse(controller.picturePlacement.value.showsPicture)
 
         engine.reportMediaLoaded()
 
-        assertTrue(controller.surfacePresentation.value.showsPicture)
-        assertFalse(controller.surfacePresentation.value.quietBlack)
+        assertTrue(controller.picturePlacement.value.showsPicture)
+        assertFalse(controller.picturePlacement.value.quietBlack)
         assertEquals(listOf(true, false), engine.muteCalls)
     }
 
@@ -135,14 +135,14 @@ class PlaybackControllerOpenHandoverTest {
 
         // 旧目标迟到的完成既不上屏也不放声。
         engine.reportMediaLoaded()
-        assertFalse(controller.surfacePresentation.value.showsPicture)
+        assertFalse(controller.picturePlacement.value.showsPicture)
         assertEquals(listOf(true), engine.muteCalls)
 
         controller.openPlaylistForTest(TEST_ENTRY_GENERATION, listOf(mediaFile("b.mkv")), mediaFile("b.mkv"))
         engine.reportMediaLoaded()
 
         assertEquals(listOf(true, false), engine.muteCalls)
-        assertTrue(controller.surfacePresentation.value.showsPicture)
+        assertTrue(controller.picturePlacement.value.showsPicture)
     }
 
     @Test
@@ -153,14 +153,14 @@ class PlaybackControllerOpenHandoverTest {
 
         controller.beginOpenHandover()
         engine.reportMediaLoaded(loadToken = switchToken)
-        assertFalse(controller.surfacePresentation.value.showsPicture)
+        assertFalse(controller.picturePlacement.value.showsPicture)
         assertEquals(listOf(true), engine.muteCalls)
 
         controller.openPlaylistForTest(TEST_ENTRY_GENERATION, listOf(mediaFile("d.mkv")), mediaFile("d.mkv"))
         engine.reportMediaLoaded()
 
         assertEquals(listOf(true, false), engine.muteCalls)
-        assertTrue(controller.surfacePresentation.value.showsPicture)
+        assertTrue(controller.picturePlacement.value.showsPicture)
     }
 
     @Test
@@ -179,7 +179,7 @@ class PlaybackControllerOpenHandoverTest {
         engine.reportMediaLoaded()
 
         assertEquals(listOf(true, false), engine.muteCalls)
-        assertTrue(controller.surfacePresentation.value.showsPicture)
+        assertTrue(controller.picturePlacement.value.showsPicture)
     }
 
     @Test
@@ -199,7 +199,7 @@ class PlaybackControllerOpenHandoverTest {
         engine.reportMediaLoaded()
 
         assertEquals(listOf(true, false), engine.muteCalls)
-        assertTrue(controller.surfacePresentation.value.showsPicture)
+        assertTrue(controller.picturePlacement.value.showsPicture)
         assertEquals(PlaybackState.Playing, controller.state.value)
     }
 
@@ -216,8 +216,8 @@ class PlaybackControllerOpenHandoverTest {
         engine.reportMediaLoaded()
 
         assertEquals(PlaybackState.Playing, controller.state.value)
-        assertTrue(controller.surfacePresentation.value.showsPicture)
-        assertFalse(controller.surfacePresentation.value.quietBlack)
+        assertTrue(controller.picturePlacement.value.showsPicture)
+        assertFalse(controller.picturePlacement.value.quietBlack)
     }
 
     @Test
@@ -228,8 +228,8 @@ class PlaybackControllerOpenHandoverTest {
         assertTrue(controller.cancelSwitch())
 
         assertTrue(engine.muteCalls.isEmpty())
-        assertTrue(controller.surfacePresentation.value.showsPicture)
-        assertFalse(controller.surfacePresentation.value.quietBlack)
+        assertTrue(controller.picturePlacement.value.showsPicture)
+        assertFalse(controller.picturePlacement.value.quietBlack)
     }
 
     @Test
@@ -280,9 +280,9 @@ class PlaybackControllerOpenHandoverTest {
 
         assertEquals(listOf(true, false), engine.muteCalls)
         // 画面按交接前的帧状态恢复，不依赖下一帧。
-        assertTrue(controller.surfacePresentation.value.showsPicture)
-        assertFalse(controller.surfacePresentation.value.quietBlack)
-        assertEquals(1920.0 / 1080.0, controller.surfacePresentation.value.aspectRatio!!, 0.0001)
+        assertTrue(controller.picturePlacement.value.showsPicture)
+        assertFalse(controller.picturePlacement.value.quietBlack)
+        assertEquals(1920.0 / 1080.0, controller.picturePlacement.value.aspectRatio!!, 0.0001)
         assertEquals(0, engine.awaitFramePresentationCalls)
     }
 
@@ -293,9 +293,9 @@ class PlaybackControllerOpenHandoverTest {
         controller.next()
 
         // 切集维持现状：旧画面留到目标首帧，且不是静默黑屏。
-        assertTrue(controller.surfacePresentation.value.showsPicture)
-        assertFalse(controller.surfacePresentation.value.quietBlack)
-        assertEquals(1920.0 / 1080.0, controller.surfacePresentation.value.aspectRatio!!, 0.0001)
+        assertTrue(controller.picturePlacement.value.showsPicture)
+        assertFalse(controller.picturePlacement.value.quietBlack)
+        assertEquals(1920.0 / 1080.0, controller.picturePlacement.value.aspectRatio!!, 0.0001)
     }
 
     @Test
@@ -332,7 +332,7 @@ class PlaybackControllerOpenHandoverTest {
         assertFalse(accepted)
         // 旧目标恢复出声与画面，不静默起播一个不在列表里的目标。
         assertEquals(listOf(true, false), engine.muteCalls)
-        assertTrue(controller.surfacePresentation.value.showsPicture)
+        assertTrue(controller.picturePlacement.value.showsPicture)
         assertEquals(oldToken, engine.currentLoadToken)
     }
 
