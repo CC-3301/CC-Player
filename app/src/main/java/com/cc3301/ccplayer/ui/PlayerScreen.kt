@@ -145,7 +145,6 @@ import com.cc3301.ccplayer.playback.SleepTimerOption
 import com.cc3301.ccplayer.playback.SleepTimerState
 import com.cc3301.ccplayer.playback.SubtitleSelection
 import com.cc3301.ccplayer.playback.SubtitleTrack
-import com.cc3301.ccplayer.playback.SurfacePresentation
 import com.cc3301.ccplayer.playback.customSleepMinutes
 import com.cc3301.ccplayer.settings.OrientationMode
 import com.cc3301.ccplayer.ui.theme.AppColors
@@ -439,7 +438,6 @@ fun PlayerScreen(
     val progress = progressFacts.progress
     val seekPreviewMillis = progressFacts.seekPreviewMillis
     val seekSettlement = progressFacts.seekSettlement
-    val surfacePresentation = progressFacts.surfacePresentation
     val picturePlacement = progressFacts.picturePlacement
     val audioTarget = progressFacts.audioTarget
     val currentIndex = progressFacts.currentIndex
@@ -502,30 +500,28 @@ fun PlayerScreen(
     // 首次撤黑门：进页盖着黑等屏幕转过来，方向对齐或等满时限后再撤黑。
     // 比例未知期间一直盖黑由比例判据负责，不进这道门，也不设超时。
     var placementGate by remember { mutableStateOf(PlayerPlacementGate()) }
-    val ratioKnown = hasKnownVideoAspectRatio(surfacePresentation.aspectRatio)
+    val ratioKnown = hasKnownVideoAspectRatio(picturePlacement.aspectRatio)
     val rotationPending = awaitsVideoRotation(
         mode = orientationMode,
-        videoAspectRatio = surfacePresentation.aspectRatio,
+        videoAspectRatio = picturePlacement.aspectRatio,
         screenOrientation = screenOrientation,
         rotationOverride = orientationOverride,
     )
-    val awaitsOrientation = placementGate.awaitsOrientation(
+    val orientationPending = placementGate.awaitsOrientation(
         ratioKnown = ratioKnown,
-        showsPicture = surfacePresentation.showsPicture,
+        showsPicture = picturePlacement.showsPicture,
         rotationPending = rotationPending,
     )
     // 每帧把事实喂给状态机：开始时进入等待，方向对齐即结案；结案后方向回摆不再重开计时、不再重新盖黑。
     SideEffect {
         placementGate = placementGate.withFrame(
             ratioKnown = ratioKnown,
-            showsPicture = surfacePresentation.showsPicture,
+            showsPicture = picturePlacement.showsPicture,
             rotationPending = rotationPending,
         )
     }
-    LaunchedEffect(awaitsOrientation) {
-        // 方向等待是黑底判据的一部分，交给控制层的摆放结论统一算。
-        access.onOrientationWaitChanged(awaitsOrientation)
-        if (!awaitsOrientation) return@LaunchedEffect
+    LaunchedEffect(orientationPending) {
+        if (!orientationPending) return@LaunchedEffect
         runOrientationWait()
         placementGate = placementGate.withWaitLimit()
     }
@@ -657,11 +653,12 @@ fun PlayerScreen(
         }) {
         val density = LocalDensity.current
         // 视频区容器尺寸取容器约束，不取按比例算出的画面视图矩形。
-        // 每次重组都上报当前约束；控制层把同一尺寸当不变，并决定何时提交几何。
+        // 每次重组都上报摆放的输入事实（容器尺寸与是否还在等屏幕方向）；控制层把没变的当同一份。
         SideEffect {
-            access.onPictureContainerResized(
+            access.onPicturePlacementFacts(
                 with(density) { maxWidth.toPx() }.roundToInt(),
                 with(density) { maxHeight.toPx() }.roundToInt(),
+                orientationPending,
             )
         }
         // 画面视图矩形只读摆放结论，界面不再自己算内接矩形。
@@ -697,7 +694,7 @@ fun PlayerScreen(
             )
         }
         // 封面层只给纯音频：进页立即顶住画面，播放核心把封面帧上屏后让位；没有缓存封面时显示占位图。
-        if (showsPlayerCoverLayer(audioTarget = audioTarget, showsPicture = surfacePresentation.showsPicture)) {
+        if (showsPlayerCoverLayer(audioTarget = audioTarget, showsPicture = picturePlacement.showsPicture)) {
             PlayerCoverLayer(coverFile = coverFile, modifier = Modifier.fillMaxSize())
         }
         // 提示规则：打开与恢复原片显示转圈和「正在缓冲」；切集与片尾自动切集不显示。
@@ -705,8 +702,8 @@ fun PlayerScreen(
             bufferingHint(
                 kind = bufferingKind,
                 buffering = buffering,
-                showsPicture = surfacePresentation.showsPicture,
-                quietBlack = surfacePresentation.quietBlack,
+                showsPicture = picturePlacement.showsPicture,
+                quietBlack = picturePlacement.quietBlack,
             )
         ) {
             BufferingIndicator(modifier = Modifier.align(Alignment.Center))

@@ -146,11 +146,8 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback, PlayerActions
         PlayerScreenAccess(
             surfaceCallback = this,
             levelControls = PlayerLevelControls(volume = MediaVolumeControl(this)),
-            onPictureContainerResized = { width, height ->
-                playback?.controller?.onPictureContainerResized(width, height)
-            },
-            onOrientationWaitChanged = { pending ->
-                playback?.controller?.setOrientationWaitPending(pending)
+            onPicturePlacementFacts = { width, height, orientationPending ->
+                playback?.controller?.onPicturePlacementFacts(width, height, orientationPending)
             },
         )
     }
@@ -373,8 +370,8 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback, PlayerActions
                     }
                 }
                 // 屏上那一帧的比例；有效就更新，离页或新会话时由会话对象作废。
-                LaunchedEffect(playerScreen.targetSurface) {
-                    sessionOrientation.onVideoAspectRatio(playerScreen.targetSurface.aspectRatio)
+                LaunchedEffect(playerScreen.picturePlacement) {
+                    sessionOrientation.onVideoAspectRatio(playerScreen.picturePlacement.aspectRatio)
                 }
                 // 视频显示尺寸变了就把画面载体的缓冲钉过去：换目标时跟上，容器尺寸变化不参与。
                 LaunchedEffect(playerScreen.videoDisplaySize) {
@@ -404,7 +401,7 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback, PlayerActions
                     sessionOrientation.override,
                     // 进页时播放列表还没落地；媒介身份与视频轨变化后要重算一次「有无视频方向」。
                     playerScreen.currentMedia?.location,
-                    playerScreen.targetSurface.targetHasVideo,
+                    playerScreen.picturePlacement.targetHasVideo,
                 ) {
                     // 不在播放页时传空：方向交回系统。
                     dispatchPlayerOrientation(if (playerVisible) orientationMode else null)
@@ -1175,7 +1172,7 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback, PlayerActions
      */
     private fun currentTargetHasNoVideo(): Boolean =
         playerScreen.currentMedia?.let { mediaKindOf(it.name) == MediaKind.Audio } == true ||
-            !playerScreen.targetSurface.targetHasVideo
+            !playerScreen.picturePlacement.targetHasVideo
 
     /**
      * 每次方向真正切换都写一条日志。

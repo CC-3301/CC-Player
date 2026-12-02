@@ -30,18 +30,17 @@ class PlayerSwitchViewportTest {
         // 旧画面与目标画面都算有画面：换比例那一次不经过黑底。
         val origin = placement(ORIGIN_RATIO)
         assertFalse(origin.blackLayer)
-        val target = origin.withFacts(
-            videoAspectRatio = TARGET_RATIO,
-            showsPicture = true,
-            orientationPending = false,
-        )
+        val target = origin.copy(aspectRatio = TARGET_RATIO)
         assertFalse(target.blackLayer)
     }
 
     /** 屏上已有画面、比例已知的摆放结论。 */
-    private fun placement(ratio: Double?): PicturePlacement = PicturePlacement()
-        .withGeometry(CONTAINER_WIDTH, CONTAINER_HEIGHT)
-        .withFacts(videoAspectRatio = ratio, showsPicture = true, orientationPending = false)
+    private fun placement(ratio: Double?): PicturePlacement = PicturePlacement(
+        containerWidth = CONTAINER_WIDTH,
+        containerHeight = CONTAINER_HEIGHT,
+        showsPicture = true,
+        aspectRatio = ratio,
+    )
 
     private companion object {
         const val CONTAINER_WIDTH = 1600f

@@ -49,10 +49,10 @@ fun pictureViewport(
 }
 
 /**
- * 画面摆放：视图几何与黑底的唯一所有者。
+ * 画面摆放：屏幕上该显示什么、视图几何与黑底的唯一产出。
  *
- * 事实只有这几条：已提交的容器尺寸、视频比例、屏上有没有画面、是否还在等屏幕方向。
- * 界面只读 [viewport] 与 [blackLayer]，不自行组合判据。
+ * 输入事实只有这几条：已提交的容器尺寸、屏上有没有画面与该用的比例、是否还在等屏幕方向。
+ * 界面只读 [viewport]、[blackLayer] 与 [showsPicture] 这些结论，不自行组合黑底判据。
  *
  * 黑底是闸：没有可显示画面、还在等屏幕方向、比例未知，任一成立就铺，都不成立就撤。
  * 播放核心视口固定为视频显示尺寸，因此撤黑不需要等播放核心按当前矩形重画。
@@ -61,35 +61,38 @@ data class PicturePlacement(
     /** 已提交的容器尺寸：容器尺寸变化当场提交。 */
     val containerWidth: Float = 0f,
     val containerHeight: Float = 0f,
-    /** 屏上那一帧该用的比例；未知为 null。 */
-    val videoAspectRatio: Double? = null,
-    /** 屏上有没有可显示的画面，取控制层派生的屏幕呈现。 */
+    /** 屏上有没有可显示的画面。 */
     val showsPicture: Boolean = false,
-    /** 还在等屏幕转向视频方向。 */
+    /** 屏上那一帧该用的比例；未知为 null。 */
+    val aspectRatio: Double? = null,
+    /** 这次黑屏不显示缓冲提示：只有后台切集与播放态回前台撤帧这两类黑屏。 */
+    val quietBlack: Boolean = false,
+    /** 当前加载是否有视频轨：没有视频轨的条目没有视频方向。 */
+    val targetHasVideo: Boolean = true,
+    /** 是否还在等屏幕方向：进页方向等待的输入事实。 */
     val orientationPending: Boolean = false,
-    /** 此刻是否盖着黑底；闸的当前值。 */
-    val blackLayer: Boolean = true,
 ) {
+    /** 画面视图矩形：视频比例在容器内的最大内接矩形并居中，黑边由页面背景提供。 */
     val viewport: PictureViewport
-        get() = pictureViewport(containerWidth, containerHeight, videoAspectRatio)
+        get() = pictureViewport(containerWidth, containerHeight, aspectRatio)
 
-    /** 喂入除容器尺寸以外的事实，再推进黑底闸。 */
-    fun withFacts(
-        videoAspectRatio: Double?,
-        showsPicture: Boolean,
-        orientationPending: Boolean,
-    ): PicturePlacement = copy(
-        videoAspectRatio = videoAspectRatio,
-        showsPicture = showsPicture,
-        orientationPending = orientationPending,
-    ).settleBlack()
+    /** 此刻是否盖着黑底：闸的当前值。 */
+    val blackLayer: Boolean
+        get() = !showsPicture || orientationPending || !hasKnownVideoAspectRatio(aspectRatio)
 
-    /** 提交容器尺寸，再推进黑底闸。 */
+    /** 喂入屏上该显示什么的事实。 */
+    internal fun withPresentation(presentation: SurfacePresentation): PicturePlacement = copy(
+        showsPicture = presentation.showsPicture,
+        aspectRatio = presentation.aspectRatio,
+        quietBlack = presentation.quietBlack,
+        targetHasVideo = presentation.targetHasVideo,
+    )
+
+    /** 提交容器尺寸：只改视图几何，不动黑底。 */
     fun withGeometry(containerWidth: Float, containerHeight: Float): PicturePlacement =
-        copy(containerWidth = containerWidth, containerHeight = containerHeight).settleBlack()
+        copy(containerWidth = containerWidth, containerHeight = containerHeight)
 
-    private fun settleBlack(): PicturePlacement {
-        val wanted = !showsPicture || orientationPending || !hasKnownVideoAspectRatio(videoAspectRatio)
-        return copy(blackLayer = wanted)
-    }
+    /** 喂入方向等待事实。 */
+    internal fun withOrientationPending(pending: Boolean): PicturePlacement =
+        copy(orientationPending = pending)
 }

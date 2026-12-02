@@ -147,22 +147,12 @@ class PlaybackController(
     val buffering: StateFlow<Boolean> = _buffering.asStateFlow()
 
     /**
-     * 屏幕上现在该显示什么：界面只读这个派生结果（有无画面与该用的比例），
-     * 不再自行组合加载阶段、黑底与视频轨。
+     * 画面摆放结论：屏幕上该显示什么、视图矩形与是否铺黑都只在这里产出，界面只读。
      *
-     * 只有 [settlePresentation] 一个写点，且只在控制层线程调用。
-     */
-    private val _surfacePresentation = MutableStateFlow(SurfacePresentation())
-    val surfacePresentation: StateFlow<SurfacePresentation> = _surfacePresentation.asStateFlow()
-    /**
-     * 画面摆放结论：视图矩形与黑底都只从这里读，界面不再自行组合判据。
-     *
-     * 与 [surfacePresentation] 同一处派生；容器尺寸变化当场提交几何。
+     * 只有 [settlePresentation] 一个写点，且只在控制层线程调用；容器尺寸变化当场提交几何。
      */
     private val _picturePlacement = MutableStateFlow(PicturePlacement())
     val picturePlacement: StateFlow<PicturePlacement> = _picturePlacement.asStateFlow()
-    /** 首次撤黑还在等屏幕转向视频方向：由界面喂入，是黑底判据的一部分。 */
-    private var orientationWaitPending = false
 
     /**
      * 当前加载代际：目标、令牌、出声归属、屏上画面与就绪证据都只由它持有。
@@ -772,7 +762,7 @@ class PlaybackController(
         // 与 Surface 重挂同一条等新帧路径：3 秒无新帧翻转一次视频输出，等待有上限。
         val waiting = beginSurfaceRestore(reason = "回前台播放态")
         // 本来就没有画面但确实进入等待：同样按黑屏无提示处理。
-        if (waiting && !_surfacePresentation.value.showsPicture) {
+        if (waiting && !_picturePlacement.value.showsPicture) {
             generation?.dropFrameQuietly()
             settlePresentation()
         }
@@ -813,20 +803,25 @@ class PlaybackController(
     }
 
     /**
-     * 视频区容器尺寸变化：当场提交几何，视图矩形换成新容器的内接矩形。
+     * 界面喂入画面摆放的输入事实：视频区容器尺寸（像素）与是否还在等屏幕方向。
      *
-     * 播放核心视口固定为视频显示尺寸、画面载体缓冲也钉在视频尺寸，容器几何变化不让播放核心重解，
-     * 因此不等帧，也不要一次重绘；缩放由画面载体采样完成。
+     * 容器尺寸变化当场提交几何，视图矩形换成新容器的内接矩形；界面每次重组都上报当前事实，
+     * 事实没变不重排提交。播放核心视口固定为视频显示尺寸、画面载体缓冲也钉在视频尺寸，
+     * 容器几何变化不让播放核心重解，因此不等帧，也不要一次重绘；缩放由画面载体采样完成。
      */
-    fun onPictureContainerResized(width: Int, height: Int) {
-        if (width <= 0 || height <= 0) return
+    fun onPicturePlacementFacts(containerWidth: Int, containerHeight: Int, orientationPending: Boolean) {
         val current = _picturePlacement.value
-        // 同一尺寸不算变化：界面每次重组都会上报当前约束，重复上报不重排提交。
-        if (current.containerWidth == width.toFloat() && current.containerHeight == height.toFloat()) return
-        _picturePlacement.value = current.withGeometry(
-            containerWidth = width.toFloat(),
-            containerHeight = height.toFloat(),
-        )
+        val geometry =
+            if (containerWidth > 0 && containerHeight > 0) {
+                current.withGeometry(
+                    containerWidth = containerWidth.toFloat(),
+                    containerHeight = containerHeight.toFloat(),
+                )
+            } else {
+                current
+            }
+        val next = geometry.withOrientationPending(orientationPending)
+        if (next != current) _picturePlacement.value = next
     }
 
     /**
@@ -841,13 +836,6 @@ class PlaybackController(
             !pausedAtEpisodeEnd &&
             !reachedEnd() &&
             !switchFramePending
-
-    /** 界面喂入「首次撤黑还在等屏幕转向视频方向」：黑底判据的一部分。 */
-    fun setOrientationWaitPending(pending: Boolean) {
-        if (orientationWaitPending == pending) return
-        orientationWaitPending = pending
-        settlePresentation()
-    }
 
     /**
      * 关闭视频轨只保留音频，或重新选回视频轨。
@@ -1031,10 +1019,10 @@ class PlaybackController(
         switchOriginExternalSubtitles = _externalSubtitles.value
         switchOriginSubtitleSelection = _subtitleSelection.value
         switchFailureReported = false
-        // 切集起点屏幕上的画面与比例都取自派生结果：黑底期间没有画面可沿用；
+        // 切集起点屏幕上的画面与比例都取自摆放结论：黑底期间没有画面可沿用；
         // 后台切集不继承屏上旧画面，回前台播放态一律纯黑等新帧。
-        val presentation = _surfacePresentation.value
-        val inheritOrigin = foreground && presentation.showsPicture
+        val placement = _picturePlacement.value
+        val inheritOrigin = foreground && placement.showsPicture
         // 打开交接中被切集接管：交接的静音属于旧代际，换到切集代际前必须先停住声音。
         val handover = generation?.isHandoverPending == true
         engine.pause()
@@ -1046,7 +1034,7 @@ class PlaybackController(
             targetIndex = index,
             targetUrl = media.playbackLocation,
             inheritOrigin = inheritOrigin,
-            originAspectRatio = if (inheritOrigin) presentation.aspectRatio else null,
+            originAspectRatio = if (inheritOrigin) placement.aspectRatio else null,
             quietBlack = handover || !foreground,
         )
         syncAudioMute()
@@ -1059,7 +1047,7 @@ class PlaybackController(
     }
 
     /**
-     * 唯一的派生点：把当前事实交给 [deriveSurfacePresentation]，得出屏幕该显示什么。
+     * 唯一的派生点：把当前事实交给 [deriveSurfacePresentation]，再收进画面摆放结论。
      * 切集起点、新帧上屏、切集就绪、失败或取消回原片、新加载开始、会话结束、Surface 重建时调用；
      * 「撤旧帧」与「比例采纳」都只在这里一起发生。
      */
@@ -1072,12 +1060,7 @@ class PlaybackController(
             targetAspectRatio = _videoAspectRatio.value,
             quietBlack = quietBlack,
         )
-        _surfacePresentation.value = presentation
-        _picturePlacement.value = _picturePlacement.value.withFacts(
-            videoAspectRatio = presentation.aspectRatio,
-            showsPicture = presentation.showsPicture,
-            orientationPending = orientationWaitPending,
-        )
+        _picturePlacement.value = _picturePlacement.value.withPresentation(presentation)
     }
 
     /** 切集目标切换时共用的状态重置；缓冲计时由调用方决定。 */
