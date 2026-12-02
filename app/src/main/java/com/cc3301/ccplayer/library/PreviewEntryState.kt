@@ -5,8 +5,8 @@ internal sealed interface PreviewEntryResult {
     /** 出了图。 */
     data object Image : PreviewEntryResult
 
-    /** 解码成功但没有可用图。 */
-    data object NoImage : PreviewEntryResult
+    /** 解码成功但没有可用图；[expiresAtMillis] 之后重新按可能有图处理。 */
+    data class NoImage(val expiresAtMillis: Long) : PreviewEntryResult
 
     /** 抽取失败；[stage] 是失败落在的那一环。 */
     data class Failed(val stage: PreviewFailureStage) : PreviewEntryResult
@@ -23,7 +23,7 @@ class PreviewEntryState internal constructor() {
     var attempts: Int = 0
         private set
 
-    /** 上次结果；还没有结果时为 null。 */
+    /** 上次结果；还没有结果时为 null。无图记忆的有效期也在这份结果里，过期不丢记录。 */
     @Volatile
     internal var result: PreviewEntryResult? = null
         private set
@@ -36,11 +36,6 @@ class PreviewEntryState internal constructor() {
     /** 预取抑制：预取失败或无图后不再重复预取，变为可见时清除。 */
     @Volatile
     internal var prefetchSuppressed: Boolean = false
-        private set
-
-    /** 无图记忆的过期时刻；[result] 不是无图时为 null。 */
-    @Volatile
-    internal var noImageExpiresAtMillis: Long? = null
         private set
 
     /** 时长补读连续失败次数；退避按它成倍增长。 */
@@ -59,7 +54,6 @@ class PreviewEntryState internal constructor() {
     internal fun fail(stage: PreviewFailureStage): Int {
         attempts++
         result = PreviewEntryResult.Failed(stage)
-        noImageExpiresAtMillis = null
         return attempts
     }
 
@@ -68,7 +62,6 @@ class PreviewEntryState internal constructor() {
     internal fun succeed() {
         attempts = 0
         result = PreviewEntryResult.Image
-        noImageExpiresAtMillis = null
         prefetchSuppressed = false
     }
 
@@ -76,17 +69,19 @@ class PreviewEntryState internal constructor() {
     @Synchronized
     internal fun recordNoImage(expiresAtMillis: Long) {
         attempts = 0
-        result = PreviewEntryResult.NoImage
-        noImageExpiresAtMillis = expiresAtMillis
+        result = PreviewEntryResult.NoImage(expiresAtMillis)
     }
 
     /** 只清「确认无图」，其余字段不动。 */
     @Synchronized
     internal fun forgetNoImage() {
-        if (result != PreviewEntryResult.NoImage) return
+        if (result !is PreviewEntryResult.NoImage) return
         result = null
-        noImageExpiresAtMillis = null
     }
+
+    /** 「确认无图」是否仍在有效期内；其余结果一律为否。 */
+    internal fun isNoImageFresh(nowMillis: Long): Boolean =
+        (result as? PreviewEntryResult.NoImage)?.let { nowMillis < it.expiresAtMillis } == true
 
     @Synchronized
     internal fun suppressPrefetch() {
@@ -124,11 +119,28 @@ class PreviewEntryState internal constructor() {
     }
 }
 
+/** 条目状态表的一次查询结果：未碰、已淘汰与有记录各有取值，不共用一个空值。 */
+sealed interface PreviewEntryLookup {
+
+    /** 本次运行还没碰过这一条。 */
+    data object Untouched : PreviewEntryLookup
+
+    /** 记录按容量淘汰掉了，但这一条本次运行碰过。 */
+    data object Evicted : PreviewEntryLookup
+
+    /** 有记录；上次结果、已试次数与退避都在 [state] 里。 */
+    data class Recorded(val state: PreviewEntryState) : PreviewEntryLookup
+}
+
+/** 有记录时给出已试次数；未碰与已淘汰都没有可再试的余量。 */
+internal val PreviewEntryLookup.attemptsOrNull: Int?
+    get() = (this as? PreviewEntryLookup.Recorded)?.state?.attempts
+
 /**
  * 抽帧状态表：一个条目一份状态，按最近使用排序保留有限条数。
  *
  * 容量满时淘汰最久未用的一条，其余记录的状态保持不动；记录满不再整体清空（ADR-0043）。
- * 无图记忆另带有效期，过期后按没有记录处理。
+ * 淘汰掉的键另记一份，查询据此与「本次没碰过」区分；无图记忆过期只让无图不再命中，记录本身留下。
  */
 internal class PreviewEntryStates(
     private val limit: Int = DEFAULT_LIMIT,
@@ -140,30 +152,49 @@ internal class PreviewEntryStates(
     /** 键到状态；按最近使用排序，队首最久未用。 */
     private val states = LinkedHashMap<String, PreviewEntryState>()
 
-    /** 取条目状态；没有记录或记录已过期时返回 null。取用刷新最近使用顺序。 */
-    fun state(key: String): PreviewEntryState? = synchronized(lock) { stateLocked(key) }
+    /** 已淘汰的键，按淘汰顺序限量保留；有它才说明这一条本次运行碰过。 */
+    private val evictedKeys = LinkedHashSet<String>()
+
+    /** 查条目状态；有记录时刷新最近使用顺序。 */
+    fun lookup(key: String): PreviewEntryLookup = synchronized(lock) { lookupLocked(key) }
 
     /** 取条目状态，没有记录时新建；记录满时先淘汰最久未用的一条。 */
     fun stateFor(key: String): PreviewEntryState = synchronized(lock) {
-        stateLocked(key) ?: PreviewEntryState().also { state ->
+        val existing = states.remove(key)
+        if (existing != null) {
+            states[key] = existing
+            return existing
+        }
+        evictedKeys.remove(key)
+        PreviewEntryState().also { state ->
             states[key] = state
-            while (states.size > limit) states.remove(states.keys.first())
+            while (states.size > limit) evictLocked(states.keys.first())
         }
     }
 
-    /** 是否记着「确认无图」。 */
-    fun isNoImageRemembered(key: String): Boolean = state(key)?.result == PreviewEntryResult.NoImage
+    /** 是否记着「确认无图」且未过期。 */
+    fun isNoImageRemembered(key: String): Boolean =
+        (lookup(key) as? PreviewEntryLookup.Recorded)?.state?.isNoImageFresh(clock()) == true
 
     /** 记下「确认无图」；到期后重新按可能有图处理。 */
     fun rememberNoImage(key: String) {
         stateFor(key).recordNoImage(clock() + PreviewEntryState.NO_IMAGE_TTL_MILLIS)
     }
 
-    private fun stateLocked(key: String): PreviewEntryState? {
-        val state = states.remove(key) ?: return null
-        if (state.noImageExpiresAtMillis?.let { expiresAt -> clock() >= expiresAt } == true) return null
-        states[key] = state
-        return state
+    /** 淘汰最久未用的一条：记录丢掉，只留键说明它本次运行碰过。 */
+    private fun evictLocked(key: String) {
+        states.remove(key)
+        evictedKeys.add(key)
+        while (evictedKeys.size > limit) evictedKeys.remove(evictedKeys.first())
+    }
+
+    private fun lookupLocked(key: String): PreviewEntryLookup {
+        val state = states.remove(key)
+        if (state != null) {
+            states[key] = state
+            return PreviewEntryLookup.Recorded(state)
+        }
+        return if (key in evictedKeys) PreviewEntryLookup.Evicted else PreviewEntryLookup.Untouched
     }
 
     companion object {
