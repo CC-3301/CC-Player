@@ -21,7 +21,7 @@ val PlayerRotateBackButtonSize = PlayerSideTouchTarget
 val PlayerRotateBackOnButtonDistance = 24.dp
 
 /** 点击转屏按钮后等方向变化的时限，毫秒；时限内方向没变即丢弃这次请求（ADR-0057）。 */
-const val PLAYER_ROTATE_BACK_REQUEST_MILLIS = 300L
+const val PLAYER_ROTATE_BACK_REQUEST_MILLIS = 1500L
 
 /** 转回按钮的判定输入，坐标都是播放页内像素。 */
 data class RotateBackFacts(

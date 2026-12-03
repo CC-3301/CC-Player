@@ -147,13 +147,13 @@ class PlayerRotateBackButtonTest {
     fun `超过时限的方向变化不结算`() {
         val settled = FakeClock()
         val buttonWithinTime = clickedButton(settled, pointer = Offset(400f, 900f))
-        settled.now = PLAYER_ROTATE_BACK_REQUEST_MILLIS - 1
+        settled.now = 1_499L
         buttonWithinTime.onRotateButtonBounds(LANDSCAPE_ROTATE_BUTTON, scene(ScreenOrientation.Landscape))
         assertNotNull(buttonWithinTime.topLeft)
 
         val expired = FakeClock()
         val buttonAtDeadline = clickedButton(expired, pointer = Offset(400f, 900f))
-        expired.now = PLAYER_ROTATE_BACK_REQUEST_MILLIS
+        expired.now = 1_500L
         buttonAtDeadline.onRotateButtonBounds(LANDSCAPE_ROTATE_BUTTON, scene(ScreenOrientation.Landscape))
         assertNull(buttonAtDeadline.topLeft)
     }
@@ -163,7 +163,7 @@ class PlayerRotateBackButtonTest {
         val clock = FakeClock()
         val button = clickedButton(clock, pointer = Offset(400f, 900f))
 
-        clock.now = PLAYER_ROTATE_BACK_REQUEST_MILLIS
+        clock.now = 1_500L
         button.discardRequest(serial = button.clickSerial)
         button.onRotateButtonBounds(LANDSCAPE_ROTATE_BUTTON, scene(ScreenOrientation.Landscape))
 
