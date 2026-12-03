@@ -686,7 +686,7 @@ fun PlayerScreen(
                 view.visibility = if (visible) View.VISIBLE else View.INVISIBLE
             },
         )
-        // 黑底画在视频视图之后，铺不铺只看摆放结论：没有画面、比例未明、还在等屏幕方向，都会盖住。
+        // 黑底画在视频视图之后，铺不铺只看摆放结论：没有画面、比例未明、还在等屏幕方向、视口未写入，都会盖住。
         if (picturePlacement.blackLayer) {
             Box(
                 modifier = Modifier

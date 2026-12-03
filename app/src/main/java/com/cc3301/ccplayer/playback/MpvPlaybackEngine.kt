@@ -614,12 +614,14 @@ class MpvPlaybackEngine(
      * 前提是画面载体已把缓冲按同一尺寸钉住：缓冲还是别的尺寸时写过去，播放核心就会按视频尺寸
      * 渲染到别的缓冲上。挂载与显示尺寸到达都按这条判，未钉住时留到回报后补写。
      * 写的是视口选项、不碰 Surface 句柄，属性访问可跨线程，因此不改变 ADR-0019 的挂载与分离投递顺序。
+     * 写成功后回报一次尺寸：控制层按这份事实撤黑，未写入时按黑底处理（ADR-0055）。
      */
     private fun writePlaybackViewport() {
         if (released) return
         val size = viewport.size ?: return
         if (!viewport.isPinnedAt(pinnedBufferSize)) return
         MPVLib.setPropertyString("android-surface-size", "${size.width}x${size.height}")
+        listener?.onPlaybackViewportWritten(size)
     }
 
     /**
