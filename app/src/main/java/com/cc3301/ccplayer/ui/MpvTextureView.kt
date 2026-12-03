@@ -37,11 +37,23 @@ class MpvTextureView(context: Context, attrs: AttributeSet? = null) :
     /** 画面摆放给出的当前视图矩形：布局尺寸与它一致才算已提交。 */
     private var pictureViewport: PictureViewport? = null
 
+    /** 设上当前纹理的默认缓冲尺寸：纹理不在或还没设过时为零。 */
+    private var pinnedBufferWidth = 0
+    private var pinnedBufferHeight = 0
+
     /** 当前纹理在钉住之后收到过帧。 */
     private var frameAfterPin = false
 
     init {
         surfaceTextureListener = this
+    }
+
+    /**
+     * 作废纹理里已有的帧：屏上那一帧不再算数（撤帧、换目标）。
+     * 作废之后要等下一帧进来才可能重新成立「画面已就位」。
+     */
+    fun discardFrames() {
+        frameAfterPin = false
     }
 
     /** 摆放给出当前画面视图矩形：视图按它布局。 */
@@ -64,7 +76,9 @@ class MpvTextureView(context: Context, attrs: AttributeSet? = null) :
     }
 
     override fun onSurfaceTextureAvailable(surfaceTexture: SurfaceTexture, width: Int, height: Int) {
-        // 新建的纹理还没有帧：挂上就改回视频显示尺寸（已知时）并回报。
+        // 新建的纹理没有设上的缓冲也没有帧：挂上就改回视频显示尺寸（已知时）并回报。
+        pinnedBufferWidth = 0
+        pinnedBufferHeight = 0
         frameAfterPin = false
         if (applyVideoDisplaySize()) {
             callback?.onBufferPinned(VideoDisplaySize(videoDisplayWidth, videoDisplayHeight))
@@ -115,13 +129,15 @@ class MpvTextureView(context: Context, attrs: AttributeSet? = null) :
 
     /** 每来一帧都重算一次「画面已就位」：钉住之后的第一帧就是撤黑的那一帧。 */
     override fun onSurfaceTextureUpdated(surfaceTexture: SurfaceTexture) {
-        if (currentPinnedDisplaySize() == null) return
         frameAfterPin = true
         publishPresented()
     }
 
     override fun onSurfaceTextureDestroyed(surfaceTexture: SurfaceTexture): Boolean {
-        // 纹理销毁：钉住事实发布为空，纹理里的帧也不再算数；重建后由纹理可用那一次重新发布尺寸。
+        // 纹理销毁：钉住事实发布为空，设上的缓冲尺寸与纹理里的帧也不再算数；
+        // 重建后由纹理可用那一次重新发布尺寸。
+        pinnedBufferWidth = 0
+        pinnedBufferHeight = 0
         frameAfterPin = false
         callback?.onBufferPinned(null)
         callback?.onSurfaceReleased()
@@ -138,21 +154,32 @@ class MpvTextureView(context: Context, attrs: AttributeSet? = null) :
      */
     private fun publishPresented() {
         val viewport = pictureViewport ?: return
-        // 缓冲没钉住就没有可显示的画面：矩形与帧都不用判。
-        currentPinnedDisplaySize() ?: return
         val presented = PresentedFrame(
             viewportCommitted = pictureViewportCommitted(viewport, width, height),
-            bufferPinned = true,
+            bufferPinned = bufferPinnedAtVideoDisplaySize(),
             frameAfterPin = frameAfterPin,
         )
         if (presented.presented) callback?.onPicturePresented()
     }
+
+    /**
+     * 缓冲已按视频显示尺寸钉住：设上当前纹理的缓冲尺寸就是视频显示尺寸。
+     * 纹理不在、视频尺寸未知或还没设过时都为假。
+     */
+    private fun bufferPinnedAtVideoDisplaySize(): Boolean =
+        surfaceTexture != null &&
+            videoDisplayWidth > 0 &&
+            videoDisplayHeight > 0 &&
+            pinnedBufferWidth == videoDisplayWidth &&
+            pinnedBufferHeight == videoDisplayHeight
 
     /** 把默认缓冲设回视频显示尺寸；纹理不在或尺寸未知时不设，返回是否真的设过。 */
     private fun applyVideoDisplaySize(): Boolean {
         if (videoDisplayWidth <= 0 || videoDisplayHeight <= 0) return false
         val target = surfaceTexture ?: return false
         target.setDefaultBufferSize(videoDisplayWidth, videoDisplayHeight)
+        pinnedBufferWidth = videoDisplayWidth
+        pinnedBufferHeight = videoDisplayHeight
         return true
     }
 

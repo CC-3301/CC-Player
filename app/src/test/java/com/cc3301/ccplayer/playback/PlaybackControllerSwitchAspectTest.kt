@@ -175,7 +175,7 @@ class PlaybackControllerSwitchAspectTest {
             CoroutineScope(UnconfinedTestDispatcher(testScheduler)),
             nowMillis = { testScheduler.currentTime },
             classifyPlaybackFailure = { null },
-        )
+        ).also { engine.attachCarrier(it) }
         val files = names.map { MediaFile(name = it, location = "root/$it") }
         controller.openPlaylistForTest(TEST_ENTRY_GENERATION, files, files.first())
         engine.reportMediaLoaded()

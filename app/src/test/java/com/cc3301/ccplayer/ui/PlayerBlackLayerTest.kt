@@ -89,7 +89,7 @@ class PlayerBlackLayerTest {
             CoroutineScope(UnconfinedTestDispatcher(testScheduler)),
             nowMillis = { testScheduler.currentTime },
             classifyPlaybackFailure = { null },
-        )
+        ).also { engine.attachCarrier(it) }
         val files = listOf(MediaFile(name = "ep1.mkv", location = "root/ep1.mkv"))
         controller.openPlaylistForTest(TEST_ENTRY_GENERATION, files, files.first())
         return controller

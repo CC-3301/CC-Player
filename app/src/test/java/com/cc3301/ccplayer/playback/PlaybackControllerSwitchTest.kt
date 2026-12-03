@@ -2180,7 +2180,7 @@ class PlaybackControllerSwitchTest {
             CoroutineScope(UnconfinedTestDispatcher(testScheduler)),
             nowMillis = { testScheduler.currentTime },
             classifyPlaybackFailure = { null },
-        )
+        ).also { engine.attachCarrier(it) }
 
     /** 带诊断的控制层：用来断言被拒绝的点击留下了意图记录。 */
     private fun TestScope.controller(diagnostics: Diagnostics): PlaybackController =
@@ -2191,7 +2191,7 @@ class PlaybackControllerSwitchTest {
             diagnostics = diagnostics,
             nowMillis = { testScheduler.currentTime },
             classifyPlaybackFailure = { null },
-        )
+        ).also { engine.attachCarrier(it) }
 
     private fun TestScope.playingControllerWithDiagnostics(
         sink: MemoryDiagnosticsSink,

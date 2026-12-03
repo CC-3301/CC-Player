@@ -21,7 +21,7 @@ class PlaybackControllerVideoSizeTest {
         CoroutineScope(dispatcher),
         nowMillis = { dispatcher.scheduler.currentTime },
         classifyPlaybackFailure = { null },
-    )
+    ).also { engine.attachCarrier(it) }
 
     @Test
     fun `a reported landscape video gives an aspect ratio above one`() {
