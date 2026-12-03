@@ -12,7 +12,7 @@ class SurfaceSessionTest {
 
     private val attached = mutableListOf<Surface>()
     private val operations = mutableListOf<String>()
-    private val pinnedReports = mutableListOf<VideoDisplaySize>()
+    private val pinnedReports = mutableListOf<VideoDisplaySize?>()
     private var detachCalls = 0
     private var surfaceValid = true
 
@@ -83,10 +83,23 @@ class SurfaceSessionTest {
         session.onSurfaceCreated(surface)
         session.onEngineAvailable()
 
-        // 播放服务晚于 Surface 连上：连上后补挂保存的 Surface。
-        assertEquals(listOf("attach", "attach"), operations)
+        // 播放服务晚于 Surface 连上：连上后先补报当前事实，再补挂保存的 Surface。
+        assertEquals(listOf("attach", "report", "attach"), operations)
         assertSame(surface, attached.last())
         assertTrue(session.hasSurface)
+    }
+
+    @Test
+    fun `service reconnect without a pinned buffer reports the empty fact`() {
+        val session = session()
+        session.onSurfaceCreated(testSurface())
+        operations.clear()
+
+        session.onEngineAvailable()
+
+        // 纹理已销毁：重连补报的是「没有钉住」这份当前事实。
+        assertEquals(listOf("report", "attach"), operations)
+        assertEquals(listOf(null), pinnedReports)
     }
 
     @Test
@@ -113,7 +126,7 @@ class SurfaceSessionTest {
         // 窗口不可见与服务重连都不带 Surface 销毁回调：挂载与视频输出保持不动。
         session.onEngineAvailable()
 
-        assertEquals(listOf("attach"), operations)
+        assertEquals(listOf("report", "attach"), operations)
         assertEquals(0, detachCalls)
         assertTrue(session.hasSurface)
     }

@@ -16,7 +16,8 @@ class SurfaceSession(
     private val detach: () -> Unit,
     /** 画面载体当前的缓冲钉住尺寸；纹理不在或视频显示尺寸未知时为空。 */
     private val currentPinnedSize: () -> VideoDisplaySize?,
-    private val reportPinnedSize: (VideoDisplaySize) -> Unit,
+    /** 把当前钉住事实交给播放核心；为空表示没有钉住的缓冲。 */
+    private val reportPinnedSize: (VideoDisplaySize?) -> Unit,
     private val isValid: (Surface) -> Boolean = { it.isValid },
 ) {
 
@@ -39,9 +40,9 @@ class SurfaceSession(
         detach()
     }
 
-    /** 播放服务重新连上时调用：先补报画面载体当前的钉住尺寸，再补挂保存的 Surface。 */
+    /** 播放服务重新连上时调用：先补报画面载体当前的钉住事实，再补挂保存的 Surface。 */
     fun onEngineAvailable() {
-        currentPinnedSize()?.let(reportPinnedSize)
+        reportPinnedSize(currentPinnedSize())
         attachCurrent()
     }
 
