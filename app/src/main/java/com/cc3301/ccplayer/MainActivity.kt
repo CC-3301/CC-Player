@@ -922,7 +922,7 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
     /**
      * 画面载体回报缓冲已按该尺寸钉住：只转给播放控制层，视口何时下发由引擎判。
      */
-    override fun onBufferPinned(size: VideoDisplaySize) {
+    override fun onBufferPinned(size: VideoDisplaySize?) {
         playback?.controller?.onBufferPinned(size)
     }
 

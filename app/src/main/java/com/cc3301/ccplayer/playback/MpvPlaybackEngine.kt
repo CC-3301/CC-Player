@@ -432,10 +432,10 @@ class MpvPlaybackEngine(
     }
 
     /**
-     * 画面载体回报缓冲已按该尺寸钉住：与当前视口一致时补写视口，否则等显示尺寸到达再判。
-     * 未挂载时只记下事实，挂载那一步按它判。
+     * 画面载体回报缓冲已按该尺寸钉住，为空表示纹理已销毁：与当前视口一致时补写视口。
+     * 未挂载时只记下事实，挂载那一步按它判；钉住事实只由画面载体发布，这里不自行清空。
      */
-    override fun onBufferPinned(size: VideoDisplaySize) {
+    override fun onBufferPinned(size: VideoDisplaySize?) {
         pinnedBufferSize = size
         postPlaybackViewport()
     }
@@ -579,8 +579,6 @@ class MpvPlaybackEngine(
     override fun detachSurface() {
         if (released) return
         surfaceMounted = false
-        // 缓冲钉住属于这块 Surface：分离后下一次挂载等新回报。
-        pinnedBufferSize = null
         awaitingSurfaceFrame = false
         cancelRefreshSeek()
         videoOutputStopped = true

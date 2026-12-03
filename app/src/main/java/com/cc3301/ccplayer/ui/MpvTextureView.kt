@@ -93,6 +93,8 @@ class MpvTextureView(context: Context, attrs: AttributeSet? = null) :
     override fun onSurfaceTextureUpdated(surfaceTexture: SurfaceTexture) = Unit
 
     override fun onSurfaceTextureDestroyed(surfaceTexture: SurfaceTexture): Boolean {
+        // 纹理销毁：钉住事实发布为空，重建后由纹理可用那一次重新发布尺寸。
+        callback?.onBufferPinned(null)
         callback?.onSurfaceReleased()
         // 分离是异步投递到视频输出线程的，这里不等它跑完：等会阻塞界面线程数百毫秒。
         // libmpv 在 attachSurface 时自己持有窗口引用，归还这层包装不会提前释放底层窗口，
@@ -141,7 +143,10 @@ class MpvTextureView(context: Context, attrs: AttributeSet? = null) :
         /** 画面载体挂到窗口：宿主据此把视频显示尺寸推给它。 */
         fun onViewAttached(view: MpvTextureView)
 
-        /** 缓冲已按 [size] 设上当前纹理：宿主转给播放核心，视口写入按投递顺序排在它之后。 */
-        fun onBufferPinned(size: VideoDisplaySize)
+        /**
+         * 缓冲已按 [size] 设上当前纹理；[size] 为空表示纹理已销毁，当前没有钉住的缓冲。
+         * 宿主转给播放核心，视口写入按投递顺序排在它之后。
+         */
+        fun onBufferPinned(size: VideoDisplaySize?)
     }
 }
