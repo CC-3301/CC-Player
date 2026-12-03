@@ -125,6 +125,7 @@ WebDAV 支持 `http://` 明文地址，目录请求补末尾斜杠。APP 外后�
 ## Implementation Decisions
 
 （每条对应 ADR，实现时以 ADR 为准）
+- **转回按钮**：顶栏转屏按钮触发转屏且方向真正改变后，在指针当时所在位置浮出同款按钮，点它再转一次并立即消失；控制层隐藏时一并消失；出不出与放哪里见 ADR-0057。
 
 - **技术栈**：Kotlin + Jetpack Compose；minSdk 26 / targetSdk 35（ADR-0001）。
 - **播放核心**：libmpv，集成路线基于 mpv-android 官方构建产物；渲染用 libmpv 的 Surface 挂载（OpenGL→Surface），画面载体为 TextureView 的 Surface，嵌入 Compose AndroidView；版本锁定（ADR-0006/0019）。
@@ -191,6 +192,7 @@ WebDAV 支持 `http://` 明文地址，目录请求补末尾斜杠。APP 外后�
 
 - **抽帧条目状态**：未碰、已淘汰、无图未过期各有取值，不共用一个空值（ADR-0043、ADR-0044）。
 - **网络源装配**：协议到实现的映射只有一处声明；装配只在应用启动处发生一次，回环服务端按播放会话现建不属装配（ADR-0056、ADR-0035、ADR-0039）。
+- **转回按钮**：出不出与锚点只在一个纯函数里产出，界面层不各自判断（ADR-0057）。
 
 ## Out of Scope
 
