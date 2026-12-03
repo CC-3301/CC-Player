@@ -12,8 +12,12 @@ class SurfaceSessionTest {
 
     private val attached = mutableListOf<Surface>()
     private val operations = mutableListOf<String>()
+    private val pinnedReports = mutableListOf<VideoDisplaySize>()
     private var detachCalls = 0
     private var surfaceValid = true
+
+    /** 画面载体当前的缓冲钉住尺寸：引擎重新可用时由会话补报。 */
+    private var currentPinnedSize: VideoDisplaySize? = null
 
     private fun session(): SurfaceSession = SurfaceSession(
         attach = { surface ->
@@ -25,6 +29,11 @@ class SurfaceSessionTest {
             detachCalls++
         },
         isValid = { surfaceValid },
+        currentPinnedSize = { currentPinnedSize },
+        reportPinnedSize = { size ->
+            operations += "report"
+            pinnedReports += size
+        },
     )
 
     @Test
@@ -78,6 +87,21 @@ class SurfaceSessionTest {
         assertEquals(listOf("attach", "attach"), operations)
         assertSame(surface, attached.last())
         assertTrue(session.hasSurface)
+    }
+
+    @Test
+    fun `service reconnect reports the current pinned size before mounting`() {
+        val session = session()
+        val surface = testSurface()
+        session.onSurfaceCreated(surface)
+        // 引擎被替换后钉住事实归零：重连补报的是画面载体当前的尺寸，不是历史事件。
+        currentPinnedSize = VideoDisplaySize(1920, 1080)
+        operations.clear()
+
+        session.onEngineAvailable()
+
+        assertEquals(listOf("report", "attach"), operations)
+        assertEquals(listOf(VideoDisplaySize(1920, 1080)), pinnedReports)
     }
 
     @Test
