@@ -927,6 +927,13 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
     }
 
     /**
+     * 画面载体产出「画面已就位」：转给播放控制层作为撤黑判据。
+     */
+    override fun onPicturePresented() {
+        playback?.controller?.onPicturePresented()
+    }
+
+    /**
      * 把视频显示尺寸推给画面载体：换目标时跟上；暂停态转屏由载体自己改回。
      * 尺寸未知（还没拿到视频轨）时不推，载体沿用上次的值。
      */

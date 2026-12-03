@@ -154,10 +154,12 @@ class PlaybackControllerSwitchAspectTest {
         controller.next()
         assertNull(controller.picturePlacement.value.aspectRatio)
 
-        // 目标首帧上屏：矩形从铺满容器换成目标内接矩形，黑底撤掉，不改播放核心。
+        // 目标首帧真的进了纹理：矩形从铺满容器换成目标内接矩形，黑底撤掉，不改播放核心。
         engine.reportFileLoaded()
         engine.reportVideoSizeChanged(1080, 1920)
         engine.reportFirstFrameReady()
+        // 内容信号只到就绪：屏上出画面只认画面载体的「画面已就位」。
+        controller.onPicturePresented()
 
         assertEquals(1080.0 / 1920.0, controller.picturePlacement.value.aspectRatio!!, TOLERANCE)
         assertEquals(0, engine.refreshFrameCalls)

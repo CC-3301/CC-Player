@@ -313,7 +313,10 @@ class FakePlaybackEngine : PlaybackEngine {
         val target = listener ?: return
         val token = currentLoadToken
         val scope = callbackScope
-        val deliver = { target.onFramePresented(token) }
+        val deliver = {
+            target.onFramePresented(token)
+            presentFrame()
+        }
         if (scope != null) scope.launch { deliver() } else deliver()
     }
 
@@ -325,6 +328,15 @@ class FakePlaybackEngine : PlaybackEngine {
 
     /** 当前目标是否有视频轨；纯音频没有可等待的新视频帧。 */
     var hasVideoTrack: Boolean = true
+
+    /** 画面载体是否随帧上屏一并确认「画面已就位」；关掉用于覆盖内容信号不撤黑。 */
+    var presentsFrame = true
+
+    /** 真机上帧进纹理与播放核心回报是两条路径：帧上屏时画面载体也确认画面已就位。 */
+    private fun presentFrame() {
+        if (!presentsFrame) return
+        (listener as? PlaybackController)?.onPicturePresented()
+    }
 
     /** 模拟一次正常起播：文件已打开且首帧已就绪。 */
     fun reportMediaLoaded(targetUrl: String? = currentTargetUrl, loadToken: Int = currentLoadToken) {
@@ -338,6 +350,7 @@ class FakePlaybackEngine : PlaybackEngine {
             seekSerial = acceptedSeekSerial,
             loadToken = loadToken,
         )
+        presentFrame()
     }
 
     /** 只上报文件打开，首帧还没就绪。 */
@@ -404,8 +417,10 @@ class FakePlaybackEngine : PlaybackEngine {
     ) = listener?.onLoadActivity(activity, loadToken)
 
     /** 真正出帧：加载就绪后播放位置前进。 */
-    fun reportFramePresented(loadToken: Int = currentLoadToken) =
+    fun reportFramePresented(loadToken: Int = currentLoadToken) {
         listener?.onFramePresented(loadToken)
+        presentFrame()
+    }
 
     fun reportPauseChanged(paused: Boolean) = listener?.onPauseChanged(paused)
 
