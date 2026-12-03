@@ -179,6 +179,7 @@ class PlaybackControllerSwitchTest {
 
         engine.reportFileLoaded()
         engine.reportVideoSizeChanged(1080, 1920)
+        engine.reportViewportWritten(VideoDisplaySize(1080, 1920))
         engine.reportFirstFrameReady()
 
         assertFalse(controller.switching.value)
@@ -217,7 +218,7 @@ class PlaybackControllerSwitchTest {
         controller.next()
         engine.reportFileLoaded()
         engine.reportVideoSizeChanged(1080, 1920)
-
+        engine.reportViewportWritten(VideoDisplaySize(1080, 1920))
         // 这条信号早于续播那一跳，不能算就绪：效果是留在加载中。
         engine.reportFirstFrameReady(fromSeek = false)
 
@@ -320,6 +321,7 @@ class PlaybackControllerSwitchTest {
         controller.next()
         engine.reportFileLoaded()
         engine.reportVideoSizeChanged(1080, 1920)
+        engine.reportViewportWritten(VideoDisplaySize(1080, 1920))
         engine.reportVideoReconfigured()
         assertTrue(controller.switching.value)
         assertEquals(1, engine.resumeCalls)
@@ -2021,6 +2023,7 @@ class PlaybackControllerSwitchTest {
         controller.next()
         engine.reportFileLoaded()
         engine.reportVideoSizeChanged(1080, 1920)
+        engine.reportViewportWritten(VideoDisplaySize(1080, 1920))
 
         // 屏上仍是原片画面：比例不跟着新文件换。
         assertTrue(showsPicture(controller))
@@ -2047,8 +2050,9 @@ class PlaybackControllerSwitchTest {
 
         engine.reportVideoSizeChanged(1920, 1080)
         engine.reportMediaLoaded()
+        engine.reportViewportWritten(VideoDisplaySize(1920, 1080))
 
-        // 比例与首帧都到位：撤掉黑底。
+        // 比例、首帧与视口都到位：撤掉黑底。
         assertTrue(showsPicture(controller))
         assertFalse(blackLayer(controller))
     }
@@ -2089,6 +2093,7 @@ class PlaybackControllerSwitchTest {
         assertEquals(1920.0 / 1080.0, controller.picturePlacement.value.aspectRatio!!, RATIO_TOLERANCE)
 
         // 播放位置前进：新帧真的上屏，撤旧帧并换成新文件比例；出帧即完成切集。
+        engine.reportViewportWritten(VideoDisplaySize(1080, 1920))
         engine.reportFramePresented()
 
         assertFalse(controller.switching.value)
@@ -2108,6 +2113,7 @@ class PlaybackControllerSwitchTest {
         engine.reportPlaybackEnded()
         engine.reportFileLoaded()
         engine.reportVideoSizeChanged(1080, 1920)
+        engine.reportViewportWritten(VideoDisplaySize(1080, 1920))
         engine.reportVideoReconfigured()
         assertEquals(1, engine.resumeCalls)
 
@@ -2212,6 +2218,7 @@ class PlaybackControllerSwitchTest {
         open(controller, *names)
         engine.reportVideoSizeChanged(1920, 1080)
         engine.reportMediaLoaded()
+        engine.reportViewportWritten(VideoDisplaySize(1920, 1080))
         return controller
     }
 

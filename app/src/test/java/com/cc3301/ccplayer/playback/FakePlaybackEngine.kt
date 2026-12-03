@@ -425,4 +425,8 @@ class FakePlaybackEngine : PlaybackEngine {
     /** 上报画面尺寸；默认归属当前这次加载，可用 [loadToken] 模拟旧目标迟到的上报。 */
     fun reportVideoSizeChanged(width: Int, height: Int, loadToken: Int = currentLoadToken) =
         listener?.onVideoSizeChanged(width, height, loadToken)
+
+    /** 播放核心按当前缓冲尺寸写入了视口：控制层据此撤黑。 */
+    fun reportViewportWritten(size: VideoDisplaySize) =
+        listener?.onPlaybackViewportWritten(size)
 }

@@ -8,7 +8,7 @@ import org.junit.Test
 /**
  * 画面摆放：屏幕上该显示什么、视图矩形与黑底的唯一产出。
  *
- * 黑底是闸：没有可显示画面、还在等屏幕方向、比例未知，三者任一成立就铺，都不成立就撤。
+ * 黑底是闸：没有可显示画面、还在等屏幕方向、比例未知、视口未写入，任一成立就铺，都不成立就撤。
  * 视图矩形只按已提交容器与视频比例算，与播放核心出没出帧无关。
  */
 class PicturePlacementTest {
@@ -71,10 +71,18 @@ class PicturePlacementTest {
     }
 
     @Test
-    fun `三个条件都不成立就撤黑`() {
+    fun `视口未写入也铺黑`() {
+        val ready = placement(1600f, 900f, 16.0 / 9.0, showsPicture = true)
+        assertFalse(ready.blackLayer)
+        // 画面与比例都到齐，播放核心视口还没写入：这时撤黑露出的帧是按旧视口渲染的。
+        assertTrue(ready.copy(viewportPending = true).blackLayer)
+    }
+
+    @Test
+    fun `四个条件都不成立就撤黑`() {
         val covered = placement(1600f, 900f, null, showsPicture = false)
         assertTrue(covered.blackLayer)
-        // 比例与画面都到齐、方向不需要等：当即撤黑，不等播放核心按新矩形出帧。
+        // 画面、比例、方向与视口都不缺：当即撤黑，不等播放核心按新矩形出帧。
         assertFalse(covered.copy(showsPicture = true, aspectRatio = 16.0 / 9.0).blackLayer)
     }
 
