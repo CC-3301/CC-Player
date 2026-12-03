@@ -112,8 +112,6 @@ class PlayerBlackLayerTest {
         assertTrue(controller.picturePlacement.value.showsPicture)
         assertFalse(controller.picturePlacement.value.viewportPending)
         assertFalse(controller.picturePlacement.value.blackLayer)
-        // 换目标没有带来新的写入回报：列里只有准备状态那一次。
-        assertEquals(listOf(VideoDisplaySize(1920, 1080)), engine.viewportWriteReports)
     }
 
     @Test

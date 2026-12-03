@@ -426,12 +426,8 @@ class FakePlaybackEngine : PlaybackEngine {
     fun reportVideoSizeChanged(width: Int, height: Int, loadToken: Int = currentLoadToken) =
         listener?.onVideoSizeChanged(width, height, loadToken)
 
-    /** 回报过的视口写入尺寸，按回报顺序。 */
-    val viewportWriteReports = mutableListOf<VideoDisplaySize>()
-
     /** 播放核心按当前缓冲尺寸写入了视口：控制层据此撤黑。 */
     fun reportViewportWritten(size: VideoDisplaySize) {
-        viewportWriteReports += size
         listener?.onPlaybackViewportWritten(size)
     }
 }
