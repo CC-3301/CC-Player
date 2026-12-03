@@ -265,8 +265,8 @@ class FakePlaybackEngine : PlaybackEngine {
 
     /** 画面载体回报的缓冲钉住尺寸，按回报顺序。 */
     val pinnedBufferSizes = mutableListOf<VideoDisplaySize>()
-    override fun onBufferPinned(width: Int, height: Int) {
-        pinnedBufferSizes += VideoDisplaySize(width, height)
+    override fun onBufferPinned(size: VideoDisplaySize) {
+        pinnedBufferSizes += size
     }
     private var attachedSurface: Surface? = null
 

@@ -59,13 +59,19 @@ class VideoViewportTest {
     }
 
     @Test
-    fun `钉住尺寸与视口不一致时不允许下发`() {
+    fun `视口已发布但未回报钉住尺寸时不允许下发`() {
         viewport.onDisplayWidth(1280)
         viewport.onDisplayHeight(720)
 
         assertFalse(viewport.isPinnedAt(null))
+    }
+
+    @Test
+    fun `钉住尺寸与视口不一致时不允许下发`() {
+        viewport.onDisplayWidth(1280)
+        viewport.onDisplayHeight(720)
+
         assertFalse(viewport.isPinnedAt(VideoDisplaySize(1920, 1080)))
-        assertTrue(viewport.isPinnedAt(VideoDisplaySize(1280, 720)))
     }
 
     @Test

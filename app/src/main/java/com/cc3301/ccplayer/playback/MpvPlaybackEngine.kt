@@ -435,8 +435,8 @@ class MpvPlaybackEngine(
      * 画面载体回报缓冲已按该尺寸钉住：与当前视口一致时补写视口，否则等显示尺寸到达再判。
      * 未挂载时只记下事实，挂载那一步按它判。
      */
-    override fun onBufferPinned(width: Int, height: Int) {
-        pinnedBufferSize = VideoDisplaySize(width, height)
+    override fun onBufferPinned(size: VideoDisplaySize) {
+        pinnedBufferSize = size
         postPlaybackViewport()
     }
 

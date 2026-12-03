@@ -809,9 +809,9 @@ class PlaybackController(
         evaluateDeferredReady()
     }
 
-    /** 画面载体回报缓冲已按该尺寸钉住：只转给引擎，视口何时下发由引擎按同一份事实判。 */
-    fun onBufferPinned(width: Int, height: Int) {
-        engine.onBufferPinned(width, height)
+    /** 画面载体回报缓冲已按 [size] 钉住：只转给引擎，视口何时下发由引擎按同一份事实判。 */
+    fun onBufferPinned(size: VideoDisplaySize) {
+        engine.onBufferPinned(size)
     }
 
     /**
