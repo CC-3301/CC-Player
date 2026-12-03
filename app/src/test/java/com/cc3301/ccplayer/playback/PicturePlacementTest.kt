@@ -79,7 +79,7 @@ class PicturePlacementTest {
     }
 
     @Test
-    fun `四个条件都不成立就撤黑`() {
+    fun `条件全不成立就撤黑`() {
         val covered = placement(1600f, 900f, null, showsPicture = false)
         assertTrue(covered.blackLayer)
         // 画面、比例、方向与视口都不缺：当即撤黑，不等播放核心按新矩形出帧。
