@@ -51,11 +51,10 @@ fun pictureViewport(
 /**
  * 画面摆放：屏幕上该显示什么、视图几何与黑底的唯一产出。
  *
- * 输入事实只有这几条：已提交的容器尺寸、屏上有没有画面与该用的比例、是否还在等屏幕方向、
- * 屏上这一帧所属目标的视口有没有写入。
+ * 输入事实只有这几条：已提交的容器尺寸、屏上有没有画面与该用的比例、是否还在等屏幕方向。
  * 界面只读 [viewport] 与 [blackLayer] 这两个结论，不自行组合黑底判据。
  *
- * 黑底是闸：没有可显示画面、还在等屏幕方向、比例未知、视口未写入，任一成立就铺，都不成立就撤。
+ * 黑底是闸：没有可显示画面、还在等屏幕方向、比例未知，任一成立就铺，都不成立就撤。
  * 播放核心视口固定为视频显示尺寸，因此撤黑不需要等播放核心按当前矩形重画。
  */
 data class PicturePlacement(
@@ -68,12 +67,6 @@ data class PicturePlacement(
     val aspectRatio: Double? = null,
     /** 是否还在等屏幕方向：进页方向等待的输入事实。 */
     val orientationPending: Boolean = false,
-    /**
-     * 屏上这一帧所属目标的播放核心视口还没按当前视频显示尺寸写入。
-     *
-     * 未写入时播放核心按旧视口渲染进新尺寸缓冲，露出来就是花屏；因此撤黑要等写入回报（ADR-0055）。
-     */
-    val viewportPending: Boolean = false,
 ) {
     /** 画面视图矩形：视频比例在容器内的最大内接矩形并居中，黑边由页面背景提供。 */
     val viewport: PictureViewport
@@ -81,7 +74,7 @@ data class PicturePlacement(
 
     /** 此刻是否盖着黑底：闸的当前值。 */
     val blackLayer: Boolean
-        get() = !showsPicture || orientationPending || viewportPending || !hasKnownVideoAspectRatio(aspectRatio)
+        get() = !showsPicture || orientationPending || !hasKnownVideoAspectRatio(aspectRatio)
 
     /** 喂入屏上该显示什么的事实。 */
     internal fun withPresentation(presentation: SurfacePresentation): PicturePlacement = copy(
@@ -96,8 +89,4 @@ data class PicturePlacement(
     /** 喂入方向等待事实。 */
     internal fun withOrientationPending(pending: Boolean): PicturePlacement =
         copy(orientationPending = pending)
-
-    /** 喂入视口写入事实。 */
-    internal fun withViewportPending(pending: Boolean): PicturePlacement =
-        copy(viewportPending = pending)
 }

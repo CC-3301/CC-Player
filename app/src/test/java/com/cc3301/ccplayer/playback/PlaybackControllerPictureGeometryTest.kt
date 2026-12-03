@@ -116,7 +116,6 @@ class PlaybackControllerPictureGeometryTest {
         controller.onPicturePlacementFacts(CONTAINER_WIDTH, CONTAINER_HEIGHT, orientationPending = false)
         engine.reportMediaLoaded()
         engine.reportVideoSizeChanged(1920, 1080)
-        engine.reportViewportWritten(VideoDisplaySize(1920, 1080))
         return controller
     }
 

@@ -249,13 +249,6 @@ class PlaybackController(
     private val _videoDisplaySize = MutableStateFlow<VideoDisplaySize?>(null)
     val videoDisplaySize: StateFlow<VideoDisplaySize?> = _videoDisplaySize.asStateFlow()
 
-    /**
-     * 播放核心已写入的视口尺寸：撤黑是否还要等，按它与视频显示尺寸是否同一份判。
-     *
-     * 只由引擎的写入回报更新；未写入或尺寸不同说明播放核心还按旧视口渲染，屏上这一帧先盖黑（ADR-0055）。
-     */
-    private var writtenViewportSize: VideoDisplaySize? = null
-
     /** 切集起点屏幕上的原片比例；原片画面还在时视频区按它绘制。 */
     private val originAspectRatio: Double?
         get() = generation?.originAspectRatio
@@ -1067,8 +1060,8 @@ class PlaybackController(
 
     /**
      * 唯一的派生点：把当前事实交给 [deriveSurfacePresentation]，再收进画面摆放结论。
-     * 切集起点、新帧上屏、视口写入回报、切集就绪、失败或取消回原片、新加载开始、会话结束、
-     * Surface 重建时调用；「撤旧帧」、「比例采纳」与「撤黑」都只在这里一起发生。
+     * 切集起点、新帧上屏、切集就绪、失败或取消回原片、新加载开始、会话结束、Surface 重建时调用；
+     * 「撤旧帧」与「比例采纳」都只在这里一起发生。
      */
     private fun settlePresentation() {
         val presentation = deriveSurfacePresentation(
@@ -1079,27 +1072,10 @@ class PlaybackController(
             targetAspectRatio = _videoAspectRatio.value,
             quietBlack = generationQuietBlack,
         )
-        _picturePlacement.value = _picturePlacement.value
-            .withPresentation(presentation)
-            .withViewportPending(awaitsViewportWrite)
+        _picturePlacement.value = _picturePlacement.value.withPresentation(presentation)
         _targetHasVideo.value = presentation.targetHasVideo
         _quietBlack.value = presentation.quietBlack
     }
-
-    /**
-     * 撤黑是否还在等视口写入：屏上这一帧属于当前目标、视频尺寸已知，
-     * 且播放核心已写入的视口尺寸与它不是同一份时为真。
-     *
-     * 切集沿用的旧画面不属于当前目标，它的视口早就写过了，不看这条判据；
-     * 目标首帧上屏那一刻起才按它盖黑，等写入回报到了再露出。
-     */
-    private val awaitsViewportWrite: Boolean
-        get() {
-            if (!generationTargetHasVideo) return false
-            if (screenFrame != ScreenFrame.Target) return false
-            val size = _videoDisplaySize.value ?: return false
-            return writtenViewportSize != size
-        }
 
     /** 切集目标切换时共用的状态重置；缓冲计时由调用方决定。 */
     private fun applySwitchTarget(index: Int, newSwitch: Boolean) {
@@ -2917,15 +2893,6 @@ class PlaybackController(
         settlePresentation()
     }
 
-    /**
-     * 播放核心已按当前缓冲尺寸写入视口：记下这份事实并重排一次摆放结论，撤黑按它放行。
-     * 同一尺寸重复回报幂等：事实不变，摆放结论也不变。
-     */
-    override fun onPlaybackViewportWritten(size: VideoDisplaySize) {
-        writtenViewportSize = size
-        settlePresentation()
-    }
-
     /** 更新播放状态并记录迁移；相同状态不重复写日志。 */
     private fun updateState(state: PlaybackState) {
         val previous = _state.value
@@ -2995,10 +2962,6 @@ class PlaybackController(
 
         override fun onVideoSizeChanged(width: Int, height: Int, loadToken: Int) {
             scope.launch { target.onVideoSizeChanged(width, height, loadToken) }
-        }
-
-        override fun onPlaybackViewportWritten(size: VideoDisplaySize) {
-            scope.launch { target.onPlaybackViewportWritten(size) }
         }
     }
 
