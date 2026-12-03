@@ -263,6 +263,11 @@ class FakePlaybackEngine : PlaybackEngine {
         videoTrackEnabledCalls += enabled
     }
 
+    /** 画面载体回报的缓冲钉住尺寸，按回报顺序；空表示纹理销毁后的「没有钉住」。 */
+    val pinnedBufferSizes = mutableListOf<VideoDisplaySize?>()
+    override fun onBufferPinned(size: VideoDisplaySize?) {
+        pinnedBufferSizes += size
+    }
     private var attachedSurface: Surface? = null
 
     /** 视频输出翻转次数；用于断言 3 秒无新帧只翻转一次。 */

@@ -142,6 +142,21 @@ class PlaybackControllerVideoSizeTest {
     }
 
     @Test
+    fun `the buffer pinned report is forwarded to the engine`() {
+        controller.onBufferPinned(VideoDisplaySize(1280, 720))
+        // 控制层只转发：没有会话、没有尺寸也照样转给引擎。
+        assertEquals(listOf<VideoDisplaySize?>(VideoDisplaySize(1280, 720)), engine.pinnedBufferSizes)
+    }
+
+    @Test
+    fun `纹理销毁上报空后重建，同一尺寸仍恢复钉住事实`() {
+        // 纹理销毁由画面载体上报空；新纹理建好按当前尺寸再报一次，尺寸没变也不省略。
+        controller.onBufferPinned(null)
+        controller.onBufferPinned(VideoDisplaySize(1280, 720))
+        assertEquals(listOf(null, VideoDisplaySize(1280, 720)), engine.pinnedBufferSizes)
+    }
+
+    @Test
     fun `stopping the session drops the video display size`() {
         open("ep1.mkv")
         engine.reportVideoSizeChanged(1280, 720)

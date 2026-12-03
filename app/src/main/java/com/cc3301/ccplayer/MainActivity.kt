@@ -63,6 +63,7 @@ import com.cc3301.ccplayer.playback.PlaybackService
 import com.cc3301.ccplayer.playback.PlaybackState
 import com.cc3301.ccplayer.playback.SurfaceMountRecovery
 import com.cc3301.ccplayer.playback.SurfaceSession
+import com.cc3301.ccplayer.playback.VideoDisplaySize
 import com.cc3301.ccplayer.playback.VideoOutputQueue
 import com.cc3301.ccplayer.settings.OrientationMode
 import com.cc3301.ccplayer.settings.SettingsRepository
@@ -207,6 +208,9 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
                 if (playback != null) surfaceRecovery.attach(surface)
             },
             detach = { surfaceRecovery.detach() },
+            // 引擎重新可用时补报画面载体当前的钉住事实：存活 Surface 补挂后视口才照常下发。
+            currentPinnedSize = { videoView?.currentPinnedDisplaySize() },
+            reportPinnedSize = { size -> playback?.controller?.onBufferPinned(size) },
         )
     }
 
@@ -913,6 +917,13 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
     override fun onViewAttached(view: MpvTextureView) {
         videoView = view
         pushVideoDisplaySize()
+    }
+
+    /**
+     * 画面载体回报缓冲已按该尺寸钉住：只转给播放控制层，视口何时下发由引擎判。
+     */
+    override fun onBufferPinned(size: VideoDisplaySize?) {
+        playback?.controller?.onBufferPinned(size)
     }
 
     /**

@@ -33,6 +33,15 @@ internal class VideoViewport {
         return publish()
     }
 
+    /**
+     * 已回报的缓冲钉住尺寸是否与当前视口一致：一致才允许下发视口。
+     * 视口未知或回报尺寸不同都返回 false，留到下一次回报。
+     */
+    fun isPinnedAt(pinned: VideoDisplaySize?): Boolean {
+        val current = size ?: return false
+        return current == pinned
+    }
+
     private fun publish(): VideoDisplaySize? {
         val width = displayWidth
         val height = displayHeight
