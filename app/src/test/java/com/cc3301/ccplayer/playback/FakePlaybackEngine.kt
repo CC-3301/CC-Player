@@ -263,6 +263,11 @@ class FakePlaybackEngine : PlaybackEngine {
         videoTrackEnabledCalls += enabled
     }
 
+    /** 画面载体回报的缓冲钉住尺寸，按回报顺序。 */
+    val pinnedBufferSizes = mutableListOf<VideoDisplaySize>()
+    override fun onBufferPinned(width: Int, height: Int) {
+        pinnedBufferSizes += VideoDisplaySize(width, height)
+    }
     private var attachedSurface: Surface? = null
 
     /** 视频输出翻转次数；用于断言 3 秒无新帧只翻转一次。 */

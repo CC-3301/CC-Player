@@ -27,6 +27,11 @@ class MpvTextureView(context: Context, attrs: AttributeSet? = null) :
     private var videoDisplayWidth = 0
     private var videoDisplayHeight = 0
 
+    /** 已回报的缓冲钉住尺寸与纹理：同一块纹理同一尺寸不重复回报。 */
+    private var pinnedTexture: SurfaceTexture? = null
+    private var pinnedWidth = 0
+    private var pinnedHeight = 0
+
     init {
         surfaceTextureListener = this
     }
@@ -97,10 +102,17 @@ class MpvTextureView(context: Context, attrs: AttributeSet? = null) :
         return true
     }
 
-    /** 把默认缓冲设回视频显示尺寸；纹理刚建好时还不知道尺寸，这一次不设。 */
+    /** 把默认缓冲设回视频显示尺寸并回报宿主；纹理不在或尺寸未知时不动。 */
     private fun applyVideoDisplaySize() {
         if (videoDisplayWidth <= 0 || videoDisplayHeight <= 0) return
-        surfaceTexture?.setDefaultBufferSize(videoDisplayWidth, videoDisplayHeight)
+        val target = surfaceTexture ?: return
+        target.setDefaultBufferSize(videoDisplayWidth, videoDisplayHeight)
+        // 同一块纹理同一尺寸只回报一次；纹理刚建好时缓冲还是视图尺寸，这一次也要回报。
+        if (pinnedTexture === target && pinnedWidth == videoDisplayWidth && pinnedHeight == videoDisplayHeight) return
+        pinnedTexture = target
+        pinnedWidth = videoDisplayWidth
+        pinnedHeight = videoDisplayHeight
+        callback?.onBufferPinned(videoDisplayWidth, videoDisplayHeight)
     }
 
     private fun surfaceOf(surfaceTexture: SurfaceTexture): Surface {
@@ -124,5 +136,8 @@ class MpvTextureView(context: Context, attrs: AttributeSet? = null) :
 
         /** 画面载体挂到窗口：宿主据此把视频显示尺寸推给它。 */
         fun onViewAttached(view: MpvTextureView)
+
+        /** 缓冲已按该尺寸设上当前纹理：宿主转给播放核心，视口下发排在它之后。 */
+        fun onBufferPinned(width: Int, height: Int)
     }
 }

@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -63,6 +64,7 @@ import com.cc3301.ccplayer.playback.PlaybackService
 import com.cc3301.ccplayer.playback.PlaybackState
 import com.cc3301.ccplayer.playback.SurfaceMountRecovery
 import com.cc3301.ccplayer.playback.SurfaceSession
+import com.cc3301.ccplayer.playback.VideoDisplaySize
 import com.cc3301.ccplayer.playback.VideoOutputQueue
 import com.cc3301.ccplayer.settings.OrientationMode
 import com.cc3301.ccplayer.settings.SettingsRepository
@@ -360,10 +362,9 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
                 LaunchedEffect(playerScreen.picturePlacement) {
                     sessionOrientation.onVideoAspectRatio(playerScreen.picturePlacement.aspectRatio)
                 }
-                // 视频显示尺寸变了就把画面载体的缓冲钉过去：换目标时跟上，容器尺寸变化不参与。
-                LaunchedEffect(playerScreen.videoDisplaySize) {
-                    pushVideoDisplaySize()
-                }
+                // 视频显示尺寸在合成应用后、绘制前同步推给画面载体：缓冲钉住与视口下发收在同一帧内。
+                val videoDisplaySize = playerScreen.videoDisplaySize
+                SideEffect { pushVideoDisplaySize(videoDisplaySize) }
                 // 加载失败：提示并按入口代际决定要不要退回浏览页。
                 LaunchedEffect(Unit) {
                     playerScreen.failures.collect { failure ->
@@ -912,17 +913,24 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
 
     override fun onViewAttached(view: MpvTextureView) {
         videoView = view
-        pushVideoDisplaySize()
+        pushVideoDisplaySize(playerScreen.videoDisplaySize)
+    }
+
+    /**
+     * 画面载体回报缓冲已按该尺寸钉住：只转给播放控制层，视口何时下发由引擎判。
+     */
+    override fun onBufferPinned(width: Int, height: Int) {
+        playback?.controller?.onBufferPinned(width, height)
     }
 
     /**
      * 把视频显示尺寸推给画面载体：换目标时跟上；暂停态转屏由载体自己改回。
      * 尺寸未知（还没拿到视频轨）时不推，载体沿用上次的值。
      */
-    private fun pushVideoDisplaySize() {
+    private fun pushVideoDisplaySize(size: VideoDisplaySize?) {
         val view = videoView ?: return
-        val size = playerScreen.videoDisplaySize ?: return
-        view.setVideoDisplaySize(size.width, size.height)
+        val target = size ?: return
+        view.setVideoDisplaySize(target.width, target.height)
     }
 
     /** 播放页加载事实：入口事实与控制层事实合到一处，返回与顶栏共用。 */
