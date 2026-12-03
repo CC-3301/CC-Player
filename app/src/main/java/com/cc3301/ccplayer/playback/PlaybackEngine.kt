@@ -85,6 +85,12 @@ interface PlaybackEngine {
     fun attachSurface(surface: Surface): Boolean
 
     /**
+     * 画面载体已把缓冲按 [width]×[height] 钉住。
+     * 播放核心视口只在钉住尺寸与当前视频显示尺寸一致时下发（ADR-0055）。
+     */
+    fun onBufferPinned(width: Int, height: Int)
+
+    /**
      * 开启视频输出。由挂载恢复在视频输出线程上、确认 Surface 仍挂载后调用，
      * 顺序固定为挂载 Surface、设尺寸、开窗口、恢复视频输出。
      */

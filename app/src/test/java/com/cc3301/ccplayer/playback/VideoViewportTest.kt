@@ -1,7 +1,9 @@
 package com.cc3301.ccplayer.playback
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** 播放核心视口：视频显示尺寸成对发布，读取方只读一个不可变引用。 */
@@ -49,6 +51,29 @@ class VideoViewportTest {
 
         assertNull(viewport.onDisplayHeight(0))
         assertNull(viewport.size)
+    }
+
+    @Test
+    fun `视口未知时缓冲钉住回报不允许下发`() {
+        assertFalse(viewport.isPinnedAt(VideoDisplaySize(1280, 720)))
+    }
+
+    @Test
+    fun `钉住尺寸与视口不一致时不允许下发`() {
+        viewport.onDisplayWidth(1280)
+        viewport.onDisplayHeight(720)
+
+        assertFalse(viewport.isPinnedAt(null))
+        assertFalse(viewport.isPinnedAt(VideoDisplaySize(1920, 1080)))
+        assertTrue(viewport.isPinnedAt(VideoDisplaySize(1280, 720)))
+    }
+
+    @Test
+    fun `钉住尺寸与视口一致时允许下发`() {
+        viewport.onDisplayWidth(1280)
+        viewport.onDisplayHeight(720)
+
+        assertTrue(viewport.isPinnedAt(VideoDisplaySize(1280, 720)))
     }
 
     private companion object {

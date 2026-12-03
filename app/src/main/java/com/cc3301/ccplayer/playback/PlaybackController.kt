@@ -242,7 +242,8 @@ class PlaybackController(
     /**
      * 视频显示尺寸：画面载体的缓冲按它分配；未知时为 null。
      *
-     * 播放核心视口由引擎自己按同一份事实下发，这里只把上报的尺寸转给界面，不回灌引擎。
+     * 播放核心视口由引擎自己按同一份事实下发，这里只把上报的尺寸转给界面；
+     * 画面载体的缓冲钉住回报也只转给引擎，不做判断。
      * 只由引擎上报的显示尺寸写入，容器尺寸变化不影响它。
      */
     private val _videoDisplaySize = MutableStateFlow<VideoDisplaySize?>(null)
@@ -806,6 +807,11 @@ class PlaybackController(
         updateLoadTimers()
         finishLoadWithoutSurface()
         evaluateDeferredReady()
+    }
+
+    /** 画面载体回报缓冲已按该尺寸钉住：只转给引擎，视口何时下发由引擎按同一份事实判。 */
+    fun onBufferPinned(width: Int, height: Int) {
+        engine.onBufferPinned(width, height)
     }
 
     /**
