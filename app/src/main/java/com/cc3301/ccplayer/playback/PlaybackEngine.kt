@@ -192,6 +192,12 @@ interface PlaybackEngine {
          * [loadToken] 标识产生它的加载，控制层据此丢弃旧目标迟到的尺寸，不拿旧比例重判定方向。
          */
         fun onVideoSizeChanged(width: Int, height: Int, loadToken: Int)
+
+        /**
+         * 播放核心已按当前缓冲尺寸把视口写成 [size]：撤黑以它为前提，未写入时按黑底处理（ADR-0055）。
+         * 每次真正写入后上报一次；未挂载或缓冲未按该尺寸钉住时不写，也不上报。
+         */
+        fun onPlaybackViewportWritten(size: VideoDisplaySize)
     }
 }
 
