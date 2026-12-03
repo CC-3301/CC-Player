@@ -368,6 +368,10 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
                 LaunchedEffect(playerScreen.videoDisplaySize) {
                     pushVideoDisplaySize()
                 }
+                // 屏上没有可显示画面了就让载体忘掉已有帧：新目标要等自己的帧才算画面已就位。
+                LaunchedEffect(playerScreen.frameDiscards) {
+                    videoView?.discardFrames()
+                }
                 // 加载失败：提示并按入口代际决定要不要退回浏览页。
                 LaunchedEffect(Unit) {
                     playerScreen.failures.collect { failure ->

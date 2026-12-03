@@ -47,6 +47,13 @@ class PresentedFrameTest {
     }
 
     @Test
+    fun `容器还没测量的零尺寸矩形不算已提交`() {
+        val empty = PictureViewport(left = 0f, top = 0f, width = 0f, height = 0f)
+
+        assertFalse(pictureViewportCommitted(empty, laidOutWidth = 0, laidOutHeight = 0))
+    }
+
+    @Test
     fun `还没布局的视图不算已提交`() {
         val viewport = PictureViewport(left = 0f, top = 0f, width = 1600f, height = 900f)
 

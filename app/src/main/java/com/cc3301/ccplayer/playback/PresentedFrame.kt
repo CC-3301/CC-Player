@@ -30,11 +30,17 @@ data class PresentedFrame(
  * 视图矩形是否已按当前比例提交：布局尺寸等于摆放给出的画面尺寸。
  *
  * 位置与尺寸在同一次布局里提交，画面内容的几何由尺寸决定，因此只比尺寸。
+ * 容器还没测量时画面尺寸与布局尺寸都是零，那不是一个可显示的矩形。
  */
 fun pictureViewportCommitted(
     viewport: PictureViewport,
     laidOutWidth: Int,
     laidOutHeight: Int,
-): Boolean =
-    abs(laidOutWidth - viewport.width.roundToInt()) <= VIEW_SIZE_TOLERANCE_PX &&
-        abs(laidOutHeight - viewport.height.roundToInt()) <= VIEW_SIZE_TOLERANCE_PX
+): Boolean {
+    val pictureWidth = viewport.width.roundToInt()
+    val pictureHeight = viewport.height.roundToInt()
+    if (pictureWidth <= 0 || pictureHeight <= 0) return false
+    if (laidOutWidth <= 0 || laidOutHeight <= 0) return false
+    return abs(laidOutWidth - pictureWidth) <= VIEW_SIZE_TOLERANCE_PX &&
+        abs(laidOutHeight - pictureHeight) <= VIEW_SIZE_TOLERANCE_PX
+}

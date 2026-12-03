@@ -31,7 +31,7 @@ class PlaybackControllerOpenHandoverTest {
         CoroutineScope(UnconfinedTestDispatcher(testScheduler)),
         nowMillis = { testScheduler.currentTime },
         classifyPlaybackFailure = { null },
-    )
+    ).also { engine.attachCarrier(it) }
 
     /** 起播第一集并等首帧就绪，作为打开新目标前的旧会话。 */
     private fun TestScope.playingController(

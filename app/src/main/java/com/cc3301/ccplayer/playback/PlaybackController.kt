@@ -159,6 +159,12 @@ class PlaybackController(
     /** 这次黑屏不显示缓冲提示：后台切集与播放态回前台撤帧。 */
     private val _quietBlack = MutableStateFlow(false)
     val quietBlack: StateFlow<Boolean> = _quietBlack.asStateFlow()
+    /**
+     * 载体已有帧的作废事实：屏上没有可显示的画面时递增，界面转给画面载体。
+     * 载体收到后纹理里那一帧不再算数，要等下一帧才可能重新成立「画面已就位」。
+     */
+    private val _frameDiscards = MutableStateFlow(0L)
+    val frameDiscards: StateFlow<Long> = _frameDiscards.asStateFlow()
 
     /**
      * 当前加载代际：目标、令牌、出声归属、屏上画面与就绪证据都只由它持有。
@@ -1085,6 +1091,8 @@ class PlaybackController(
         _picturePlacement.value = _picturePlacement.value.withPresentation(presentation)
         _targetHasVideo.value = presentation.targetHasVideo
         _quietBlack.value = presentation.quietBlack
+        // 屏上没有可显示的画面：载体纹理里那一帧不再算数，新目标要等自己的帧才撤黑。
+        if (!presentation.showsPicture) _frameDiscards.value += 1
     }
 
     /** 切集目标切换时共用的状态重置；缓冲计时由调用方决定。 */
