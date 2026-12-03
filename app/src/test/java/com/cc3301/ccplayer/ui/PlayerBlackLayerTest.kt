@@ -99,6 +99,24 @@ class PlayerBlackLayerTest {
     }
 
     @Test
+    fun `同尺寸换目标不重发视口也不铺黑`() = runTest {
+        val controller = playingController()
+
+        controller.next()
+        engine.reportVideoSizeChanged(1920, 1080)
+        runCurrent()
+        engine.reportMediaLoaded()
+        runCurrent()
+
+        // 显示尺寸没变：视口还是同一份，不进入待写入，也不盖黑。
+        assertTrue(controller.picturePlacement.value.showsPicture)
+        assertFalse(controller.picturePlacement.value.viewportPending)
+        assertFalse(controller.picturePlacement.value.blackLayer)
+        // 换目标没有带来新的写入回报：列里只有准备状态那一次。
+        assertEquals(listOf(VideoDisplaySize(1920, 1080)), engine.viewportWriteReports)
+    }
+
+    @Test
     fun `等屏幕方向期间铺黑`() = runTest {
         val controller = controller()
         engine.reportMediaLoaded()
