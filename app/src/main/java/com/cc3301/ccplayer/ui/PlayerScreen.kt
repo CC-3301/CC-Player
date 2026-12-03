@@ -629,9 +629,12 @@ fun PlayerScreen(
     }
     val pointer = remember { PlayerPointerVisibility() }
     // 转回按钮：点顶栏转屏按钮时记下指针位置，屏幕方向真正改变后浮在指针原地。
-    val rotateBack = remember { PlayerRotateBackButton() }
+    val density = LocalDensity.current
+    val rotateBack = remember(density) { PlayerRotateBackButton(density) }
+    // 指针与转回按钮跟随同一份在场事实：栏隐藏时指针收起，转回按钮与本次请求一并清掉。
     LaunchedEffect(barsPresent) {
         pointerFollowsBars(barsPresent, pointer)
+        rotateBack.onBarsPresenceChanged(barsPresent)
     }
     // 指针静止满 3 秒隐藏：常驻循环在指针可见时按剩余时间计时，移动与显示都从当前时刻重新起算。
     LaunchedEffect(pointer) {
@@ -661,7 +664,6 @@ fun PlayerScreen(
                 }
             }
         }) {
-        val density = LocalDensity.current
         // 转回按钮的锚点范围：播放页内扣除系统安全区；出不出与锚点只由 rotateBackAnchor 产出。
         val layoutDirection = LocalLayoutDirection.current
         val safeDrawing = WindowInsets.safeDrawing.asPaddingValues()
@@ -673,20 +675,21 @@ fun PlayerScreen(
                 bottom = maxHeight.toPx() - safeDrawing.calculateBottomPadding().toPx(),
             )
         }
-        val rotateBackRadiusPx = with(density) { PlayerRotateBackButtonSize.toPx() / 2f }
-        // 方向真正改变后结算一次转回按钮：出不出与锚点都在这一步定。
+        val rotateBackScene = RotateBackScene(
+            orientation = screenOrientation,
+            barsPresent = barsPresent,
+            safeArea = rotateBackSafeArea,
+        )
+        // 方向变化后结算这次点击；新方向的转屏按钮矩形上报后也会再结算一次。
         LaunchedEffect(screenOrientation) {
-            rotateBack.settle(
-                now = screenOrientation,
-                barsPresent = barsPresent,
-                safeArea = rotateBackSafeArea,
-                radiusPx = rotateBackRadiusPx,
-                onButtonGapPx = with(density) { PlayerRotateBackOnButtonDistance.toPx() },
-            )
+            rotateBack.onOrientationChanged(rotateBackScene)
         }
-        // 控制层隐藏时转回按钮一并消失。
-        LaunchedEffect(controlsPresent) {
-            if (!controlsPresent) rotateBack.dismiss()
+        // 点击后时限内没有方向变化就丢弃这次请求，避免旧请求在之后的方向变化里结算。
+        LaunchedEffect(rotateBack.clickSerial) {
+            val serial = rotateBack.clickSerial
+            if (serial == 0) return@LaunchedEffect
+            delay(PLAYER_ROTATE_BACK_REQUEST_MILLIS)
+            rotateBack.discardRequest(serial)
         }
         // 视频区容器尺寸取容器约束，不取按比例算出的画面视图矩形。
         // 每次重组都上报摆放的输入事实（容器尺寸与是否还在等屏幕方向）；控制层把没变的当同一份。
@@ -924,7 +927,7 @@ fun PlayerScreen(
                     )
                     onToggleRotation()
                 },
-                onRotateButtonBounds = rotateBack::onRotateButtonBounds,
+                onRotateButtonBounds = { bounds -> rotateBack.onRotateButtonBounds(bounds, rotateBackScene) },
                 onToggleMore = {
                     controls.showByUserAction()
                     panels.toggle(PlayerPanel.More)
@@ -1073,37 +1076,22 @@ fun PlayerScreen(
                 onSelect = { media -> panels.selectPlaylistItem(media, onPlaylistSelect) },
             )
         }
-        // 转回按钮与顶栏转屏按钮同一套可用性判据：切集与恢复期间同样置灰并拦下点击。
-        val rotateBackEnabled = actionEnabled(
-            PlayerAction.Rotate,
-            interactive = barsPresent,
-            canGoPrevious = canGoPrevious,
-            canGoNext = canGoNext,
-            phase = phase,
-        )
-        // 转回按钮：浮在指针原地，点一次再转一次后立刻消失；不参与控制层淡出，也不参与手势判定。
-        rotateBack.anchor?.let { anchor ->
+        // 转回按钮：浮在指针原地，点一次转一次并立刻消失；与顶栏转屏按钮同款，按下才铺白色 20% 方块。
+        rotateBack.topLeft?.let { topLeft ->
             PlayerIconButtonSurface(
                 onClick = {
                     rotateBack.dismiss()
                     controls.showByUserAction()
                     onToggleRotation()
                 },
-                enabled = rotateBackEnabled,
                 modifier = Modifier
-                    .offset {
-                        IntOffset(
-                            x = (anchor.x - rotateBackRadiusPx).roundToInt(),
-                            y = (anchor.y - rotateBackRadiusPx).roundToInt(),
-                        )
-                    }
-                    .size(PlayerRotateBackButtonSize)
-                    .background(PlayerRotateBackBackgroundColor, CircleShape),
+                    .offset { topLeft }
+                    .size(PlayerRotateBackButtonSize),
             ) {
                 Icon(
                     painter = painterResource(R.drawable.ic_player_screen_rotation),
                     contentDescription = stringResource(R.string.player_rotate),
-                    tint = if (rotateBackEnabled) AppColors.Foreground else DisabledToolColor,
+                    tint = AppColors.Foreground,
                 )
             }
         }
