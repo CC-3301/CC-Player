@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -97,6 +98,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -112,9 +114,12 @@ import androidx.compose.ui.input.pointer.areAnyPressed
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -623,6 +628,8 @@ fun PlayerScreen(
         PointerIcon(android.view.PointerIcon.getSystemIcon(context, android.view.PointerIcon.TYPE_NULL))
     }
     val pointer = remember { PlayerPointerVisibility() }
+    // 转回按钮：点顶栏转屏按钮时记下指针位置，屏幕方向真正改变后浮在指针原地。
+    val rotateBack = remember { PlayerRotateBackButton() }
     LaunchedEffect(barsPresent) {
         pointerFollowsBars(barsPresent, pointer)
     }
@@ -646,6 +653,8 @@ fun PlayerScreen(
             awaitPointerEventScope {
                 while (true) {
                     val event = awaitPointerEvent()
+                    val change = event.changes.first()
+                    rotateBack.onPointerEvent(pointerType = change.type, position = change.position)
                     if (event.type == PointerEventType.Enter || event.type == PointerEventType.Move) {
                         pointer.onPointerMove(pressed = event.buttons.areAnyPressed)
                     }
@@ -653,6 +662,32 @@ fun PlayerScreen(
             }
         }) {
         val density = LocalDensity.current
+        // 转回按钮的锚点范围：播放页内扣除系统安全区；出不出与锚点只由 rotateBackAnchor 产出。
+        val layoutDirection = LocalLayoutDirection.current
+        val safeDrawing = WindowInsets.safeDrawing.asPaddingValues()
+        val rotateBackSafeArea = with(density) {
+            Rect(
+                left = safeDrawing.calculateLeftPadding(layoutDirection).toPx(),
+                top = safeDrawing.calculateTopPadding().toPx(),
+                right = maxWidth.toPx() - safeDrawing.calculateRightPadding(layoutDirection).toPx(),
+                bottom = maxHeight.toPx() - safeDrawing.calculateBottomPadding().toPx(),
+            )
+        }
+        val rotateBackRadiusPx = with(density) { PlayerRotateBackButtonSize.toPx() / 2f }
+        // 方向真正改变后结算一次转回按钮：出不出与锚点都在这一步定。
+        LaunchedEffect(screenOrientation) {
+            rotateBack.settle(
+                now = screenOrientation,
+                barsPresent = barsPresent,
+                safeArea = rotateBackSafeArea,
+                radiusPx = rotateBackRadiusPx,
+                onButtonGapPx = with(density) { PlayerRotateBackOnButtonDistance.toPx() },
+            )
+        }
+        // 控制层隐藏时转回按钮一并消失。
+        LaunchedEffect(controlsPresent) {
+            if (!controlsPresent) rotateBack.dismiss()
+        }
         // 视频区容器尺寸取容器约束，不取按比例算出的画面视图矩形。
         // 每次重组都上报摆放的输入事实（容器尺寸与是否还在等屏幕方向）；控制层把没变的当同一份。
         SideEffect {
@@ -883,8 +918,13 @@ fun PlayerScreen(
                 onBack = onClose,
                 onRotate = {
                     controls.showByUserAction()
+                    rotateBack.onRotateButtonClicked(
+                        pointerVisible = pointer.visible,
+                        orientation = screenOrientation,
+                    )
                     onToggleRotation()
                 },
+                onRotateButtonBounds = rotateBack::onRotateButtonBounds,
                 onToggleMore = {
                     controls.showByUserAction()
                     panels.toggle(PlayerPanel.More)
@@ -1032,6 +1072,40 @@ fun PlayerScreen(
                 enabled = actionAllowed(PlayerAction.Playlist, phase),
                 onSelect = { media -> panels.selectPlaylistItem(media, onPlaylistSelect) },
             )
+        }
+        // 转回按钮与顶栏转屏按钮同一套可用性判据：切集与恢复期间同样置灰并拦下点击。
+        val rotateBackEnabled = actionEnabled(
+            PlayerAction.Rotate,
+            interactive = barsPresent,
+            canGoPrevious = canGoPrevious,
+            canGoNext = canGoNext,
+            phase = phase,
+        )
+        // 转回按钮：浮在指针原地，点一次再转一次后立刻消失；不参与控制层淡出，也不参与手势判定。
+        rotateBack.anchor?.let { anchor ->
+            PlayerIconButtonSurface(
+                onClick = {
+                    rotateBack.dismiss()
+                    controls.showByUserAction()
+                    onToggleRotation()
+                },
+                enabled = rotateBackEnabled,
+                modifier = Modifier
+                    .offset {
+                        IntOffset(
+                            x = (anchor.x - rotateBackRadiusPx).roundToInt(),
+                            y = (anchor.y - rotateBackRadiusPx).roundToInt(),
+                        )
+                    }
+                    .size(PlayerRotateBackButtonSize)
+                    .background(PlayerRotateBackBackgroundColor, CircleShape),
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_player_screen_rotation),
+                    contentDescription = stringResource(R.string.player_rotate),
+                    tint = if (rotateBackEnabled) AppColors.Foreground else DisabledToolColor,
+                )
+            }
         }
     }
 }
@@ -1438,6 +1512,7 @@ private fun PlayerTopBar(
     preparing: Boolean = false,
     onBack: () -> Unit,
     onRotate: () -> Unit,
+    onRotateButtonBounds: (Rect) -> Unit,
     onToggleMore: () -> Unit,
     onBlankTap: (() -> Unit)? = null,
 ) {
@@ -1482,7 +1557,9 @@ private fun PlayerTopBar(
                 PlayerIconButtonSurface(
                     onClick = onRotate,
                     enabled = interactive && rotateEnabled,
-                    modifier = Modifier.size(PlayerSideTouchTarget),
+                    modifier = Modifier
+                        .size(PlayerSideTouchTarget)
+                        .onGloballyPositioned { onRotateButtonBounds(it.boundsInRoot()) },
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.ic_player_screen_rotation),
