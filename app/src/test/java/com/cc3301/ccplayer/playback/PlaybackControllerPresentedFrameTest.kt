@@ -1,0 +1,150 @@
+package com.cc3301.ccplayer.playback
+
+import com.cc3301.ccplayer.library.MediaFile
+import com.cc3301.ccplayer.progress.FakePlaybackProgressRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * 撤黑只认画面载体产出的「画面已就位」：内容信号只说明可以出画面，
+ * 不说明视图矩形、缓冲与纹理帧都已跟上。
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class PlaybackControllerPresentedFrameTest {
+
+    private val engine = FakePlaybackEngine()
+    private val progress = FakePlaybackProgressRepository()
+
+    private fun TestScope.controller(): PlaybackController = PlaybackController(
+        engine,
+        progress,
+        CoroutineScope(UnconfinedTestDispatcher(testScheduler)),
+        nowMillis = { testScheduler.currentTime },
+        classifyPlaybackFailure = { null },
+    )
+
+    /** 测试里的画面载体：帧上屏时把「画面已就位」报给控制层。 */
+    private fun attachCarrier(controller: PlaybackController) {
+        engine.pictureCarrier = { controller.onPicturePresented() }
+    }
+
+    private fun TestScope.open(controller: PlaybackController, vararg names: String) {
+        val files = names.map { MediaFile(name = it, location = "root/$it") }
+        controller.openPlaylistForTest(TEST_ENTRY_GENERATION, files, files.first())
+    }
+
+    /** 起播第一集：屏上已有画面，作为撤帧与换目标之前的正常播放状态。 */
+    private fun TestScope.playingController(): PlaybackController {
+        val controller = controller()
+        attachCarrier(controller)
+        open(controller, "a.mkv", "b.mkv")
+        engine.reportVideoSizeChanged(1920, 1080)
+        engine.reportMediaLoaded()
+        return controller
+    }
+
+    @Test
+    fun `内容信号就绪后仍盖黑，画面载体确认帧才撤黑`() = runTest {
+        // 播放核心报了就绪，纹理里还没有帧。
+        val controller = controller()
+        open(controller, "a.mkv")
+
+        engine.reportVideoSizeChanged(1920, 1080)
+        engine.reportMediaLoaded()
+
+        assertFalse(controller.picturePlacement.value.showsPicture)
+        assertTrue(controller.picturePlacement.value.blackLayer)
+
+        controller.onPicturePresented()
+
+        assertTrue(controller.picturePlacement.value.showsPicture)
+        assertFalse(controller.picturePlacement.value.blackLayer)
+        assertEquals(1920.0 / 1080.0, controller.picturePlacement.value.aspectRatio!!, 0.0001)
+    }
+
+    @Test
+    fun `文件没打开前画面载体的帧不算数`() = runTest {
+        val controller = controller()
+        open(controller, "a.mkv")
+
+        controller.onPicturePresented()
+
+        assertFalse(controller.picturePlacement.value.showsPicture)
+        assertTrue(controller.picturePlacement.value.blackLayer)
+    }
+
+    @Test
+    fun `画面载体确认帧之后比例未知仍盖黑`() = runTest {
+        val controller = controller()
+        open(controller, "a.mkv")
+        engine.reportMediaLoaded()
+
+        controller.onPicturePresented()
+
+        // 屏上有帧，但这一帧的比例还不知道：仍然盖黑。
+        assertTrue(controller.picturePlacement.value.showsPicture)
+        assertTrue(controller.picturePlacement.value.blackLayer)
+    }
+
+    @Test
+    fun `切集沿用旧画面，内容信号到达就换比例`() = runTest {
+        val controller = playingController()
+        assertTrue(controller.picturePlacement.value.showsPicture)
+
+        controller.next()
+
+        // 切集期间屏上仍是旧画面：不铺黑。
+        assertTrue(controller.picturePlacement.value.showsPicture)
+
+        engine.reportFileLoaded()
+        engine.reportVideoSizeChanged(1080, 1920)
+        engine.reportFirstFrameReady()
+
+        // 切集路径不变：目标首帧可显示就换成目标比例。
+        assertEquals(1080.0 / 1920.0, controller.picturePlacement.value.aspectRatio!!, 0.0001)
+        assertTrue(controller.picturePlacement.value.showsPicture)
+    }
+
+    @Test
+    fun `后台切集作废载体已有的帧`() = runTest {
+        val controller = playingController()
+        controller.setAppInForeground(false)
+        val discards = controller.frameDiscards.value
+
+        controller.next()
+
+        // 后台切集不继承屏上旧画面：屏上那一帧作废，黑底等新目标自己的帧。
+        assertFalse(controller.picturePlacement.value.showsPicture)
+        assertTrue(controller.frameDiscards.value > discards)
+    }
+
+    @Test
+    fun `播放态回前台撤帧作废载体已有的帧`() = runTest {
+        val controller = playingController()
+        controller.setAppInForeground(false)
+        val discards = controller.frameDiscards.value
+
+        controller.setAppInForeground(true)
+
+        assertFalse(controller.picturePlacement.value.showsPicture)
+        assertTrue(controller.frameDiscards.value > discards)
+    }
+
+    @Test
+    fun `换目标作废载体已有的帧`() = runTest {
+        val controller = playingController()
+        val discards = controller.frameDiscards.value
+
+        controller.beginOpenHandover()
+
+        assertFalse(controller.picturePlacement.value.showsPicture)
+        assertTrue(controller.frameDiscards.value > discards)
+    }
+}
