@@ -815,6 +815,16 @@ class PlaybackController(
     }
 
     /**
+     * 画面载体产出「画面已就位」：视图矩形已按当前比例提交、缓冲已按视频显示尺寸钉住、
+     * 纹理在钉住之后收到过至少一帧。屏上还没有画面时，撤黑只认这一条。
+     */
+    fun onPicturePresented() {
+        if (!active || !mediaLoaded) return
+        if (screenFrame != ScreenFrame.None) return
+        adoptTargetFrame()
+    }
+
+    /**
      * 界面喂入画面摆放的输入事实：视频区容器尺寸（像素）与是否还在等屏幕方向。
      *
      * 容器尺寸变化当场提交几何，视图矩形换成新容器的内接矩形；界面每次重组都上报当前事实，
@@ -1629,9 +1639,9 @@ class PlaybackController(
         // 撤帧只发生在确认接管的 [handleReadySignal] 强信号与 [confirmFrame]。
         // 记下接管与时刻：失败行据此区分「解不出帧」与「帧出了没上屏」。
         current.noteOutputLive(guardElapsed.elapsedMillis())
-        // 目标首帧已可显示：屏上此刻就是目标画面，切集比例当场换新，
+        // 目标首帧已可显示：切集比例当场换新，
         // 不等续播位置查明与续播 seek 的就绪门控，否则新帧会先按旧矩形出现一下。
-        if (!needsFrameConfirmation && phase == LoadPhase.Switching) adoptTargetFrame()
+        if (!needsFrameConfirmation && phase == LoadPhase.Switching) adoptTargetFrameOnContentSignal()
         if (!resumeLookupDone) {
             // 期间若已收到无需确认的首帧，它是更强的信号，不能被后续重配覆盖。
             if (deferredReadyNeedsFrame != false) current.deferReady(needsFrameConfirmation)
@@ -1663,8 +1673,8 @@ class PlaybackController(
      */
     private fun handleReadySignal(phase: LoadPhase, needsFrameConfirmation: Boolean) {
         if (!needsFrameConfirmation) {
-            // 首帧已可显示：屏上就是当前加载的画面，切集起点的旧帧到此撤掉、比例同时换新。
-            adoptTargetFrame()
+            // 首帧已可显示：切集起点的旧帧到此撤掉、比例同时换新。
+            adoptTargetFrameOnContentSignal()
             // 强信号本身就是一条进展，也是「帧已上屏」的证据：不再排等新帧窗口。
             noteLoadProgress(LoadProgress.FirstFrame)
             finishReady(phase, frameConfirmed = true)
@@ -1757,13 +1767,22 @@ class PlaybackController(
      * 切集仍在进行时这就够了，直接按就绪收尾。
      */
     private fun confirmTargetFrame() {
-        adoptTargetFrame()
+        adoptTargetFrameOnContentSignal()
         if (switchFramePending) clearPendingSwitchFrame()
         if (loadPhase == LoadPhase.Switching) finishReady(LoadPhase.Switching, frameConfirmed = true)
     }
 
     /**
-     * 目标帧已上屏：屏上换成当前加载的画面，比例同时换新。
+     * 内容信号推进屏上的画面：只在屏上已有可沿用的旧画面时换成目标画面。
+     * 屏上还没有画面（黑底等首帧）时不在这里撤黑，撤黑只认画面载体的「画面已就位」。
+     */
+    private fun adoptTargetFrameOnContentSignal() {
+        if (screenFrame != ScreenFrame.Origin) return
+        adoptTargetFrame()
+    }
+
+    /**
+     * 屏上换成当前加载的画面，比例同时换新。
      * 打开交接也在这一刻解除静音并重新下发淡入（出画面即放声）。
      */
     private fun adoptTargetFrame() {
