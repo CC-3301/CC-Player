@@ -104,7 +104,7 @@ class PlaybackControllerPictureGeometryTest {
         CoroutineScope(UnconfinedTestDispatcher(testScheduler)),
         nowMillis = { testScheduler.currentTime },
         classifyPlaybackFailure = { null },
-    )
+    ).also { engine.attachCarrier(it) }
 
     private fun TestScope.playingController(): PlaybackController {
         val controller = controller()

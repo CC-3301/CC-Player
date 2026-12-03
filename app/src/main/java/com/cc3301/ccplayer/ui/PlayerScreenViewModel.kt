@@ -43,6 +43,7 @@ class PlayerScreenViewModel : ViewModel() {
     private var quietBlackValue by mutableStateOf(false)
     private var targetHasVideoValue by mutableStateOf(true)
     private var videoDisplaySizeValue by mutableStateOf<VideoDisplaySize?>(null)
+    private var frameDiscardsValue by mutableStateOf(0L)
     private var menuFacts by mutableStateOf(PlayerMenuFacts())
     private var contentState by mutableStateOf(PlayerScreenContent())
     private var switchingValue by mutableStateOf(false)
@@ -78,6 +79,9 @@ class PlayerScreenViewModel : ViewModel() {
 
     /** 视频显示尺寸：画面载体的缓冲按它分配；未知时为 null。 */
     val videoDisplaySize: VideoDisplaySize? get() = videoDisplaySizeValue
+
+    /** 载体已有帧的作废次数：屏上没有可显示画面时递增，界面据此让载体忘掉已有帧。 */
+    val frameDiscards: Long get() = frameDiscardsValue
 
     /** 加载失败事件：界面按它提示，并决定首次加载失败是否退回浏览页。 */
     val failures: SharedFlow<PlaybackFailure> = _failures.asSharedFlow()
@@ -124,6 +128,7 @@ class PlayerScreenViewModel : ViewModel() {
             launch { controller.quietBlack.collect { value -> quietBlackValue = value } }
             launch { controller.targetHasVideo.collect { value -> targetHasVideoValue = value } }
             launch { controller.videoDisplaySize.collect { value -> videoDisplaySizeValue = value } }
+            launch { controller.frameDiscards.collect { value -> frameDiscardsValue = value } }
             launch {
                 controller.subtitleTracks.collect { value ->
                     contentState = contentState.copy(subtitleTracks = value)
@@ -152,6 +157,7 @@ class PlayerScreenViewModel : ViewModel() {
         quietBlackValue = false
         targetHasVideoValue = true
         videoDisplaySizeValue = null
+        frameDiscardsValue = 0
         menuFacts = PlayerMenuFacts()
         contentState = PlayerScreenContent()
         switchingValue = false
@@ -220,6 +226,7 @@ class PlayerScreenViewModel : ViewModel() {
         quietBlackValue = controller.quietBlack.value
         targetHasVideoValue = controller.targetHasVideo.value
         videoDisplaySizeValue = controller.videoDisplaySize.value
+        frameDiscardsValue = controller.frameDiscards.value
         menuFacts = menuFacts.copy(
             decodeMode = controller.decodeMode.value,
             loopMode = controller.loopMode.value,
