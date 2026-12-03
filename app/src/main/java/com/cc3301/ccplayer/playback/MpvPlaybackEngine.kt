@@ -125,6 +125,10 @@ class MpvPlaybackEngine(
     /** 播放核心视口：只存视频显示尺寸这一份事实，成对发布。 */
     private val viewport = VideoViewport()
 
+    /** 画面载体回报的缓冲钉住尺寸；与视口不一致时不发视口。 */
+    @Volatile
+    private var pinnedBufferSize: VideoDisplaySize? = null
+
     /** seek 归属状态始终维护；开关只决定是否读属性与拼日志。 */
     private val seekDiagnostics = MpvSeekDiagnostics(
         diagnostics = diagnostics,
@@ -422,9 +426,18 @@ class MpvPlaybackEngine(
         MPVLib.attachSurface(surface)
         surfaceMounted = true
         // 挂载顺序：attachSurface → android-surface-size → force-window。
-        // 此时还没有显示尺寸不算缺失：首次进页的挂载早于加载，尺寸成对到达时再补写一次。
+        // 视口只在缓冲已按视频尺寸钉住时下发；未钉住时留到回报后补写。
         writePlaybackViewport()
         return true
+    }
+
+    /**
+     * 画面载体回报缓冲已按该尺寸钉住，为空表示纹理已销毁：与当前视口一致时补写视口。
+     * 未挂载时只记下事实，挂载那一步按它判；钉住事实只由画面载体发布，这里不自行清空。
+     */
+    override fun onBufferPinned(size: VideoDisplaySize?) {
+        pinnedBufferSize = size
+        postPlaybackViewport()
     }
 
     /**
@@ -598,18 +611,19 @@ class MpvPlaybackEngine(
     /**
      * 把播放核心视口写进窗口尺寸：只取视频显示尺寸这份事实，与容器尺寸无关。
      *
-     * 两个调用点：挂载（队列空闲时与 attachSurface 同处当场执行，否则在视频输出线程）与
-     * 尺寸到达（投递到视频输出线程）。写的是视口选项、不碰 Surface 句柄，属性访问可跨线程，
-     * 因此不改变 ADR-0019 的挂载与分离投递顺序。
+     * 前提是画面载体已把缓冲按同一尺寸钉住：缓冲还是别的尺寸时写过去，播放核心就会按视频尺寸
+     * 渲染到别的缓冲上。挂载与显示尺寸到达都按这条判，未钉住时留到回报后补写。
+     * 写的是视口选项、不碰 Surface 句柄，属性访问可跨线程，因此不改变 ADR-0019 的挂载与分离投递顺序。
      */
     private fun writePlaybackViewport() {
         if (released) return
         val size = viewport.size ?: return
+        if (!viewport.isPinnedAt(pinnedBufferSize)) return
         MPVLib.setPropertyString("android-surface-size", "${size.width}x${size.height}")
     }
 
     /**
-     * 显示尺寸到达：已挂载就补写一次视口，未挂载的由挂载那一步按当时的事实下发。
+     * 视口补写：显示尺寸到达或缓冲钉住回报时投递到视频输出线程，已挂载才写。
      *
      * 属性设置与挂载、分离同在视频输出线程上按投递顺序执行，不插入分离序列：
      * 排队落在分离之后时只更新下一次挂载要用的视口值，下一次挂载会按当时的事实重下一遍。
@@ -915,7 +929,7 @@ class MpvPlaybackEngine(
             DHEIGHT_PROPERTY -> viewport.onDisplayHeight(value.toInt())
             else -> return
         }
-        // 视口只按显示尺寸发布：成对变化就下发一次，首次成对就是挂载时缺的那一次补写。
+        // 视口只按显示尺寸发布：成对变化就投递一次；缓冲还没钉到这份尺寸就等回报后补写。
         if (changed != null) postPlaybackViewport()
         // 加载归属只决定要不要上报比例：尺寸缺归属时视口事实照样成立。
         // 尺寸属于产生它的那次加载：在途加载优先，其次才是已打开的文件。

@@ -5,6 +5,7 @@ import android.graphics.SurfaceTexture
 import android.util.AttributeSet
 import android.view.Surface
 import android.view.TextureView
+import com.cc3301.ccplayer.playback.VideoDisplaySize
 
 /**
  * 播放画面载体：把 TextureView 的 Surface 生命周期转给播放引擎，本身不做渲染。
@@ -31,17 +32,19 @@ class MpvTextureView(context: Context, attrs: AttributeSet? = null) :
         surfaceTextureListener = this
     }
 
-    /** 把缓冲尺寸钉在视频显示尺寸上：同一尺寸重复推送不再碰 SurfaceTexture。 */
+    /** 把缓冲尺寸钉在视频显示尺寸上并回报宿主：同一尺寸重复推送不再碰 SurfaceTexture。 */
     fun setVideoDisplaySize(width: Int, height: Int) {
         if (width == videoDisplayWidth && height == videoDisplayHeight) return
         videoDisplayWidth = width
         videoDisplayHeight = height
-        applyVideoDisplaySize()
+        if (applyVideoDisplaySize()) callback?.onBufferPinned(VideoDisplaySize(width, height))
     }
 
     override fun onSurfaceTextureAvailable(surfaceTexture: SurfaceTexture, width: Int, height: Int) {
-        // 新建的纹理默认缓冲也是视图尺寸：挂上就改回视频显示尺寸（已知时）。
-        applyVideoDisplaySize()
+        // 新建的纹理默认缓冲也是视图尺寸：挂上就改回视频显示尺寸（已知时）并回报。
+        if (applyVideoDisplaySize()) {
+            callback?.onBufferPinned(VideoDisplaySize(videoDisplayWidth, videoDisplayHeight))
+        }
         callback?.onSurfaceReady(surfaceOf(surfaceTexture))
     }
 
@@ -53,6 +56,7 @@ class MpvTextureView(context: Context, attrs: AttributeSet? = null) :
      * 这里只按视频尺寸重新钉住缓冲、重绘视图，再让图层按新视图尺寸重建一次。
      */
     override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
+        // 只重新钉住缓冲：尺寸没变，不是一次新的钉住事实，不回报。
         applyVideoDisplaySize()
         invalidate()
         forceLayerRefresh()
@@ -89,6 +93,8 @@ class MpvTextureView(context: Context, attrs: AttributeSet? = null) :
     override fun onSurfaceTextureUpdated(surfaceTexture: SurfaceTexture) = Unit
 
     override fun onSurfaceTextureDestroyed(surfaceTexture: SurfaceTexture): Boolean {
+        // 纹理销毁：钉住事实发布为空，重建后由纹理可用那一次重新发布尺寸。
+        callback?.onBufferPinned(null)
         callback?.onSurfaceReleased()
         // 分离是异步投递到视频输出线程的，这里不等它跑完：等会阻塞界面线程数百毫秒。
         // libmpv 在 attachSurface 时自己持有窗口引用，归还这层包装不会提前释放底层窗口，
@@ -97,10 +103,22 @@ class MpvTextureView(context: Context, attrs: AttributeSet? = null) :
         return true
     }
 
-    /** 把默认缓冲设回视频显示尺寸；纹理刚建好时还不知道尺寸，这一次不设。 */
-    private fun applyVideoDisplaySize() {
-        if (videoDisplayWidth <= 0 || videoDisplayHeight <= 0) return
-        surfaceTexture?.setDefaultBufferSize(videoDisplayWidth, videoDisplayHeight)
+    /** 把默认缓冲设回视频显示尺寸；纹理不在或尺寸未知时不设，返回是否真的设过。 */
+    private fun applyVideoDisplaySize(): Boolean {
+        if (videoDisplayWidth <= 0 || videoDisplayHeight <= 0) return false
+        val target = surfaceTexture ?: return false
+        target.setDefaultBufferSize(videoDisplayWidth, videoDisplayHeight)
+        return true
+    }
+
+    /**
+     * 当前这块纹理的缓冲钉住尺寸；纹理不在或视频显示尺寸未知时为空。
+     * 引擎重新可用时宿主据此补报当前事实，存活的 Surface 补挂后照常下发视口。
+     */
+    fun currentPinnedDisplaySize(): VideoDisplaySize? {
+        if (surfaceTexture == null) return null
+        if (videoDisplayWidth <= 0 || videoDisplayHeight <= 0) return null
+        return VideoDisplaySize(videoDisplayWidth, videoDisplayHeight)
     }
 
     private fun surfaceOf(surfaceTexture: SurfaceTexture): Surface {
@@ -124,5 +142,11 @@ class MpvTextureView(context: Context, attrs: AttributeSet? = null) :
 
         /** 画面载体挂到窗口：宿主据此把视频显示尺寸推给它。 */
         fun onViewAttached(view: MpvTextureView)
+
+        /**
+         * 缓冲已按 [size] 设上当前纹理；[size] 为空表示纹理已销毁，当前没有钉住的缓冲。
+         * 宿主转给播放核心，视口写入按投递顺序排在它之后。
+         */
+        fun onBufferPinned(size: VideoDisplaySize?)
     }
 }
