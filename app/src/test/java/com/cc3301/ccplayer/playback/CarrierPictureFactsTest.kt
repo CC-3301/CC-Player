@@ -1,11 +1,12 @@
 package com.cc3301.ccplayer.playback
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 画面载体自己持有的画面事实：换目标时与上一目标有关的缓冲钉住与帧一并作废。 */
+/** 画面载体自己持有的画面事实：换目标只作废帧，缓冲钉住只在视频显示尺寸真变时重设。 */
 class CarrierPictureFactsTest {
 
     private fun facts(): CarrierPictureFacts = CarrierPictureFacts().apply {
@@ -21,25 +22,36 @@ class CarrierPictureFactsTest {
     }
 
     @Test
-    fun `作废后没有钉住的缓冲，帧也不算数`() {
+    fun `换目标只作废帧，缓冲钉住保持`() {
         val facts = facts()
 
-        facts.clearPinned()
+        facts.discardFrame()
 
-        assertNull(facts.pinnedBufferSize)
+        // 缓冲还钉在原尺寸上：换目标不重新分配纹理缓冲。
+        assertEquals(VideoDisplaySize(1920, 1080), facts.pinnedBufferSize)
         assertFalse(facts.presented(1920, 1080))
+
+        facts.markFrame()
+        assertTrue(facts.presented(1920, 1080))
     }
 
     @Test
-    fun `作废后同一尺寸再推送也要重新钉一次`() {
+    fun `换目标之后同一尺寸再推送不是新事实`() {
         val facts = facts()
-        facts.clearPinned()
+        facts.discardFrame()
 
-        // 同尺寸重进时控制层不会再发新值：值没变不是拒绝应用的理由，缓冲已经不在钉住状态。
-        assertTrue(facts.setVideoDisplaySize(VideoDisplaySize(1920, 1080)))
+        assertFalse(facts.setVideoDisplaySize(VideoDisplaySize(1920, 1080)))
+        assertEquals(VideoDisplaySize(1920, 1080), facts.pinnedBufferSize)
+    }
 
-        facts.markPinned(VideoDisplaySize(1920, 1080))
-        // 重新钉住之后还要等当前会话自己的帧。
+    @Test
+    fun `视频显示尺寸真变才重新钉住`() {
+        val facts = facts()
+
+        assertTrue(facts.setVideoDisplaySize(VideoDisplaySize(1280, 720)))
+        facts.markPinned(VideoDisplaySize(1280, 720))
+
+        // 换到新尺寸是一次新的钉住：帧要在这个尺寸下重新来过。
         assertFalse(facts.presented(1920, 1080))
 
         facts.markFrame()
@@ -52,12 +64,12 @@ class CarrierPictureFactsTest {
     }
 
     @Test
-    fun `作废后先到的帧不算画面已就位`() {
+    fun `纹理销毁后缓冲钉住与帧一起作废`() {
         val facts = facts()
+
         facts.clearPinned()
 
-        facts.markFrame()
-
+        assertNull(facts.pinnedBufferSize)
         assertFalse(facts.presented(1920, 1080))
     }
 
