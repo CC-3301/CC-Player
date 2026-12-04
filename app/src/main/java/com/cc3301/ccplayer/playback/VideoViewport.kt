@@ -1,78 +1,80 @@
 package com.cc3301.ccplayer.playback
 
-/** 双精度换算与精确比值的差；抹平后才按播放核心的截断取整。 */
-private const val SCALE_EPSILON = 1e-6
-
-/** 视频显示尺寸：已按旋转元数据校正的宽高（`dwidth`/`dheight`）。 */
+/** 视频显示尺寸：已按旋转元数据校正的宽高（`video-out-params/dw`、`dh`）。 */
 data class VideoDisplaySize(val width: Int, val height: Int) {
     val aspectRatio: Double get() = width.toDouble() / height
 }
 
+/** 重配后读到的一次显示尺寸：[size] 已采纳，[issueViewport] 为真表示本次要下发一次几何。 */
+internal data class VideoViewportRead(val size: VideoDisplaySize, val issueViewport: Boolean)
+
 /**
- * 播放核心视口：成对发布的视频显示尺寸。
+ * 播放核心视口：当前视频显示尺寸、本目标尺寸是否已到，以及已下发的几何。
  *
- * `dwidth`/`dheight` 分别到达，两个分量都为正才成对发布；同一尺寸重复到达不再发布。
- * 读取方只读 [size] 这一个不可变引用，不会读到一半新、一半旧。
- * 状态回调线程写，视频输出线程读。
+ * 尺寸在视频输出重配后成对读入，只认当前加载：mpv 的文件标识与本次加载目标不一致时丢弃。
+ * 一个目标只下发一次几何；同一目标内再变化的尺寸只记录。新目标的比例与已下发几何相同就沿用旧几何，
+ * 比例不同才重设一次。Surface 挂载后按本目标的尺寸再下发一次；挂载时本目标尺寸未到，就等它到了再下发。
+ * 状态只在下面这些同步方法里读写。
  */
 internal class VideoViewport {
-    private var displayWidth = 0
-    private var displayHeight = 0
 
-    /** 已发布的视口尺寸；还没拿到完整的视频显示尺寸时为 null。 */
-    @Volatile
-    var size: VideoDisplaySize? = null
-        private set
+    /** 本目标已读到的显示尺寸；新目标开始加载时清空，未到达时为 null。 */
+    private var targetSize: VideoDisplaySize? = null
 
-    /** 记录 `dwidth`：成对且变化时返回本次要下发的尺寸。 */
-    fun onDisplayWidth(value: Int): VideoDisplaySize? {
-        displayWidth = value
-        return publish()
-    }
+    /** 播放核心当前使用的几何；还没下发过时为 null。 */
+    private var issuedSize: VideoDisplaySize? = null
 
-    /** 记录 `dheight`：成对且变化时返回本次要下发的尺寸。 */
-    fun onDisplayHeight(value: Int): VideoDisplaySize? {
-        displayHeight = value
-        return publish()
-    }
+    /** 本目标的唯一一次下发判定已经做过。 */
+    private var issuedInTarget = false
 
-    /**
-     * 已回报的缓冲钉住尺寸是否与当前视口一致：一致才允许下发视口。
-     * 视口未知或回报尺寸不同都返回 false，留到下一次回报。
-     */
-    fun isPinnedAt(pinned: VideoDisplaySize?): Boolean {
-        val current = size ?: return false
-        return current == pinned
+    /** Surface 挂载时本目标尺寸未到：尺寸到了要补写一次，不受比例相同约束。 */
+    private var writeOnNextSize = false
+
+    /** 新目标开始加载：本目标的尺寸还没到，下发判定复位；已下发几何留到本次重配再比。 */
+    @Synchronized
+    fun beginSession() {
+        targetSize = null
+        issuedInTarget = false
     }
 
     /**
-     * 与画面参数一致的缓存尺寸：按播放核心口径把帧尺寸换算成显示尺寸后与缓存相等（允许宽高互换）才给；
-     * 像素宽高比未知时直接给缓存，宁可多一次重钉也不能死黑。
+     * 重配后读到的显示尺寸：文件标识与本次加载目标一致、两个分量都为正才采纳。
+     * 返回采纳的尺寸与本次是否要下发几何；归属不符、尺寸非正或没有加载目标时返回 null。
      */
-    fun sizeMatchingFrame(frameWidth: Int?, frameHeight: Int?, pixelAspectRatio: Double?): VideoDisplaySize? {
-        val current = size ?: return null
-        val ratio = pixelAspectRatio?.takeIf { it > 0 && it.isFinite() } ?: return current
-        val width = frameWidth ?: return null
-        val height = frameHeight ?: return null
-        if (width <= 0 || height <= 0) return null
-        // 播放核心口径：比值大于 1 换算宽、小于 1 换算高，截断取整。
-        val displayWidth = if (ratio > 1.0) truncatedScale(width, ratio) else width
-        val displayHeight = if (ratio < 1.0) truncatedScale(height, 1.0 / ratio) else height
-        val sameOrder = current.width == displayWidth && current.height == displayHeight
-        val swapped = current.width == displayHeight && current.height == displayWidth
-        return current.takeIf { sameOrder || swapped }
-    }
-
-    /** 截断取整；双精度换算会落在整数下方一点点，先抹掉这点误差再截断。 */
-    private fun truncatedScale(value: Int, factor: Double): Int = (value * factor + SCALE_EPSILON).toInt()
-
-    private fun publish(): VideoDisplaySize? {
-        val width = displayWidth
-        val height = displayHeight
+    @Synchronized
+    fun onVideoReconfigured(path: String?, target: String?, width: Int, height: Int): VideoViewportRead? {
+        if (!isTargetPath(target, path)) return null
         if (width <= 0 || height <= 0) return null
         val next = VideoDisplaySize(width, height)
-        if (size == next) return null
-        size = next
-        return next
+        targetSize = next
+        val issue = when {
+            // 挂载时尺寸未到：新几何已经重置过，这一次必须补写。
+            writeOnNextSize -> true
+            issuedInTarget -> false
+            // 本目标只判定一次：比例相同沿用旧几何，比例不同才重设。
+            else -> !sameAspectRatio(next, issuedSize)
+        }
+        writeOnNextSize = false
+        issuedInTarget = true
+        if (issue) issuedSize = next
+        return VideoViewportRead(next, issue)
     }
+
+    /** Surface 挂载之后要下发的尺寸：本目标尺寸未到时不下发、不占额度，等尺寸到了再写。 */
+    @Synchronized
+    fun onSurfaceMounted(): VideoDisplaySize? {
+        val current = targetSize
+        if (current == null) {
+            writeOnNextSize = true
+            return null
+        }
+        issuedInTarget = true
+        issuedSize = current
+        return current
+    }
+
+    /** 两个尺寸的比例是否相同：交叉相乘，避免浮点比较误判。 */
+    private fun sameAspectRatio(size: VideoDisplaySize, issued: VideoDisplaySize?): Boolean =
+        issued != null &&
+            size.width.toLong() * issued.height == issued.width.toLong() * size.height
 }

@@ -63,7 +63,6 @@ import com.cc3301.ccplayer.playback.PlaybackService
 import com.cc3301.ccplayer.playback.PlaybackState
 import com.cc3301.ccplayer.playback.SurfaceMountRecovery
 import com.cc3301.ccplayer.playback.SurfaceSession
-import com.cc3301.ccplayer.playback.VideoDisplaySize
 import com.cc3301.ccplayer.playback.VideoOutputQueue
 import com.cc3301.ccplayer.settings.OrientationMode
 import com.cc3301.ccplayer.settings.SettingsRepository
@@ -175,7 +174,7 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
     private var playback: PlaybackService.LocalBinder? = null
     private var bound = false
 
-    /** 画面载体：视频显示尺寸推给它，缓冲按视频尺寸分配。 */
+    /** 画面载体：屏上没有可显示画面时用它作废纹理里已收到的帧。 */
     private var videoView: MpvTextureView? = null
 
     /**
@@ -208,9 +207,6 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
                 if (playback != null) surfaceRecovery.attach(surface)
             },
             detach = { surfaceRecovery.detach() },
-            // 引擎重新可用时补报画面载体当前的钉住事实：存活 Surface 补挂后视口才照常下发。
-            currentPinnedSize = { videoView?.currentPinnedDisplaySize() },
-            reportPinnedSize = { size -> playback?.controller?.onBufferPinned(size) },
         )
     }
 
@@ -364,15 +360,9 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
                 LaunchedEffect(playerScreen.picturePlacement) {
                     sessionOrientation.onVideoAspectRatio(playerScreen.picturePlacement.aspectRatio)
                 }
-                // 视频显示尺寸变了就把画面载体的缓冲钉过去：换目标时跟上，容器尺寸变化不参与。
-                LaunchedEffect(playerScreen.videoDisplaySize) {
-                    pushVideoDisplaySize()
-                }
-                // 屏上没有可显示画面了：载体作废那一帧并记下本会话尺寸未到。尺寸在这一会话里已经知道就推回一次，
-                // 值没变不算新事实、不碰缓冲；换目标时控制层已清空，等新加载补报尺寸。
+                // 屏上没有可显示画面或播放核心重设了视口：载体作废已有帧，等下一帧才可能重新成立「画面已就位」。
                 LaunchedEffect(playerScreen.frameDiscards) {
                     videoView?.discardFrame()
-                    pushVideoDisplaySize()
                 }
                 // 加载失败：提示并按入口代际决定要不要退回浏览页。
                 LaunchedEffect(Unit) {
@@ -922,14 +912,6 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
 
     override fun onViewAttached(view: MpvTextureView) {
         videoView = view
-        pushVideoDisplaySize()
-    }
-
-    /**
-     * 画面载体回报缓冲已按该尺寸钉住：只转给播放控制层，视口何时下发由引擎判。
-     */
-    override fun onBufferPinned(size: VideoDisplaySize?) {
-        playback?.controller?.onBufferPinned(size)
     }
 
     /**
@@ -937,16 +919,6 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
      */
     override fun onPicturePresented(laidOutWidth: Int, laidOutHeight: Int) {
         playback?.controller?.onPicturePresented(laidOutWidth, laidOutHeight)
-    }
-
-    /**
-     * 把视频显示尺寸推给画面载体：换目标时跟上；暂停态转屏由载体自己改回。
-     * 尺寸未知（还没拿到视频轨）时不推，载体沿用上次的值。
-     */
-    private fun pushVideoDisplaySize() {
-        val view = videoView ?: return
-        val size = playerScreen.videoDisplaySize ?: return
-        view.setVideoDisplaySize(size.width, size.height)
     }
 
     /** 播放页加载事实：入口事实与控制层事实合到一处，返回与顶栏共用。 */

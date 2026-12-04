@@ -329,6 +329,10 @@ internal class MpvLoadCoordinator(
     @Synchronized
     fun currentLoadedToken(): Int? = currentLoaded()?.token
 
+    /** 本次会话的加载目标：最近一次 loadfile 的 URL 与令牌；没有会话时为空。 */
+    @Synchronized
+    fun currentTarget(): LoadSpec? = current
+
     /** 代际校验与占槽在同一临界区；旧代际 ready 不占当前代际的槽。 */
     @Synchronized
     fun acceptReady(needsFrameConfirmation: Boolean): ReadySignal? {
