@@ -933,10 +933,10 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
     }
 
     /**
-     * 画面载体产出「画面已就位」：转给播放控制层作为撤黑判据。
+     * 画面载体产出「画面已就位」：带上视图当前的布局宽高转给播放控制层，作为撤黑判据。
      */
-    override fun onPicturePresented() {
-        playback?.controller?.onPicturePresented()
+    override fun onPicturePresented(laidOutWidth: Int, laidOutHeight: Int) {
+        playback?.controller?.onPicturePresented(laidOutWidth, laidOutHeight)
     }
 
     /**

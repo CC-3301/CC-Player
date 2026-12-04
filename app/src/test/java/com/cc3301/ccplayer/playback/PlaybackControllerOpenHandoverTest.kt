@@ -32,6 +32,7 @@ class PlaybackControllerOpenHandoverTest {
         nowMillis = { testScheduler.currentTime },
         classifyPlaybackFailure = { null },
     ).also { engine.attachCarrier(it) }
+        .also { it.onPicturePlacementFacts(1600, 900, orientationPending = false) }
 
     /** 起播第一集并等首帧就绪，作为打开新目标前的旧会话。 */
     private fun TestScope.playingController(

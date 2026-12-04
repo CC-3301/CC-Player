@@ -498,6 +498,7 @@ class PlaybackControllerBackgroundTest {
             nowMillis = { testScheduler.currentTime },
             classifyPlaybackFailure = { null },
         ).also { engine.attachCarrier(it) }
+        .also { it.onPicturePlacementFacts(1600, 900, orientationPending = false) }
     }
 
     private fun TestScope.playingController(): PlaybackController {

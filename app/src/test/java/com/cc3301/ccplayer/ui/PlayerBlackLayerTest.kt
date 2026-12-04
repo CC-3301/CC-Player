@@ -53,7 +53,7 @@ class PlayerBlackLayerTest {
 
         engine.reportVideoSizeChanged(1920, 1080)
         // 比例到达后，画面载体按新矩形确认下一帧才撤黑。
-        controller.onPicturePresented()
+        engine.presentAsLaidOut(controller)
         runCurrent()
 
         assertTrue(controller.picturePlacement.value.showsPicture)
@@ -63,9 +63,10 @@ class PlayerBlackLayerTest {
     @Test
     fun `等屏幕方向期间铺黑`() = runTest {
         val controller = controller()
+        controller.onPicturePlacementFacts(1600, 1000, orientationPending = false)
         engine.reportMediaLoaded()
         engine.reportVideoSizeChanged(1920, 1080)
-        controller.onPicturePresented()
+        engine.presentAsLaidOut(controller)
         runCurrent()
         assertFalse(controller.picturePlacement.value.blackLayer)
         controller.onPicturePlacementFacts(1600, 1000, orientationPending = true)
@@ -77,9 +78,10 @@ class PlayerBlackLayerTest {
     @Test
     fun `撤帧后重新铺黑`() = runTest {
         val controller = controller()
+        controller.onPicturePlacementFacts(1600, 900, orientationPending = false)
         engine.reportMediaLoaded()
         engine.reportVideoSizeChanged(1920, 1080)
-        controller.onPicturePresented()
+        engine.presentAsLaidOut(controller)
         runCurrent()
         assertFalse(controller.picturePlacement.value.blackLayer)
         controller.setRenderSurfaceAvailable(false)

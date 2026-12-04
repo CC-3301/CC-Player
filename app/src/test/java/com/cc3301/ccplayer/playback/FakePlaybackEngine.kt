@@ -1,6 +1,7 @@
 package com.cc3301.ccplayer.playback
 
 import android.view.Surface
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -342,7 +343,16 @@ class FakePlaybackEngine : PlaybackEngine {
 
     /** 让这块假引擎在帧上屏时把「画面已就位」报给 [controller]：测试里由它代替真正的画面载体。 */
     fun attachCarrier(controller: PlaybackController) {
-        pictureCarrier = controller::onPicturePresented
+        pictureCarrier = { presentAsLaidOut(controller) }
+    }
+
+    /**
+     * 模拟视图已按摆放给出的矩形布局，载体回报「画面已就位」。
+     * 帧与缓冲事实由真正的画面载体持有，这里只补上控制层判定矩形所需的两项。
+     */
+    fun presentAsLaidOut(controller: PlaybackController) {
+        val viewport = controller.picturePlacement.value.viewport
+        controller.onPicturePresented(viewport.width.roundToInt(), viewport.height.roundToInt())
     }
 
     /** 模拟一次正常起播：文件已打开且首帧已就绪。 */

@@ -159,7 +159,7 @@ class PlaybackControllerSwitchAspectTest {
         engine.reportVideoSizeChanged(1080, 1920)
         engine.reportFirstFrameReady()
         // 内容信号只到就绪：屏上出画面只认画面载体的「画面已就位」。
-        controller.onPicturePresented()
+        engine.presentAsLaidOut(controller)
 
         assertEquals(1080.0 / 1920.0, controller.picturePlacement.value.aspectRatio!!, TOLERANCE)
         assertEquals(0, engine.refreshFrameCalls)
@@ -178,6 +178,7 @@ class PlaybackControllerSwitchAspectTest {
         ).also { engine.attachCarrier(it) }
         val files = names.map { MediaFile(name = it, location = "root/$it") }
         controller.openPlaylistForTest(TEST_ENTRY_GENERATION, files, files.first())
+        controller.onPicturePlacementFacts(1600, 900, orientationPending = false)
         engine.reportVideoSizeChanged(1920, 1080)
         engine.reportMediaLoaded()
         return controller

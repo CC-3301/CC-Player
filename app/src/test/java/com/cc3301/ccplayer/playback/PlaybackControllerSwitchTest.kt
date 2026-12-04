@@ -2181,6 +2181,7 @@ class PlaybackControllerSwitchTest {
             nowMillis = { testScheduler.currentTime },
             classifyPlaybackFailure = { null },
         ).also { engine.attachCarrier(it) }
+        .also { it.onPicturePlacementFacts(1600, 900, orientationPending = false) }
 
     /** 带诊断的控制层：用来断言被拒绝的点击留下了意图记录。 */
     private fun TestScope.controller(diagnostics: Diagnostics): PlaybackController =
@@ -2192,6 +2193,7 @@ class PlaybackControllerSwitchTest {
             nowMillis = { testScheduler.currentTime },
             classifyPlaybackFailure = { null },
         ).also { engine.attachCarrier(it) }
+        .also { it.onPicturePlacementFacts(1600, 900, orientationPending = false) }
 
     private fun TestScope.playingControllerWithDiagnostics(
         sink: MemoryDiagnosticsSink,

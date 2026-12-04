@@ -173,6 +173,13 @@ class PlaybackController(
     private var carrierFrameAwaitingAspect = false
 
     /**
+     * 画面载体最近一次回报的布局宽高：比例晚于帧到达时，据此判定那一刻视图矩形是否已按新比例提交。
+     * 布局事实只由载体回报，控制层不自己推算视图尺寸。
+     */
+    private var carrierLaidOutWidth = 0
+    private var carrierLaidOutHeight = 0
+
+    /**
      * 当前加载代际：目标、令牌、出声归属、屏上画面与就绪证据都只由它持有。
      *
      * 每次新的加载意图（首次、打开、切集、恢复）建立一个代际；改目标与重发沿用同一代际，
@@ -827,14 +834,20 @@ class PlaybackController(
     }
 
     /**
-     * 画面载体产出「画面已就位」：视图矩形已按当前比例提交、缓冲已按视频显示尺寸钉住、
-     * 纹理在钉住之后收到过至少一帧。屏上还没有画面时，撤黑只认这一条；
-     * 比例未知的那一帧没有可显示的几何，不算有画面，等比例到达再采纳。
+     * 画面载体产出「画面已就位」：缓冲已按视频显示尺寸钉住、纹理在钉住之后收到过至少一帧，
+     * [laidOutWidth]/[laidOutHeight] 是视图此刻的布局宽高。屏上还没有画面时，撤黑只认这一条。
+     *
+     * 矩形是否已按当前比例提交由这里用自己的摆放结论判：视图还是旧矩形时就撤黑，会露出一帧
+     * 按新几何渲染、按旧几何显示的画面。比例未知的那一帧没有可显示的几何，不算有画面，
+     * 等比例到达再采纳。
      *
      * 这里的比例闸只决定「这一帧能不能采纳」；[PicturePlacement.blackLayer] 里的比例判据决定
      * 「这一刻盖不盖」，两者取同一个 [hasKnownVideoAspectRatio]，不是两套判据。
      */
-    fun onPicturePresented() {
+    fun onPicturePresented(laidOutWidth: Int, laidOutHeight: Int) {
+        // 布局事实先记下：比例晚到时要拿它判那一刻的矩形是否已提交。
+        carrierLaidOutWidth = laidOutWidth
+        carrierLaidOutHeight = laidOutHeight
         if (!active || !mediaLoaded) return
         if (screenFrame != ScreenFrame.None) return
         if (!hasKnownVideoAspectRatio(_videoAspectRatio.value)) {
@@ -842,7 +855,22 @@ class PlaybackController(
             carrierFrameAwaitingAspect = true
             return
         }
+        // 视图矩形还没提交时不算已就位：布局跟上后载体再回报一次，那时才放行。
+        if (!pictureViewportCommitted(_picturePlacement.value.viewport, laidOutWidth, laidOutHeight)) return
         adoptTargetFrame()
+    }
+
+    /**
+     * 比例到达时载体那次确认能否采纳：矩形按这个比例算出来是否已提交。
+     * 视图还在旧矩形上就等布局回报，那一次同样不要求出新帧。
+     */
+    private fun carrierFrameFitsAspect(aspectRatio: Double): Boolean {
+        val placement = _picturePlacement.value
+        return pictureViewportCommitted(
+            pictureViewport(placement.containerWidth, placement.containerHeight, aspectRatio),
+            carrierLaidOutWidth,
+            carrierLaidOutHeight,
+        )
     }
 
     /**
@@ -2936,8 +2964,15 @@ class PlaybackController(
         val size = VideoDisplaySize(width, height)
         _videoDisplaySize.value = size
         _videoAspectRatio.value = size.aspectRatio
-        // 帧早于比例到达：载体已经确认过画面，比例一到就采纳，不等下一帧（暂停态没有新帧）。
-        if (carrierFrameAwaitingAspect && mediaLoaded && screenFrame == ScreenFrame.None) adoptTargetFrame()
+        // 帧早于比例到达：载体已经确认过画面，矩形按新比例提交之后即采纳，不等下一帧（暂停态没有新帧）。
+        if (
+            carrierFrameAwaitingAspect &&
+            mediaLoaded &&
+            screenFrame == ScreenFrame.None &&
+            carrierFrameFitsAspect(size.aspectRatio)
+        ) {
+            adoptTargetFrame()
+        }
         // 屏上仍是原片画面时比例不跟着换；目标画面接管后才用这个新比例。
         settlePresentation()
     }
