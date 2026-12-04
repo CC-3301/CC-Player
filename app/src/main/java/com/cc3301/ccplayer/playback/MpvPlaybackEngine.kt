@@ -124,6 +124,17 @@ class MpvPlaybackEngine(
 
     /** 播放核心视口：只存视频显示尺寸这一份事实，成对发布。 */
     private val viewport = VideoViewport()
+    /** 加载完成补报被跳过时的兜底：到期仍没有尺寸上报就按当时缓存补报一次。 */
+    private val loadedSizeFallback = LoadedSizeFallback(
+        schedule = { delayMillis, task ->
+            synchronized(seekTimeoutLock) {
+                if (!released) seekTimeoutExecutor.schedule(task, delayMillis, TimeUnit.MILLISECONDS)
+            }
+        },
+        onVideoOutput = ::postVideoOutput,
+        cachedSize = { viewport.size },
+        report = ::reportSize,
+    )
 
     /** 画面载体回报的缓冲钉住尺寸；与视口不一致时不发视口。 */
     @Volatile
@@ -799,15 +810,31 @@ class MpvPlaybackEngine(
         hasVideoTrack = trackIndexes().any { trackPropertyString(it, TYPE_ENTRY) == VIDEO_TRACK_TYPE }
         listener?.onMediaLoaded(spec.url, spec.token, hasVideoTrack)
         // 有视频轨的文件加载完成即补报一次尺寸：属性没再变化（同一文件已预载过）时，
-        // 当前显示尺寸也要归属于这次加载。
-        if (hasVideoTrack) reportVideoSize(spec.token)
+        // 当前显示尺寸也要归属于这次加载；补报被跳过时起一次兜底，不能因此永远没有尺寸。
+        if (hasVideoTrack && !reportLoadedSize(spec.token)) loadedSizeFallback.arm(spec.token)
         // 纯音频没有首帧可等；有视频时等 VIDEO_RECONFIG 或 PLAYBACK_RESTART。
         if (!hasVideoTrack) reportReady()
+    }
+
+    /** 加载完成补报：画面参数换算的尺寸与缓存一致才上报；像素宽高比读不到时直接补报缓存。 */
+    private fun reportLoadedSize(loadToken: Int): Boolean {
+        val size = viewport.sizeMatchingFrame(
+            frameWidth = readMpvProperty { MPVLib.getPropertyInt(WIDTH_PROPERTY) },
+            frameHeight = readMpvProperty { MPVLib.getPropertyInt(HEIGHT_PROPERTY) },
+            pixelAspectRatio = readMpvProperty { MPVLib.getPropertyDouble(PIXEL_ASPECT_RATIO_PROPERTY) },
+        ) ?: return false
+        reportSize(size, loadToken)
+        return true
     }
 
     /** 按当前视口尺寸上报一次，归属 [loadToken]；还没有完整的视频显示尺寸时不上报。 */
     private fun reportVideoSize(loadToken: Int) {
         val size = viewport.size ?: return
+        reportSize(size, loadToken)
+    }
+    /** 上报一次显示尺寸；兜底据此判断本次加载是否已有过上报。 */
+    private fun reportSize(size: VideoDisplaySize, loadToken: Int) {
+        loadedSizeFallback.onSizeReported(loadToken)
         listener?.onVideoSizeChanged(size.width, size.height, loadToken)
     }
 
@@ -1058,6 +1085,9 @@ class MpvPlaybackEngine(
         const val VOLUME_PROPERTY = "volume"
         const val MUTE_PROPERTY = "mute"
         const val AID_PROPERTY = "aid"
+        const val WIDTH_PROPERTY = "width"
+        const val HEIGHT_PROPERTY = "height"
+        const val PIXEL_ASPECT_RATIO_PROPERTY = "video-params/par"
         const val DWIDTH_PROPERTY = "dwidth"
         const val DHEIGHT_PROPERTY = "dheight"
         const val EOF_REACHED_PROPERTY = "eof-reached"
