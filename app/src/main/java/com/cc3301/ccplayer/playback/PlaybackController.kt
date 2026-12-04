@@ -176,11 +176,10 @@ class PlaybackController(
      * 画面载体最近一次回报的布局宽高：比例晚于帧到达时，据此判定那一刻视图矩形是否已按新比例提交。
      * 布局事实只由载体回报，控制层不自己推算视图尺寸。
      */
-    private var carrierLaidOutWidth = 0
-    private var carrierLaidOutHeight = 0
+    private var carrierLaidOutSize: VideoDisplaySize? = null
 
-    /** 打开交接之前的目标比例：交接期间不拿它当新目标的比例，取消交接时原样恢复。 */
-    private var handoverTargetAspectRatio: Double? = null
+    /** 打开交接之前那个目标的比例：交接期间不拿它当新目标的比例，取消交接时原样恢复。 */
+    private var aspectRatioBeforeHandover: Double? = null
 
     /**
      * 当前加载代际：目标、令牌、出声归属、屏上画面与就绪证据都只由它持有。
@@ -576,7 +575,7 @@ class PlaybackController(
         switchPlaybackStarted = false
         syncAudioMute()
         // 旧目标的比例不再属于屏上画面：新目标上报比例之前，矩形按未知处理；取消交接时原样恢复。
-        handoverTargetAspectRatio = _videoAspectRatio.value
+        aspectRatioBeforeHandover = _videoAspectRatio.value
         _videoAspectRatio.value = null
         settlePresentation()
     }
@@ -597,7 +596,7 @@ class PlaybackController(
         current.restoreHandover(snapshot)
         syncAudioMute()
         // 交接期间没有新目标的比例：回到交接前的画面，比例也回到交接前那一个。
-        _videoAspectRatio.value = handoverTargetAspectRatio
+        _videoAspectRatio.value = aspectRatioBeforeHandover
         settlePresentation()
         // 屏上确实没有帧时（交接前就没有画面）按播放态回前台的路径等新帧。
         if (screenFrame == ScreenFrame.None && foreground && rendersPicture) {
@@ -854,8 +853,7 @@ class PlaybackController(
      */
     fun onPicturePresented(laidOutWidth: Int, laidOutHeight: Int) {
         // 布局事实先记下：比例晚到时要拿它判那一刻的矩形是否已提交。
-        carrierLaidOutWidth = laidOutWidth
-        carrierLaidOutHeight = laidOutHeight
+        carrierLaidOutSize = VideoDisplaySize(laidOutWidth, laidOutHeight)
         if (!active || !mediaLoaded) return
         if (screenFrame != ScreenFrame.None) return
         if (!hasKnownVideoAspectRatio(_videoAspectRatio.value)) {
@@ -864,21 +862,14 @@ class PlaybackController(
             return
         }
         // 视图矩形还没提交时不算已就位：布局跟上后载体再回报一次，那时才放行。
-        if (!pictureViewportCommitted(_picturePlacement.value.viewport, laidOutWidth, laidOutHeight)) return
+        if (!carrierRectCommitted()) return
         adoptTargetFrame()
     }
 
-    /**
-     * 比例到达时载体那次确认能否采纳：矩形按这个比例算出来是否已提交。
-     * 视图还在旧矩形上就等布局回报，那一次同样不要求出新帧。
-     */
-    private fun carrierFrameFitsAspect(aspectRatio: Double): Boolean {
-        val placement = _picturePlacement.value
-        return pictureViewportCommitted(
-            pictureViewport(placement.containerWidth, placement.containerHeight, aspectRatio),
-            carrierLaidOutWidth,
-            carrierLaidOutHeight,
-        )
+    /** 视图矩形是否已按摆放结论提交：布局宽高取画面载体最近一次回报，没回报过不算提交。 */
+    private fun carrierRectCommitted(): Boolean {
+        val laidOut = carrierLaidOutSize ?: return false
+        return pictureViewportCommitted(_picturePlacement.value.viewport, laidOut.width, laidOut.height)
     }
 
     /**
@@ -1184,6 +1175,8 @@ class PlaybackController(
         // 连点只把目标前移并进事件时间线，不再单独写一行日志。
         generation?.noteRetarget(media.name, guardElapsed.elapsedMillis())
         generation?.retarget(index, media.playbackLocation)
+        // 目标前移后比例按切集起点同口径清空：中间目标的比例不能摆到最终目标的画面上。
+        _videoAspectRatio.value = null
         applySwitchTarget(index, newSwitch = false)
         startSwitchTarget()
     }
@@ -2976,17 +2969,13 @@ class PlaybackController(
         val size = VideoDisplaySize(width, height)
         _videoDisplaySize.value = size
         _videoAspectRatio.value = size.aspectRatio
-        // 帧早于比例到达：载体已经确认过画面，矩形按新比例提交之后即采纳，不等下一帧（暂停态没有新帧）。
-        if (
-            carrierFrameAwaitingAspect &&
-            mediaLoaded &&
-            screenFrame == ScreenFrame.None &&
-            carrierFrameFitsAspect(size.aspectRatio)
-        ) {
+        // 帧早于比例到达：摆放按这个比例重新派生之后，矩形已提交才采纳，不等下一帧（暂停态没有新帧）。
+        // 矩形还没跟上就等载体下一次回报布局，那一次同样不要求出新帧。
+        val awaitingCarrierFrame = carrierFrameAwaitingAspect
+        settlePresentation()
+        if (awaitingCarrierFrame && mediaLoaded && screenFrame == ScreenFrame.None && carrierRectCommitted()) {
             adoptTargetFrame()
         }
-        // 屏上仍是原片画面时比例不跟着换；目标画面接管后才用这个新比例。
-        settlePresentation()
     }
 
     /** 更新播放状态并记录迁移；相同状态不重复写日志。 */

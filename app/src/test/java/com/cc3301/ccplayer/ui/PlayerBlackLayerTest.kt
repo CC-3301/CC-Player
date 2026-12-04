@@ -46,6 +46,7 @@ class PlayerBlackLayerTest {
     fun `比例到达让矩形从铺满变内接，黑底当即撤掉`() = runTest {
         val controller = controller()
         controller.onPicturePlacementFacts(1600, 1000, orientationPending = false)
+        engine.layOut(1600, 900)
         engine.reportMediaLoaded()
         runCurrent()
         // 比例未知：即便画面可显示，黑底仍盖着（视图此刻铺满容器）。
@@ -64,6 +65,7 @@ class PlayerBlackLayerTest {
     fun `等屏幕方向期间铺黑`() = runTest {
         val controller = controller()
         controller.onPicturePlacementFacts(1600, 1000, orientationPending = false)
+        engine.layOut(1600, 900)
         engine.reportMediaLoaded()
         engine.reportVideoSizeChanged(1920, 1080)
         engine.presentAsLaidOut(controller)
@@ -79,6 +81,7 @@ class PlayerBlackLayerTest {
     fun `撤帧后重新铺黑`() = runTest {
         val controller = controller()
         controller.onPicturePlacementFacts(1600, 900, orientationPending = false)
+        engine.layOut(1600, 900)
         engine.reportMediaLoaded()
         engine.reportVideoSizeChanged(1920, 1080)
         engine.presentAsLaidOut(controller)

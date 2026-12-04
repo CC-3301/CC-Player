@@ -114,6 +114,8 @@ class PlaybackControllerPictureGeometryTest {
         )
         controller.openPlaylistForTest(TEST_ENTRY_GENERATION, files, files.first())
         controller.onPicturePlacementFacts(CONTAINER_WIDTH, CONTAINER_HEIGHT, orientationPending = false)
+        // 16:9 视频在 1600×1000 容器里的内接矩形：视图按它布局。
+        engine.layOut(1600, 900)
         engine.reportVideoSizeChanged(1920, 1080)
         engine.reportMediaLoaded()
         return controller

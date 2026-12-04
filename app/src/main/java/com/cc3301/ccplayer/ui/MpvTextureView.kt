@@ -103,8 +103,18 @@ class MpvTextureView(context: Context, attrs: AttributeSet? = null) :
     /** 视图尺寸变化不是新事实：矩形的提交与否按布局尺寸判，不转发这条通知。 */
     override fun onSurfaceTextureSizeChanged(surfaceTexture: SurfaceTexture, width: Int, height: Int) = Unit
 
-    /** 每来一帧都重算一次「画面已就位」：钉住之后的第一帧就是撤黑的那一帧。 */
+    /**
+     * 每来一帧都重算一次「画面已就位」：钉住之后的第一帧就是撤黑的那一帧。
+     *
+     * 采纳之前缓冲必须已钉在视频显示尺寸上：切集沿用旧帧时没有撤帧时机，不在这里重设，
+     * 新目标的帧就整集按上一集的几何渲染。重设发生在这一帧显示之后，屏上已有的画面不受影响；
+     * 这一帧按旧缓冲几何渲染，不算数，等下一帧再采纳。
+     */
     override fun onSurfaceTextureUpdated(surfaceTexture: SurfaceTexture) {
+        if (facts.bufferNeedsRepin) {
+            applyVideoDisplaySize()?.let { callback?.onBufferPinned(it) }
+            return
+        }
         facts.markFrame()
         publishPresented()
     }

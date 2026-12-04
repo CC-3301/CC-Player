@@ -179,6 +179,7 @@ class PlaybackControllerSwitchAspectTest {
         val files = names.map { MediaFile(name = it, location = "root/$it") }
         controller.openPlaylistForTest(TEST_ENTRY_GENERATION, files, files.first())
         controller.onPicturePlacementFacts(1600, 900, orientationPending = false)
+        engine.layOut(1600, 900)
         engine.reportVideoSizeChanged(1920, 1080)
         engine.reportMediaLoaded()
         return controller
