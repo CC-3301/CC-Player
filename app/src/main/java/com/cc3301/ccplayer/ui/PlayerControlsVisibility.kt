@@ -73,13 +73,17 @@ class PlayerControlsVisibility(
 
     private var pressedCount by mutableIntStateOf(0)
 
+    /** 本次点击序列第一根手指按下之前控制层是否完全显示；每次点击起始刷新。 */
+    private var shownBeforePress: Boolean = true
+
     /** 有控件按住中：按下即重新计时，最后一指抬起前不自动隐藏。 */
     val pressing: Boolean
         get() = pressedCount > 0
 
-    /** 点击画面：显示时立即隐藏，淡出或隐藏时显示并重新计时；按住期间不隐藏。 */
+    /** 点击画面：点击起始时已完全显示则立即隐藏，否则显示并重新计时；按住期间不隐藏。 */
     fun toggle() {
-        if (visible) hideNow() else showByUserAction()
+        // 淡出中的按下会先撤销淡出，此时的 visible 不代表点击起始；按按下前的显隐判定。
+        if (shownBeforePress) hideNow() else showByUserAction()
     }
 
     /** 单击画面立即隐藏，不走淡出；按住期间不隐藏。 */
@@ -109,6 +113,7 @@ class PlayerControlsVisibility(
 
     /** 控件按下：淡出中撤销淡出，按操作重新计时并保持显示，抬起前不隐藏；多指同时按住按各自计数。 */
     fun onPressDown() {
+        if (pressedCount == 0) shownBeforePress = visible
         restoreIfFading()
         pressedCount += 1
         lastInteractionAtMillis = elapsedMillis()
