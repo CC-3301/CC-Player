@@ -684,8 +684,6 @@ fun PlayerScreen(
                 ),
             update = { view ->
                 view.visibility = if (visible) View.VISIBLE else View.INVISIBLE
-                // 视图按摆放给出的矩形布局，载体据此判定矩形是否已提交。
-                view.setPictureViewport(viewport)
             },
         )
         // 黑底画在视频视图之后，铺不铺只看摆放结论：没有画面、比例未明、还在等屏幕方向，都会盖住。

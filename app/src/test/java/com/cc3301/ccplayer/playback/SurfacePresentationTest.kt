@@ -18,10 +18,10 @@ class SurfacePresentationTest {
     )
 
     private val rows = listOf(
-        // 屏上没有可沿用的帧：只有黑底，没有比例。
-        Row(ScreenFrame.None, targetHasVideo = true, holdBlack = false, showsPicture = false, aspectRatio = null),
-        Row(ScreenFrame.None, targetHasVideo = true, holdBlack = true, showsPicture = false, aspectRatio = null),
-        Row(ScreenFrame.None, targetHasVideo = false, holdBlack = false, showsPicture = false, aspectRatio = null),
+        // 屏上没有可沿用的帧：黑底盖着，矩形按目标比例先放对。
+        Row(ScreenFrame.None, targetHasVideo = true, holdBlack = false, showsPicture = false, aspectRatio = TARGET_RATIO),
+        Row(ScreenFrame.None, targetHasVideo = true, holdBlack = true, showsPicture = false, aspectRatio = TARGET_RATIO),
+        Row(ScreenFrame.None, targetHasVideo = false, holdBlack = false, showsPicture = false, aspectRatio = TARGET_RATIO),
         // 屏上是原片画面：比例锁在原片。
         Row(ScreenFrame.Origin, targetHasVideo = true, holdBlack = false, showsPicture = true, aspectRatio = ORIGIN_RATIO),
         Row(ScreenFrame.Origin, targetHasVideo = true, holdBlack = true, showsPicture = false, aspectRatio = ORIGIN_RATIO),

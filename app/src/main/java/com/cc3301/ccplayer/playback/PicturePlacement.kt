@@ -1,5 +1,8 @@
 package com.cc3301.ccplayer.playback
 
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
 /** 画面视图矩形：坐标与尺寸相对容器左上角，单位像素。 */
 data class PictureViewport(val left: Float, val top: Float, val width: Float, val height: Float)
 
@@ -48,6 +51,28 @@ fun pictureViewport(
     }
 }
 
+/** 视图尺寸与摆放给出的画面尺寸之间允许的像素差：尺寸经 dp 换算回像素要取整。 */
+private const val VIEW_SIZE_TOLERANCE_PX = 1
+
+/**
+ * 视图矩形是否已按当前比例提交：布局尺寸等于摆放给出的画面尺寸。
+ *
+ * 位置与尺寸在同一次布局里提交，画面内容的几何由尺寸决定，因此只比尺寸。
+ * 容器还没测量时画面尺寸与布局尺寸都是零，那不是一个可显示的矩形。
+ */
+fun pictureViewportCommitted(
+    viewport: PictureViewport,
+    laidOutWidth: Int,
+    laidOutHeight: Int,
+): Boolean {
+    val pictureWidth = viewport.width.roundToInt()
+    val pictureHeight = viewport.height.roundToInt()
+    if (pictureWidth <= 0 || pictureHeight <= 0) return false
+    if (laidOutWidth <= 0 || laidOutHeight <= 0) return false
+    return abs(laidOutWidth - pictureWidth) <= VIEW_SIZE_TOLERANCE_PX &&
+        abs(laidOutHeight - pictureHeight) <= VIEW_SIZE_TOLERANCE_PX
+}
+
 /**
  * 画面摆放：屏幕上该显示什么、视图几何与黑底的唯一产出。
  *
@@ -63,7 +88,7 @@ data class PicturePlacement(
     val containerHeight: Float = 0f,
     /** 屏上有没有可显示的画面。 */
     val showsPicture: Boolean = false,
-    /** 屏上那一帧该用的比例；未知为 null。 */
+    /** 该显示的那一帧该用的比例：有画面时是那一帧的比例，还没有画面时是目标比例；都未知为 null。 */
     val aspectRatio: Double? = null,
     /** 是否还在等屏幕方向：进页方向等待的输入事实。 */
     val orientationPending: Boolean = false,

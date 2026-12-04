@@ -154,14 +154,19 @@ class PlaybackControllerSwitchAspectTest {
         controller.next()
         assertNull(controller.picturePlacement.value.aspectRatio)
 
-        // 目标首帧真的进了纹理：矩形从铺满容器换成目标内接矩形，黑底撤掉，不改播放核心。
+        // 目标比例到达：黑底盖着，视图矩形先换成目标内接矩形。
         engine.reportFileLoaded()
         engine.reportVideoSizeChanged(1080, 1920)
+        // 9:16 的视频在 1600×900 容器里的内接矩形：视图按它布局。
+        engine.layOut(506, 900)
+
         engine.reportFirstFrameReady()
         // 内容信号只到就绪：屏上出画面只认画面载体的「画面已就位」。
-        controller.onPicturePresented()
+        engine.presentAsLaidOut(controller)
 
         assertEquals(1080.0 / 1920.0, controller.picturePlacement.value.aspectRatio!!, TOLERANCE)
+        assertTrue(controller.picturePlacement.value.showsPicture)
+        assertFalse(controller.picturePlacement.value.blackLayer)
         assertEquals(0, engine.refreshFrameCalls)
     }
 
@@ -178,6 +183,8 @@ class PlaybackControllerSwitchAspectTest {
         ).also { engine.attachCarrier(it) }
         val files = names.map { MediaFile(name = it, location = "root/$it") }
         controller.openPlaylistForTest(TEST_ENTRY_GENERATION, files, files.first())
+        controller.onPicturePlacementFacts(1600, 900, orientationPending = false)
+        engine.layOut(1600, 900)
         engine.reportVideoSizeChanged(1920, 1080)
         engine.reportMediaLoaded()
         return controller

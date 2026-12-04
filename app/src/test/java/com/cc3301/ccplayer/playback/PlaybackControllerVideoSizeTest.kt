@@ -22,6 +22,8 @@ class PlaybackControllerVideoSizeTest {
         nowMillis = { dispatcher.scheduler.currentTime },
         classifyPlaybackFailure = { null },
     ).also { engine.attachCarrier(it) }
+        .also { it.onPicturePlacementFacts(1600, 900, orientationPending = false) }
+        .also { engine.layOut(1600, 900) }
 
     @Test
     fun `a reported landscape video gives an aspect ratio above one`() {
@@ -62,14 +64,15 @@ class PlaybackControllerVideoSizeTest {
     }
 
     @Test
-    fun `switching media keeps the last aspect ratio until the new size arrives`() {
+    fun `switching media drops the last aspect ratio until the new size arrives`() {
         open("ep1.mkv", "ep2.mkv")
         engine.reportVideoSizeChanged(1920, 1080)
         engine.reportMediaLoaded()
 
         controller.next()
 
-        assertEquals(1920.0 / 1080.0, controller.videoAspectRatio.value!!, TOLERANCE)
+        // 切集起点没有目标比例：新目标上报自己的尺寸之前，不拿上一个目标的比例顶替。
+        assertNull(controller.videoAspectRatio.value)
     }
 
     @Test
@@ -99,15 +102,36 @@ class PlaybackControllerVideoSizeTest {
         engine.reportFramePresented()
 
         controller.next()
-        engine.reportMediaLoaded()
 
-        // 切集期间引擎一次比例都没上报：视频区沿用上一个已知比例。
+        // 切集期间屏上还是原片画面：视频区按原片比例，目标比例到了也不提前换。
         assertEquals(1920.0 / 1080.0, controller.picturePlacement.value.aspectRatio!!, TOLERANCE)
 
         engine.reportVideoSizeChanged(1080, 1920)
+        assertEquals(1920.0 / 1080.0, controller.picturePlacement.value.aspectRatio!!, TOLERANCE)
 
-        // 切集结束后新上报照常生效，不会被永久锁在旧比例。
+        engine.reportMediaLoaded()
+
+        // 目标首帧真的上屏：新上报照常生效，不会被永久锁在旧比例。
         assertEquals(0.5625, controller.picturePlacement.value.aspectRatio!!, TOLERANCE)
+    }
+
+    @Test
+    fun `连续切集前移目标后不沿用中间目标的比例`() {
+        open("ep1.mkv", "ep2.mkv", "ep3.mkv")
+        engine.reportVideoSizeChanged(1920, 1080)
+        engine.reportMediaLoaded()
+
+        controller.next()
+        // 中间目标的比例到了。
+        engine.reportVideoSizeChanged(1080, 1920)
+        // 连点下一集：目标前移，比例按切集起点同口径清空。
+        controller.next()
+
+        assertNull(controller.videoAspectRatio.value)
+
+        // 最终目标的首帧先上屏、尺寸还没上报：不拿中间目标的比例摆矩形。
+        engine.reportMediaLoaded()
+        assertNull(controller.picturePlacement.value.aspectRatio)
     }
 
     @Test
