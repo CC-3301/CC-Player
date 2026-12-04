@@ -9,6 +9,7 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -81,16 +82,42 @@ class PlaybackControllerPresentedFrameTest {
     }
 
     @Test
-    fun `画面载体确认帧之后比例未知仍盖黑`() = runTest {
+    fun `比例未知时载体确认的帧不算有画面，比例到达后才采纳`() = runTest {
         val controller = controller()
         open(controller, "a.mkv")
         engine.reportMediaLoaded()
 
         controller.onPicturePresented()
 
-        // 屏上有帧，但这一帧的比例还不知道：仍然盖黑。
-        assertTrue(controller.picturePlacement.value.showsPicture)
+        // 屏上有帧，但这一帧没有可显示的几何：不算有画面，黑底保持并显示加载态。
+        assertFalse(controller.picturePlacement.value.showsPicture)
         assertTrue(controller.picturePlacement.value.blackLayer)
+
+        engine.reportVideoSizeChanged(1920, 1080)
+        controller.onPicturePresented()
+
+        assertTrue(controller.picturePlacement.value.showsPicture)
+        assertFalse(controller.picturePlacement.value.blackLayer)
+    }
+
+    @Test
+    fun `换目标后加载完成补报同尺寸，比例回来才采纳画面`() = runTest {
+        val controller = playingController()
+
+        // 换到第二个目标：控制层清空尺寸与比例，屏上铺黑等新帧。
+        open(controller, "c.mkv")
+        assertNull(controller.videoDisplaySize.value)
+        assertNull(controller.picturePlacement.value.aspectRatio)
+
+        // 播放核心预载过这个文件、属性不会再变化：加载完成时按当前尺寸补报一次。
+        engine.reportFileLoaded(videoDisplaySize = VideoDisplaySize(1920, 1080))
+
+        assertEquals(1920.0 / 1080.0, controller.videoAspectRatio.value!!, 0.0001)
+
+        // 比例回来之后，载体在新尺寸下确认帧才撤黑。
+        controller.onPicturePresented()
+        assertTrue(controller.picturePlacement.value.showsPicture)
+        assertFalse(controller.picturePlacement.value.blackLayer)
     }
 
     @Test

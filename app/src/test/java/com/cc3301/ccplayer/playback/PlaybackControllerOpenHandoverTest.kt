@@ -118,6 +118,7 @@ class PlaybackControllerOpenHandoverTest {
         engine.reportFirstFrameReady(loadToken = engine.currentLoadToken - 1)
         assertFalse(controller.picturePlacement.value.showsPicture)
 
+        engine.reportVideoSizeChanged(1920, 1080)
         engine.reportMediaLoaded()
 
         assertTrue(controller.picturePlacement.value.showsPicture)
@@ -139,6 +140,7 @@ class PlaybackControllerOpenHandoverTest {
         assertEquals(listOf(true), engine.muteCalls)
 
         controller.openPlaylistForTest(TEST_ENTRY_GENERATION, listOf(mediaFile("b.mkv")), mediaFile("b.mkv"))
+        engine.reportVideoSizeChanged(1920, 1080)
         engine.reportMediaLoaded()
 
         assertEquals(listOf(true, false), engine.muteCalls)
@@ -157,6 +159,7 @@ class PlaybackControllerOpenHandoverTest {
         assertEquals(listOf(true), engine.muteCalls)
 
         controller.openPlaylistForTest(TEST_ENTRY_GENERATION, listOf(mediaFile("d.mkv")), mediaFile("d.mkv"))
+        engine.reportVideoSizeChanged(1920, 1080)
         engine.reportMediaLoaded()
 
         assertEquals(listOf(true, false), engine.muteCalls)
@@ -176,6 +179,7 @@ class PlaybackControllerOpenHandoverTest {
         assertEquals(listOf(true), engine.muteCalls)
 
         controller.openPlaylistForTest(TEST_ENTRY_GENERATION, listOf(mediaFile("e.mkv")), mediaFile("e.mkv"))
+        engine.reportVideoSizeChanged(1920, 1080)
         engine.reportMediaLoaded()
 
         assertEquals(listOf(true, false), engine.muteCalls)
@@ -196,6 +200,7 @@ class PlaybackControllerOpenHandoverTest {
         assertEquals(listOf("root/a.mkv", "root/c.mkv", "root/c.mkv"), engine.startedUrls)
         assertEquals(listOf(true), engine.muteCalls)
 
+        engine.reportVideoSizeChanged(1920, 1080)
         engine.reportMediaLoaded()
 
         assertEquals(listOf(true, false), engine.muteCalls)

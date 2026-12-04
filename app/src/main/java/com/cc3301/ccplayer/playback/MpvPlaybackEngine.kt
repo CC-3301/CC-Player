@@ -798,8 +798,17 @@ class MpvPlaybackEngine(
         listener?.onLoadActivity(LoadActivity.FileLoaded, spec.token)
         hasVideoTrack = trackIndexes().any { trackPropertyString(it, TYPE_ENTRY) == VIDEO_TRACK_TYPE }
         listener?.onMediaLoaded(spec.url, spec.token, hasVideoTrack)
+        // 有视频轨的文件加载完成即补报一次尺寸：属性没再变化（同一文件已预载过）时，
+        // 当前显示尺寸也要归属于这次加载。
+        if (hasVideoTrack) reportVideoSize(spec.token)
         // 纯音频没有首帧可等；有视频时等 VIDEO_RECONFIG 或 PLAYBACK_RESTART。
         if (!hasVideoTrack) reportReady()
+    }
+
+    /** 按当前视口尺寸上报一次，归属 [loadToken]；还没有完整的视频显示尺寸时不上报。 */
+    private fun reportVideoSize(loadToken: Int) {
+        val size = viewport.size ?: return
+        listener?.onVideoSizeChanged(size.width, size.height, loadToken)
     }
 
     private fun isPaused(): Boolean = MPVLib.getPropertyBoolean(PAUSE_PROPERTY) == true
@@ -934,9 +943,8 @@ class MpvPlaybackEngine(
         // 加载归属只决定要不要上报比例：尺寸缺归属时视口事实照样成立。
         // 尺寸属于产生它的那次加载：在途加载优先，其次才是已打开的文件。
         // 没有加载归属的尺寸不上报，旧目标迟到的尺寸不能带偏方向。
-        val size = viewport.size ?: return
         val token = loadCoordinator.pendingLoadToken() ?: loadCoordinator.currentLoadedToken() ?: return
-        listener?.onVideoSizeChanged(size.width, size.height, token)
+        reportVideoSize(token)
     }
 
     override fun eventProperty(property: String, value: Double) {

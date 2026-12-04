@@ -822,11 +822,14 @@ class PlaybackController(
 
     /**
      * 画面载体产出「画面已就位」：视图矩形已按当前比例提交、缓冲已按视频显示尺寸钉住、
-     * 纹理在钉住之后收到过至少一帧。屏上还没有画面时，撤黑只认这一条。
+     * 纹理在钉住之后收到过至少一帧。屏上还没有画面时，撤黑只认这一条；
+     * 比例未知的那一帧没有可显示的几何，不算有画面。
      */
     fun onPicturePresented() {
         if (!active || !mediaLoaded) return
         if (screenFrame != ScreenFrame.None) return
+        // 比例未知时这一帧没有可显示的几何：黑底保持并显示加载态，比例到达后才采纳画面。
+        if (!hasKnownVideoAspectRatio(_videoAspectRatio.value)) return
         adoptTargetFrame()
     }
 

@@ -178,8 +178,8 @@ class PlaybackControllerSwitchAspectTest {
         ).also { engine.attachCarrier(it) }
         val files = names.map { MediaFile(name = it, location = "root/$it") }
         controller.openPlaylistForTest(TEST_ENTRY_GENERATION, files, files.first())
-        engine.reportMediaLoaded()
         engine.reportVideoSizeChanged(1920, 1080)
+        engine.reportMediaLoaded()
         return controller
     }
 
