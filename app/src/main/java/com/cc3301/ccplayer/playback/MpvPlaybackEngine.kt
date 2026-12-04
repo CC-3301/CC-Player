@@ -122,7 +122,7 @@ class MpvPlaybackEngine(
     @Volatile
     private var durationSeconds = 0.0
 
-    /** 播放核心视口：当前视频显示尺寸与「本会话已下发」，成对读入。 */
+    /** 播放核心视口：当前视频显示尺寸、本目标尺寸是否已到与已下发几何。 */
     private val viewport = VideoViewport()
 
     /** seek 归属状态始终维护；开关只决定是否读属性与拼日志。 */
@@ -175,7 +175,7 @@ class MpvPlaybackEngine(
     override fun start(url: String, paused: Boolean, startPositionMillis: Long): Int {
         discardRefreshSeek()
         val spec = loadCoordinator.start(url)
-        // 新目标开始：本会话重新允许下发一次视口，尺寸等本次重配后主动读。
+        // 新目标开始：视口下发判定复位，尺寸等本次重配后主动读；比例与已下发几何相同的沿用旧几何。
         viewport.beginSession()
         // 成功打开前的日志也要归到本次加载；START_FILE 会清掉这之前混入的上一轮排队日志。
         errorLog.onStartLoad(spec.token)
@@ -789,7 +789,8 @@ class MpvPlaybackEngine(
      * 视频输出重配后读一次显示尺寸，归属本次加载。
      *
      * mpv 当前文件标识与本次加载目标不一致时丢弃：预载或上一部片迟到的重配不能改写当前尺寸。
-     * 读到的尺寸只在本次会话第一次到达时下发视口，播放中再变化只记录。
+     * 同一目标只在第一次读到尺寸时判定要不要下发几何：比例与已下发几何相同的沿用旧几何，
+     * 不同才重设；播放中再变化只记录。要重设时先作废重设之前到达的帧。
      */
     private fun readVideoDisplaySize() {
         val target = loadCoordinator.currentTarget() ?: return
@@ -801,6 +802,10 @@ class MpvPlaybackEngine(
             width = width,
             height = height,
         ) ?: return
+        if (read.issueViewport) {
+            // 先作废重设之前到达的帧，再上报尺寸：控制层不能拿旧几何下那一帧在尺寸到达时撤黑。
+            listener?.onViewportGeometrySet(target.token)
+        }
         listener?.onVideoSizeChanged(read.size.width, read.size.height, target.token)
         if (read.issueViewport) postPlaybackViewport(read.size)
     }

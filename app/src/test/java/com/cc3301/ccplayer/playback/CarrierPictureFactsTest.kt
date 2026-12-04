@@ -4,7 +4,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 画面载体自己的帧事实：纹理换新或作废之后，要等下一帧才算有帧。 */
+/** 画面载体自己的帧事实：作废之后要等下一帧才算有帧。 */
 class CarrierPictureFactsTest {
 
     private val facts = CarrierPictureFacts()
@@ -22,19 +22,10 @@ class CarrierPictureFactsTest {
     }
 
     @Test
-    fun `作废帧之后要等下一帧`() {
+    fun `作废已有帧之后要等下一帧`() {
         facts.markFrame()
 
         facts.discardFrame()
-
-        assertFalse(facts.hasFrame)
-    }
-
-    @Test
-    fun `纹理换新之后要等下一帧`() {
-        facts.markFrame()
-
-        facts.textureReplaced()
 
         assertFalse(facts.hasFrame)
     }
