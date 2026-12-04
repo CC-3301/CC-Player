@@ -55,12 +55,16 @@ class PlayerControlsVisibilityTest {
 
     @Test
     fun `点击画面立即隐藏不走淡出`() {
+        controls.onGesturePress(true)
+        controls.onGesturePress(false)
         controls.toggle()
 
         assertEquals(true, controls.hidden)
         assertEquals(false, controls.fading)
         assertEquals(true, controls.hiddenImmediately)
 
+        controls.onGesturePress(true)
+        controls.onGesturePress(false)
         controls.toggle()
         assertEquals(true, controls.visible)
         assertEquals(false, controls.hiddenImmediately)
@@ -71,6 +75,8 @@ class PlayerControlsVisibilityTest {
         now = 4_500L
         controls.beginFadeOutIfExpired()
 
+        controls.onGesturePress(true)
+        controls.onGesturePress(false)
         controls.toggle()
 
         assertEquals(true, controls.visible)
@@ -82,6 +88,8 @@ class PlayerControlsVisibilityTest {
     fun `按住期间点画面不进入淡出`() {
         // 一指按住进度条，另一指点画面：任何路径都不得进入淡出。
         controls.onPressDown()
+        controls.onGesturePress(true)
+        controls.onGesturePress(false)
 
         controls.toggle()
 

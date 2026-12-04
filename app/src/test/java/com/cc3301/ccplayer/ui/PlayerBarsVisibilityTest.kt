@@ -22,6 +22,8 @@ class PlayerBarsVisibilityTest {
 
     @Test
     fun `控制层隐藏时顶底栏不显示`() {
+        controls.onGesturePress(true)
+        controls.onGesturePress(false)
         controls.toggle()
 
         assertFalse(presence().shown)
@@ -30,6 +32,8 @@ class PlayerBarsVisibilityTest {
 
     @Test
     fun `隐藏态切集阶段变化后顶底栏仍不显示`() {
+        controls.onGesturePress(true)
+        controls.onGesturePress(false)
         controls.toggle()
         assertFalse(controls.visible)
 
@@ -41,6 +45,8 @@ class PlayerBarsVisibilityTest {
 
     @Test
     fun `首次缓冲期顶底栏保持可见`() {
+        controls.onGesturePress(true)
+        controls.onGesturePress(false)
         controls.toggle()
         val firstBuffering = isFirstBuffering(
             phase = PlayerScreenPhase.Loading,
@@ -58,6 +64,8 @@ class PlayerBarsVisibilityTest {
 
     @Test
     fun `首次缓冲切过集后不再显示顶底栏`() {
+        controls.onGesturePress(true)
+        controls.onGesturePress(false)
         controls.toggle()
         val switched = switchedSinceOpen(switching = true, alreadySwitched = false)
         val firstBuffering = isFirstBuffering(phase = PlayerScreenPhase.Loading, switchedSinceOpen = switched)
@@ -68,6 +76,8 @@ class PlayerBarsVisibilityTest {
 
     @Test
     fun `开始过切集后即使切集已结束也不再按首载显示顶底栏`() {
+        controls.onGesturePress(true)
+        controls.onGesturePress(false)
         controls.toggle()
         val switched = switchedSinceOpen(switching = false, alreadySwitched = true)
         assertTrue(switched)
