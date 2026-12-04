@@ -179,6 +179,9 @@ class PlaybackController(
     private var carrierLaidOutWidth = 0
     private var carrierLaidOutHeight = 0
 
+    /** 打开交接之前的目标比例：交接期间不拿它当新目标的比例，取消交接时原样恢复。 */
+    private var handoverTargetAspectRatio: Double? = null
+
     /**
      * 当前加载代际：目标、令牌、出声归属、屏上画面与就绪证据都只由它持有。
      *
@@ -572,6 +575,9 @@ class PlaybackController(
         switchFramePending = false
         switchPlaybackStarted = false
         syncAudioMute()
+        // 旧目标的比例不再属于屏上画面：新目标上报比例之前，矩形按未知处理；取消交接时原样恢复。
+        handoverTargetAspectRatio = _videoAspectRatio.value
+        _videoAspectRatio.value = null
         settlePresentation()
     }
 
@@ -590,6 +596,8 @@ class PlaybackController(
         }
         current.restoreHandover(snapshot)
         syncAudioMute()
+        // 交接期间没有新目标的比例：回到交接前的画面，比例也回到交接前那一个。
+        _videoAspectRatio.value = handoverTargetAspectRatio
         settlePresentation()
         // 屏上确实没有帧时（交接前就没有画面）按播放态回前台的路径等新帧。
         if (screenFrame == ScreenFrame.None && foreground && rendersPicture) {
@@ -1109,6 +1117,8 @@ class PlaybackController(
             quietBlack = handover || !foreground,
         )
         syncAudioMute()
+        // 切集起点没有目标比例：目标上报之前，黑底期间的矩形不沿用原片比例。
+        _videoAspectRatio.value = null
         // 手动切集完成即自动播放，即使切集前处于暂停；失败恢复会重新置为暂停。
         // 只在首次切集清除，切集中再前移目标时保留用户之后的暂停意图。
         paused = false
@@ -2549,6 +2559,8 @@ class PlaybackController(
             holdBlack = keepBlack,
         )
         syncAudioMute()
+        // 恢复原片：屏上旧画面还在就沿用它的比例；目标帧已接管时原片比例要等这次加载上报。
+        _videoAspectRatio.value = restoreAspect
         restoreOriginBaseState() ?: return
         // 回退状态刚把「看过一遍」清掉：片尾恢复仍要按片尾记，退出时不再写回片尾附近的进度。
         watchedToEnd = restoreAtEndOfEpisode

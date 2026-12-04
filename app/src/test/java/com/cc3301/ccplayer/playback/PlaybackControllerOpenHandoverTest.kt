@@ -219,6 +219,8 @@ class PlaybackControllerOpenHandoverTest {
 
         assertEquals(listOf(true, false), engine.muteCalls)
 
+        // 切集接管后是一次新的加载：比例按它自己的尺寸上报来，不沿用交接前的那个。
+        engine.reportVideoSizeChanged(1920, 1080)
         engine.reportMediaLoaded()
 
         assertEquals(PlaybackState.Playing, controller.state.value)

@@ -63,14 +63,15 @@ class PlaybackControllerVideoSizeTest {
     }
 
     @Test
-    fun `switching media keeps the last aspect ratio until the new size arrives`() {
+    fun `switching media drops the last aspect ratio until the new size arrives`() {
         open("ep1.mkv", "ep2.mkv")
         engine.reportVideoSizeChanged(1920, 1080)
         engine.reportMediaLoaded()
 
         controller.next()
 
-        assertEquals(1920.0 / 1080.0, controller.videoAspectRatio.value!!, TOLERANCE)
+        // 切集起点没有目标比例：新目标上报自己的尺寸之前，不拿上一个目标的比例顶替。
+        assertNull(controller.videoAspectRatio.value)
     }
 
     @Test
@@ -100,14 +101,16 @@ class PlaybackControllerVideoSizeTest {
         engine.reportFramePresented()
 
         controller.next()
-        engine.reportMediaLoaded()
 
-        // 切集期间引擎一次比例都没上报：视频区沿用上一个已知比例。
+        // 切集期间屏上还是原片画面：视频区按原片比例，目标比例到了也不提前换。
         assertEquals(1920.0 / 1080.0, controller.picturePlacement.value.aspectRatio!!, TOLERANCE)
 
         engine.reportVideoSizeChanged(1080, 1920)
+        assertEquals(1920.0 / 1080.0, controller.picturePlacement.value.aspectRatio!!, TOLERANCE)
 
-        // 切集结束后新上报照常生效，不会被永久锁在旧比例。
+        engine.reportMediaLoaded()
+
+        // 目标首帧真的上屏：新上报照常生效，不会被永久锁在旧比例。
         assertEquals(0.5625, controller.picturePlacement.value.aspectRatio!!, TOLERANCE)
     }
 

@@ -80,14 +80,14 @@ class PlaybackControllerPresentedFrameTest {
         engine.reportVideoSizeChanged(1920, 1080)
         engine.reportMediaLoaded()
 
-        // 帧已进纹理，视图还停在上一个会话的矩形上：这时撤黑会露出一帧拉伸的画面。
-        controller.onPicturePresented(1280, 720)
+        // 帧已进纹理，视图还是铺满容器的旧矩形：这时撤黑会露出一帧拉伸的画面。
+        controller.onPicturePresented(1600, 2560)
 
         assertFalse(controller.picturePlacement.value.showsPicture)
         assertTrue(controller.picturePlacement.value.blackLayer)
 
-        // 布局跟上摆放矩形：同一个帧的回报这一次放行。
-        controller.onPicturePresented(1600, 2560)
+        // 布局跟上摆放矩形（16:9 视频在 1600×2560 容器里的内接矩形）：同一个帧的回报这一次放行。
+        controller.onPicturePresented(1600, 900)
 
         assertTrue(controller.picturePlacement.value.showsPicture)
         assertFalse(controller.picturePlacement.value.blackLayer)

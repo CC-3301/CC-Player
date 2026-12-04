@@ -63,7 +63,7 @@ data class PicturePlacement(
     val containerHeight: Float = 0f,
     /** 屏上有没有可显示的画面。 */
     val showsPicture: Boolean = false,
-    /** 屏上那一帧该用的比例；未知为 null。 */
+    /** 该显示的那一帧该用的比例：有画面时是那一帧的比例，还没有画面时是目标比例；都未知为 null。 */
     val aspectRatio: Double? = null,
     /** 是否还在等屏幕方向：进页方向等待的输入事实。 */
     val orientationPending: Boolean = false,

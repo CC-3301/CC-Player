@@ -34,8 +34,9 @@ internal data class SurfacePresentation(
  *
  * [holdBlack] 是控制层已经判定好的显式事实（片尾黑底、无帧兜底），这里不再跨阶段现算。
  *
- * 比例随屏上那一帧取：原片画面用切集起点的原片比例（未知就是未知，不回退读引擎当前值，
- * 否则会被新文件上报的比例带偏），当前画面用引擎上报的比例，没有帧时没有比例。
+ * 比例按「该显示的那一帧」取：屏上有帧时用那一帧的比例——原片画面用切集起点的原片比例
+ * （未知就是未知，不回退读引擎当前值，否则会被新文件上报的比例带偏），当前画面用引擎上报的比例；
+ * 还没有画面时用目标比例，黑底盖着先把矩形放对，撤黑时几何不跳；目标比例未知才没有比例、铺满容器。
  */
 internal fun deriveSurfacePresentation(
     screenFrame: ScreenFrame,
@@ -53,7 +54,8 @@ internal fun deriveSurfacePresentation(
     val aspectRatio = when (screenFrame) {
         ScreenFrame.Target -> targetAspectRatio
         ScreenFrame.Origin -> originAspectRatio
-        ScreenFrame.None -> null
+        // 还没有画面：黑底盖着按目标比例把矩形先放对，撤黑那一帧不出现版式跳变。
+        ScreenFrame.None -> targetAspectRatio
     }
     return SurfacePresentation(
         showsPicture = showsPicture,
