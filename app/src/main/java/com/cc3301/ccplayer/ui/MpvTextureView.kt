@@ -34,14 +34,14 @@ class MpvTextureView(context: Context, attrs: AttributeSet? = null) :
         surfaceTextureListener = this
     }
 
-    /** 屏上不再有可显示的画面（撤帧、换目标、后台切集）：作废纹理里那一帧。 */
+    /** 屏上不再有可显示的画面（撤帧、换目标、后台切集）或播放核心重设视口：作废纹理里那一帧。 */
     fun discardFrame() {
         facts.discardFrame()
     }
 
     override fun onSurfaceTextureAvailable(surfaceTexture: SurfaceTexture, width: Int, height: Int) {
         // 新建的纹理里还没有帧：挂上后要等下一帧。
-        facts.textureReplaced()
+        facts.discardFrame()
         callback?.onSurfaceReady(surfaceOf(surfaceTexture))
     }
 
@@ -91,7 +91,7 @@ class MpvTextureView(context: Context, attrs: AttributeSet? = null) :
 
     override fun onSurfaceTextureDestroyed(surfaceTexture: SurfaceTexture): Boolean {
         // 纹理销毁：纹理里的帧不再算数，重建后由纹理可用那一次等下一帧。
-        facts.textureReplaced()
+        facts.discardFrame()
         callback?.onSurfaceReleased()
         // 分离是异步投递到视频输出线程的，这里不等它跑完：等会阻塞界面线程数百毫秒。
         // libmpv 在 attachSurface 时自己持有窗口引用，归还这层包装不会提前释放底层窗口，

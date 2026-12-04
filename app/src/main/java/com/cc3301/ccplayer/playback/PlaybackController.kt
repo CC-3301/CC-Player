@@ -160,7 +160,7 @@ class PlaybackController(
     private val _quietBlack = MutableStateFlow(false)
     val quietBlack: StateFlow<Boolean> = _quietBlack.asStateFlow()
     /**
-     * 载体已有帧的作废事实：屏上没有可显示的画面时递增，界面转给画面载体。
+     * 载体已有帧的作废事实：屏上没有可显示的画面、播放核心重设视口时递增，界面转给画面载体。
      * 载体收到后纹理里那一帧不再算数，要等下一帧才可能重新成立「画面已就位」。
      */
     private val _frameDiscards = MutableStateFlow(0L)
@@ -2192,6 +2192,8 @@ class PlaybackController(
     /**
      * 以同一目标重发加载：不换索引、不改暂停意图、不重置进度。
      * 重发前丢弃在途加载代际，否则旧代的加载完成会被配给旧令牌而丢弃，重试等于没做。
+     *
+     * 三个分支都走 [PlaybackEngine.start]，按新目标重发：视口下发额度复位，几何等本次重配读到尺寸后再判。
      */
     private fun reloadTarget(media: MediaFile, phase: LoadPhase) {
         engine.discardInFlightLoads()
@@ -2945,6 +2947,19 @@ class PlaybackController(
         scope.launch { progressStore.save(record) }
     }
 
+    /**
+     * 播放核心重设视口：屏上已有的帧按旧几何渲染，不再算撤黑判据。
+     * 只作废撤黑判据，不改黑底与屏上呈现。
+     */
+    override fun onViewportGeometrySet(loadToken: Int) {
+        if (!active) return
+        val current = generation ?: return
+        if (!current.accepts(loadToken, null)) return
+        // 比例晚于帧到达时记下的那次确认属于重设之前那一帧，一并作废。
+        carrierFrameAwaitingAspect = false
+        _frameDiscards.value += 1
+    }
+
     override fun onVideoSizeChanged(width: Int, height: Int, loadToken: Int) {
         if (!active || width <= 0 || height <= 0) return
         // 尺寸属于当前代际自己的目标：打开交接与换目标期间旧目标迟到的上报不采纳，
@@ -3027,6 +3042,10 @@ class PlaybackController(
 
         override fun onPositionChanged(positionMillis: Long, durationMillis: Long) {
             scope.launch { target.onPositionChanged(positionMillis, durationMillis) }
+        }
+
+        override fun onViewportGeometrySet(loadToken: Int) {
+            scope.launch { target.onViewportGeometrySet(loadToken) }
         }
 
         override fun onVideoSizeChanged(width: Int, height: Int, loadToken: Int) {

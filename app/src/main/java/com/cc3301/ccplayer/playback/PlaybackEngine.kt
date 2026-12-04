@@ -181,6 +181,14 @@ interface PlaybackEngine {
         fun onPositionChanged(positionMillis: Long, durationMillis: Long)
 
         /**
+         * 视口几何即将重设：屏上已有的帧按旧几何渲染，不再算作撤黑判据（ADR-0058）。
+         * 播放核心随后把新几何写进 `android-surface-size`；这条通知排在尺寸上报之前，
+         * 控制层不能拿重设之前那一帧在尺寸到达时撤黑。
+         * [loadToken] 标识产生这次下发的加载。
+         */
+        fun onViewportGeometrySet(loadToken: Int)
+
+        /**
          * 视频显示尺寸：在视频输出重配后读到的 `video-out-params/dw`、`dh`，已核对归属当前加载；
          * 宽高比按这对像素值推算。
          * [loadToken] 标识产生它的加载，控制层据此丢弃旧目标迟到的尺寸，不拿旧比例重判定方向。
