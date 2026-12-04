@@ -114,8 +114,8 @@ class PlaybackControllerPictureGeometryTest {
         )
         controller.openPlaylistForTest(TEST_ENTRY_GENERATION, files, files.first())
         controller.onPicturePlacementFacts(CONTAINER_WIDTH, CONTAINER_HEIGHT, orientationPending = false)
-        engine.reportMediaLoaded()
         engine.reportVideoSizeChanged(1920, 1080)
+        engine.reportMediaLoaded()
         return controller
     }
 

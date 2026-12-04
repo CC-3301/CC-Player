@@ -507,6 +507,7 @@ class PlaybackControllerBackgroundTest {
             MediaFile(name = "ep2.mkv", location = "root/ep2.mkv"),
         )
         controller.openPlaylistForTest(TEST_ENTRY_GENERATION, files, files.first())
+        engine.reportVideoSizeChanged(1920, 1080)
         engine.reportMediaLoaded()
         return controller
     }
