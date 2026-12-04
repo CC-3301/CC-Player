@@ -260,16 +260,6 @@ class PlaybackController(
     private val _videoAspectRatio = MutableStateFlow<Double?>(null)
     val videoAspectRatio: StateFlow<Double?> = _videoAspectRatio.asStateFlow()
 
-    /**
-     * 视频显示尺寸：画面载体的缓冲按它分配；未知时为 null。
-     *
-     * 播放核心视口由引擎自己按同一份事实下发，这里只把上报的尺寸转给界面；
-     * 画面载体的缓冲钉住回报也只转给引擎，不做判断。
-     * 只由引擎上报的显示尺寸写入，容器尺寸变化不影响它。
-     */
-    private val _videoDisplaySize = MutableStateFlow<VideoDisplaySize?>(null)
-    val videoDisplaySize: StateFlow<VideoDisplaySize?> = _videoDisplaySize.asStateFlow()
-
     /** 切集起点屏幕上的原片比例；原片画面还在时视频区按它绘制。 */
     private val originAspectRatio: Double?
         get() = generation?.originAspectRatio
@@ -614,7 +604,6 @@ class PlaybackController(
         _decodeMode.value = DecodeMode.Hardware
         _loopMode.value = LoopMode.Sequential
         _videoAspectRatio.value = null
-        _videoDisplaySize.value = null
         _subtitleTracks.value = emptyList()
         _externalSubtitles.value = emptyList()
         _subtitleSelection.value = SubtitleSelection.Off
@@ -835,14 +824,9 @@ class PlaybackController(
         evaluateDeferredReady()
     }
 
-    /** 画面载体回报缓冲已按 [size] 钉住，为空表示纹理已销毁：只转给引擎，不下判断。 */
-    fun onBufferPinned(size: VideoDisplaySize?) {
-        engine.onBufferPinned(size)
-    }
-
     /**
-     * 画面载体产出「画面已就位」：缓冲已按视频显示尺寸钉住、纹理在钉住之后收到过至少一帧，
-     * [laidOutWidth]/[laidOutHeight] 是视图此刻的布局宽高。屏上还没有画面时，撤黑只认这一条。
+     * 画面载体产出「画面已就位」：纹理里有帧，[laidOutWidth]/[laidOutHeight] 是视图此刻的布局宽高。
+     * 屏上还没有画面时，撤黑只认这一条。
      *
      * 矩形是否已按当前比例提交由这里用自己的摆放结论判：视图还是旧矩形时就撤黑，会露出一帧
      * 按新几何渲染、按旧几何显示的画面。比例未知的那一帧没有可显示的几何，不算有画面，
@@ -876,8 +860,8 @@ class PlaybackController(
      * 界面喂入画面摆放的输入事实：视频区容器尺寸（像素）与是否还在等屏幕方向。
      *
      * 容器尺寸变化当场提交几何，视图矩形换成新容器的内接矩形；界面每次重组都上报当前事实，
-     * 事实没变不重排提交。播放核心视口固定为视频显示尺寸、画面载体缓冲也钉在视频尺寸，
-     * 容器几何变化不让播放核心重解，因此不等帧，也不要一次重绘；缩放由画面载体采样完成。
+     * 事实没变不重排提交。播放核心视口固定为视频显示尺寸，容器几何变化不让播放核心重解，
+     * 因此不等帧，也不要一次重绘；缩放由画面载体采样完成。
      */
     fun onPicturePlacementFacts(containerWidth: Int, containerHeight: Int, orientationPending: Boolean) {
         val current = _picturePlacement.value
@@ -1335,7 +1319,6 @@ class PlaybackController(
         _decodeMode.value = DecodeMode.Hardware
         _loopMode.value = LoopMode.Sequential
         _videoAspectRatio.value = null
-        _videoDisplaySize.value = null
         _subtitleTracks.value = emptyList()
         _externalSubtitles.value = emptyList()
         _subtitleSelection.value = SubtitleSelection.Off
@@ -2969,7 +2952,6 @@ class PlaybackController(
         val current = generation ?: return
         if (!current.accepts(loadToken, null)) return
         val size = VideoDisplaySize(width, height)
-        _videoDisplaySize.value = size
         _videoAspectRatio.value = size.aspectRatio
         // 帧早于比例到达：摆放按这个比例重新派生之后，矩形已提交才采纳，不等下一帧（暂停态没有新帧）。
         // 矩形还没跟上就等载体下一次回报布局，那一次同样不要求出新帧。

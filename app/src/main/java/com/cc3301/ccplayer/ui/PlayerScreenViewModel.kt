@@ -14,7 +14,6 @@ import com.cc3301.ccplayer.playback.PlaybackProgress
 import com.cc3301.ccplayer.playback.PicturePlacement
 import com.cc3301.ccplayer.playback.PlaybackState
 import com.cc3301.ccplayer.playback.SeekSettlement
-import com.cc3301.ccplayer.playback.VideoDisplaySize
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -42,7 +41,6 @@ class PlayerScreenViewModel : ViewModel() {
     private var picturePlacementValue by mutableStateOf(PicturePlacement())
     private var quietBlackValue by mutableStateOf(false)
     private var targetHasVideoValue by mutableStateOf(true)
-    private var videoDisplaySizeValue by mutableStateOf<VideoDisplaySize?>(null)
     private var frameDiscardsValue by mutableStateOf(0L)
     private var menuFacts by mutableStateOf(PlayerMenuFacts())
     private var contentState by mutableStateOf(PlayerScreenContent())
@@ -76,9 +74,6 @@ class PlayerScreenViewModel : ViewModel() {
 
     /** 当前加载目标有没有视频轨：没有视频轨的条目按屏幕方向档处理。 */
     val targetHasVideo: Boolean get() = targetHasVideoValue
-
-    /** 视频显示尺寸：画面载体的缓冲按它分配；未知时为 null。 */
-    val videoDisplaySize: VideoDisplaySize? get() = videoDisplaySizeValue
 
     /** 载体已有帧的作废次数：屏上没有可显示画面时递增，界面据此让载体忘掉已有帧。 */
     val frameDiscards: Long get() = frameDiscardsValue
@@ -127,7 +122,6 @@ class PlayerScreenViewModel : ViewModel() {
             launch { controller.picturePlacement.collect { value -> picturePlacementValue = value } }
             launch { controller.quietBlack.collect { value -> quietBlackValue = value } }
             launch { controller.targetHasVideo.collect { value -> targetHasVideoValue = value } }
-            launch { controller.videoDisplaySize.collect { value -> videoDisplaySizeValue = value } }
             launch { controller.frameDiscards.collect { value -> frameDiscardsValue = value } }
             launch {
                 controller.subtitleTracks.collect { value ->
@@ -156,7 +150,6 @@ class PlayerScreenViewModel : ViewModel() {
         picturePlacementValue = PicturePlacement()
         quietBlackValue = false
         targetHasVideoValue = true
-        videoDisplaySizeValue = null
         frameDiscardsValue = 0
         menuFacts = PlayerMenuFacts()
         contentState = PlayerScreenContent()
@@ -225,7 +218,6 @@ class PlayerScreenViewModel : ViewModel() {
         picturePlacementValue = controller.picturePlacement.value
         quietBlackValue = controller.quietBlack.value
         targetHasVideoValue = controller.targetHasVideo.value
-        videoDisplaySizeValue = controller.videoDisplaySize.value
         frameDiscardsValue = controller.frameDiscards.value
         menuFacts = menuFacts.copy(
             decodeMode = controller.decodeMode.value,
