@@ -1,5 +1,7 @@
 package com.cc3301.ccplayer.playback
 
+import kotlin.math.roundToInt
+
 /** 视频显示尺寸：已按旋转元数据校正的宽高（`dwidth`/`dheight`）。 */
 data class VideoDisplaySize(val width: Int, val height: Int) {
     val aspectRatio: Double get() = width.toDouble() / height
@@ -43,14 +45,18 @@ internal class VideoViewport {
     }
 
     /**
-     * 与帧尺寸一致的缓存尺寸：等于 `(width, height)` 或宽高互换（旋转片源）才算一致。
-     * 帧尺寸未知或对不上返回 null，调用方不补报。
+     * 与画面参数一致的缓存尺寸：帧宽乘像素宽高比换算成显示宽后与缓存相等（允许宽高互换）才给；
+     * 像素宽高比未知时直接给缓存，宁可多一次重钉也不能死黑。
      */
-    fun sizeMatchingFrame(frameWidth: Int, frameHeight: Int): VideoDisplaySize? {
-        if (frameWidth <= 0 || frameHeight <= 0) return null
+    fun sizeMatchingFrame(frameWidth: Int?, frameHeight: Int?, pixelAspectRatio: Double?): VideoDisplaySize? {
         val current = size ?: return null
-        val sameOrder = current.width == frameWidth && current.height == frameHeight
-        val swapped = current.width == frameHeight && current.height == frameWidth
+        val ratio = pixelAspectRatio?.takeIf { it > 0 && it.isFinite() } ?: return current
+        val width = frameWidth ?: return null
+        val height = frameHeight ?: return null
+        if (width <= 0 || height <= 0) return null
+        val displayWidth = (width * ratio).roundToInt()
+        val sameOrder = current.width == displayWidth && current.height == height
+        val swapped = current.width == height && current.height == displayWidth
         return current.takeIf { sameOrder || swapped }
     }
 
