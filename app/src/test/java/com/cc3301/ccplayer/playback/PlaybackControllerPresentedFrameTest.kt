@@ -144,7 +144,7 @@ class PlaybackControllerPresentedFrameTest {
     }
 
     @Test
-    fun `比例晚于帧到达时，比例一到就采纳画面`() = runTest {
+    fun `没有重设几何时，比例一到就采纳已确认的帧`() = runTest {
         val controller = controller()
         open(controller, "a.mkv")
         engine.reportMediaLoaded()
@@ -155,7 +155,51 @@ class PlaybackControllerPresentedFrameTest {
 
         engine.reportVideoSizeChanged(1920, 1080)
 
-        // 不等下一帧：比例到达即采纳（暂停态没有新帧也不会一直黑着）。
+        // 本目标没有重设几何（比例与已下发几何相同）：不等下一帧，比例到达即采纳。
+        assertTrue(controller.picturePlacement.value.showsPicture)
+        assertFalse(controller.picturePlacement.value.blackLayer)
+    }
+
+    @Test
+    fun `同比例换目标不重设几何，新帧到了就撤黑`() = runTest {
+        val controller = playingController()
+        engine.presentAsLaidOut(controller)
+        assertTrue(controller.picturePlacement.value.showsPicture)
+        // 切到同比例（16:9）不同分辨率的下一集。
+        controller.next()
+        engine.reportMediaLoaded()
+        val discards = controller.frameDiscards.value
+        // 播放核心判比例相同、不重设几何：不发几何设定通知，只报尺寸。
+        engine.reportVideoReconfigured(1280, 720, geometrySet = false)
+        assertEquals(discards, controller.frameDiscards.value)
+        engine.presentAsLaidOut(controller)
+        assertTrue(controller.picturePlacement.value.showsPicture)
+        assertFalse(controller.picturePlacement.value.blackLayer)
+        assertEquals(1280.0 / 720.0, controller.picturePlacement.value.aspectRatio!!, 0.0001)
+    }
+    @Test
+    fun `视口重设作废重设之前到达的帧`() = runTest {
+        val controller = controller()
+        open(controller, "a.mkv")
+        engine.reportMediaLoaded()
+
+        // 首帧按窗口默认几何先到：比例还没到，先记下。
+        engine.presentAsLaidOut(controller)
+        val discards = controller.frameDiscards.value
+        assertFalse(controller.picturePlacement.value.showsPicture)
+
+        // 播放核心写入视口：重设之前那一帧不再算撤黑判据，黑底状态不变。
+        controller.onViewportGeometrySet(engine.currentLoadToken)
+        assertTrue(controller.frameDiscards.value > discards)
+        assertTrue(controller.picturePlacement.value.blackLayer)
+
+        // 比例到达也不采纳重设之前那一帧。
+        engine.reportVideoSizeChanged(1920, 1080)
+        assertFalse(controller.picturePlacement.value.showsPicture)
+        assertTrue(controller.picturePlacement.value.blackLayer)
+
+        // 几何设定之后到达的帧才让「画面已就位」成立。
+        engine.presentAsLaidOut(controller)
         assertTrue(controller.picturePlacement.value.showsPicture)
         assertFalse(controller.picturePlacement.value.blackLayer)
     }
@@ -185,21 +229,23 @@ class PlaybackControllerPresentedFrameTest {
     }
 
     @Test
-    fun `换目标后加载完成补报同尺寸，比例回来才采纳画面`() = runTest {
+    fun `换目标后尺寸到达，载体确认帧才撤黑`() = runTest {
         val controller = playingController()
 
-        // 换到第二个目标：控制层清空尺寸与比例，屏上铺黑等新帧。
+        // 换到第二个目标：控制层清空比例，屏上铺黑等新帧。
         open(controller, "c.mkv")
-        assertNull(controller.videoDisplaySize.value)
         assertNull(controller.picturePlacement.value.aspectRatio)
 
-        // 播放核心预载过这个文件、属性不会再变化：加载完成时按当前尺寸补报一次。
-        engine.reportFileLoaded(videoDisplaySize = VideoDisplaySize(1920, 1080))
+        // 视频输出重配后读到新目标的尺寸：比例回来，但屏上还没有帧。
+        engine.reportVideoSizeChanged(1920, 1080)
 
         assertEquals(1920.0 / 1080.0, controller.videoAspectRatio.value!!, 0.0001)
+        assertFalse(controller.picturePlacement.value.showsPicture)
 
-        // 比例回来之后，载体在新尺寸下确认帧才撤黑。
+        engine.reportFileLoaded()
         engine.presentAsLaidOut(controller)
+
+        // 载体确认帧之后才撤黑。
         assertTrue(controller.picturePlacement.value.showsPicture)
         assertFalse(controller.picturePlacement.value.blackLayer)
     }

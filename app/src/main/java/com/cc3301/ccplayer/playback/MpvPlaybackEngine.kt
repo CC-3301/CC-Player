@@ -122,23 +122,8 @@ class MpvPlaybackEngine(
     @Volatile
     private var durationSeconds = 0.0
 
-    /** 播放核心视口：只存视频显示尺寸这一份事实，成对发布。 */
+    /** 播放核心视口：当前视频显示尺寸、本目标尺寸是否已到与已下发几何。 */
     private val viewport = VideoViewport()
-    /** 加载完成补报被跳过时的兜底：到期仍没有尺寸上报就按当时缓存补报一次。 */
-    private val loadedSizeFallback = LoadedSizeFallback(
-        schedule = { delayMillis, task ->
-            synchronized(seekTimeoutLock) {
-                if (!released) seekTimeoutExecutor.schedule(task, delayMillis, TimeUnit.MILLISECONDS)
-            }
-        },
-        onVideoOutput = ::postVideoOutput,
-        cachedSize = { viewport.size },
-        report = ::reportSize,
-    )
-
-    /** 画面载体回报的缓冲钉住尺寸；与视口不一致时不发视口。 */
-    @Volatile
-    private var pinnedBufferSize: VideoDisplaySize? = null
 
     /** seek 归属状态始终维护；开关只决定是否读属性与拼日志。 */
     private val seekDiagnostics = MpvSeekDiagnostics(
@@ -177,9 +162,6 @@ class MpvPlaybackEngine(
         MPVLib.observeProperty(PAUSE_PROPERTY, MPVLib.MpvFormat.MPV_FORMAT_FLAG)
         MPVLib.observeProperty(TIME_POS_PROPERTY, MPVLib.MpvFormat.MPV_FORMAT_DOUBLE)
         MPVLib.observeProperty(DURATION_PROPERTY, MPVLib.MpvFormat.MPV_FORMAT_DOUBLE)
-        // 视口按显示尺寸解析：带旋转元数据的片源，width/height 是存储尺寸。
-        MPVLib.observeProperty(DWIDTH_PROPERTY, MPVLib.MpvFormat.MPV_FORMAT_INT64)
-        MPVLib.observeProperty(DHEIGHT_PROPERTY, MPVLib.MpvFormat.MPV_FORMAT_INT64)
         MPVLib.observeProperty(EOF_REACHED_PROPERTY, MPVLib.MpvFormat.MPV_FORMAT_FLAG)
         // 音频输出链变化常驻观测：切后台听感异常时靠它判断是否重建过 AO。
         MPVLib.observeProperty(AO_PROPERTY, MPVLib.MpvFormat.MPV_FORMAT_STRING)
@@ -193,6 +175,8 @@ class MpvPlaybackEngine(
     override fun start(url: String, paused: Boolean, startPositionMillis: Long): Int {
         discardRefreshSeek()
         val spec = loadCoordinator.start(url)
+        // 新目标开始：视口下发判定复位，尺寸等本次重配后主动读；比例与已下发几何相同的沿用旧几何。
+        viewport.beginSession()
         // 成功打开前的日志也要归到本次加载；START_FILE 会清掉这之前混入的上一轮排队日志。
         errorLog.onStartLoad(spec.token)
         positionSeconds = 0.0
@@ -437,18 +421,9 @@ class MpvPlaybackEngine(
         MPVLib.attachSurface(surface)
         surfaceMounted = true
         // 挂载顺序：attachSurface → android-surface-size → force-window。
-        // 视口只在缓冲已按视频尺寸钉住时下发；未钉住时留到回报后补写。
-        writePlaybackViewport()
+        // 尺寸已知就写一次；未知时留到本次重配读到尺寸那一次。
+        viewport.onSurfaceMounted()?.let(::writePlaybackViewport)
         return true
-    }
-
-    /**
-     * 画面载体回报缓冲已按该尺寸钉住，为空表示纹理已销毁：与当前视口一致时补写视口。
-     * 未挂载时只记下事实，挂载那一步按它判；钉住事实只由画面载体发布，这里不自行清空。
-     */
-    override fun onBufferPinned(size: VideoDisplaySize?) {
-        pinnedBufferSize = size
-        postPlaybackViewport()
     }
 
     /**
@@ -621,28 +596,23 @@ class MpvPlaybackEngine(
 
     /**
      * 把播放核心视口写进窗口尺寸：只取视频显示尺寸这份事实，与容器尺寸无关。
-     *
-     * 前提是画面载体已把缓冲按同一尺寸钉住：缓冲还是别的尺寸时写过去，播放核心就会按视频尺寸
-     * 渲染到别的缓冲上。挂载与显示尺寸到达都按这条判，未钉住时留到回报后补写。
      * 写的是视口选项、不碰 Surface 句柄，属性访问可跨线程，因此不改变 ADR-0019 的挂载与分离投递顺序。
      */
-    private fun writePlaybackViewport() {
+    private fun writePlaybackViewport(size: VideoDisplaySize) {
         if (released) return
-        val size = viewport.size ?: return
-        if (!viewport.isPinnedAt(pinnedBufferSize)) return
-        MPVLib.setPropertyString("android-surface-size", "${size.width}x${size.height}")
+        MPVLib.setPropertyString(ANDROID_SURFACE_SIZE_PROPERTY, "${size.width}x${size.height}")
     }
 
     /**
-     * 视口补写：显示尺寸到达或缓冲钉住回报时投递到视频输出线程，已挂载才写。
+     * 尺寸到达时的视口下发：投递到视频输出线程，已挂载才写。
      *
      * 属性设置与挂载、分离同在视频输出线程上按投递顺序执行，不插入分离序列：
-     * 排队落在分离之后时只更新下一次挂载要用的视口值，下一次挂载会按当时的事实重下一遍。
+     * 排队落在分离之后时跳过，下一次挂载会按当时的尺寸重下一遍。
      */
-    private fun postPlaybackViewport() {
+    private fun postPlaybackViewport(size: VideoDisplaySize) {
         postVideoOutput {
             if (!surfaceMounted) return@postVideoOutput
-            writePlaybackViewport()
+            writePlaybackViewport(size)
         }
     }
 
@@ -757,6 +727,8 @@ class MpvPlaybackEngine(
             // 它可能早于首帧上屏，控制层要等位置真正前进后才算就绪。
             MPVLib.MpvEvent.MPV_EVENT_VIDEO_RECONFIG -> {
                 listener?.onLoadActivity(LoadActivity.VideoReconfig, loadCoordinator.currentLoadedToken())
+                // 重配之后读本轮配置的结果：等属性变化通知会漏掉「属性没再变」的那一次。
+                readVideoDisplaySize()
                 // 刷新的重配不是新的就绪信号：不占 ready 去重序号，等它的 PLAYBACK_RESTART 补报帧。
                 if (
                     !loadCoordinator.isRefreshSeekCurrent() &&
@@ -809,33 +781,33 @@ class MpvPlaybackEngine(
         listener?.onLoadActivity(LoadActivity.FileLoaded, spec.token)
         hasVideoTrack = trackIndexes().any { trackPropertyString(it, TYPE_ENTRY) == VIDEO_TRACK_TYPE }
         listener?.onMediaLoaded(spec.url, spec.token, hasVideoTrack)
-        // 有视频轨的文件加载完成即补报一次尺寸：属性没再变化（同一文件已预载过）时，
-        // 当前显示尺寸也要归属于这次加载；补报被跳过时起一次兜底，不能因此永远没有尺寸。
-        if (hasVideoTrack && !reportLoadedSize(spec.token)) loadedSizeFallback.arm(spec.token)
         // 纯音频没有首帧可等；有视频时等 VIDEO_RECONFIG 或 PLAYBACK_RESTART。
         if (!hasVideoTrack) reportReady()
     }
 
-    /** 加载完成补报：画面参数换算的尺寸与缓存一致才上报；像素宽高比读不到时直接补报缓存。 */
-    private fun reportLoadedSize(loadToken: Int): Boolean {
-        val size = viewport.sizeMatchingFrame(
-            frameWidth = readMpvProperty { MPVLib.getPropertyInt(WIDTH_PROPERTY) },
-            frameHeight = readMpvProperty { MPVLib.getPropertyInt(HEIGHT_PROPERTY) },
-            pixelAspectRatio = readMpvProperty { MPVLib.getPropertyDouble(PIXEL_ASPECT_RATIO_PROPERTY) },
-        ) ?: return false
-        reportSize(size, loadToken)
-        return true
-    }
-
-    /** 按当前视口尺寸上报一次，归属 [loadToken]；还没有完整的视频显示尺寸时不上报。 */
-    private fun reportVideoSize(loadToken: Int) {
-        val size = viewport.size ?: return
-        reportSize(size, loadToken)
-    }
-    /** 上报一次显示尺寸；兜底据此判断本次加载是否已有过上报。 */
-    private fun reportSize(size: VideoDisplaySize, loadToken: Int) {
-        loadedSizeFallback.onSizeReported(loadToken)
-        listener?.onVideoSizeChanged(size.width, size.height, loadToken)
+    /**
+     * 视频输出重配后读一次显示尺寸，归属本次加载。
+     *
+     * mpv 当前文件标识与本次加载目标不一致时丢弃：预载或上一部片迟到的重配不能改写当前尺寸。
+     * 同一目标只在第一次读到尺寸时判定要不要下发几何：比例与已下发几何相同的沿用旧几何，
+     * 不同才重设；播放中再变化只记录。要重设时先作废重设之前到达的帧。
+     */
+    private fun readVideoDisplaySize() {
+        val target = loadCoordinator.currentTarget() ?: return
+        val width = readMpvProperty { MPVLib.getPropertyInt(DWIDTH_PROPERTY) } ?: return
+        val height = readMpvProperty { MPVLib.getPropertyInt(DHEIGHT_PROPERTY) } ?: return
+        val read = viewport.onVideoReconfigured(
+            path = readMpvProperty { MPVLib.getPropertyString(PATH_PROPERTY) },
+            target = target.url,
+            width = width,
+            height = height,
+        ) ?: return
+        if (read.issueViewport) {
+            // 先作废重设之前到达的帧，再上报尺寸：控制层不能拿旧几何下那一帧在尺寸到达时撤黑。
+            listener?.onViewportGeometrySet(target.token)
+        }
+        listener?.onVideoSizeChanged(read.size.width, read.size.height, target.token)
+        if (read.issueViewport) postPlaybackViewport(read.size)
     }
 
     private fun isPaused(): Boolean = MPVLib.getPropertyBoolean(PAUSE_PROPERTY) == true
@@ -959,20 +931,7 @@ class MpvPlaybackEngine(
 
     override fun eventProperty(property: String) = Unit
 
-    override fun eventProperty(property: String, value: Long) {
-        val changed = when (property) {
-            DWIDTH_PROPERTY -> viewport.onDisplayWidth(value.toInt())
-            DHEIGHT_PROPERTY -> viewport.onDisplayHeight(value.toInt())
-            else -> return
-        }
-        // 视口只按显示尺寸发布：成对变化就投递一次；缓冲还没钉到这份尺寸就等回报后补写。
-        if (changed != null) postPlaybackViewport()
-        // 加载归属只决定要不要上报比例：尺寸缺归属时视口事实照样成立。
-        // 尺寸属于产生它的那次加载：在途加载优先，其次才是已打开的文件。
-        // 没有加载归属的尺寸不上报，旧目标迟到的尺寸不能带偏方向。
-        val token = loadCoordinator.pendingLoadToken() ?: loadCoordinator.currentLoadedToken() ?: return
-        reportVideoSize(token)
-    }
+    override fun eventProperty(property: String, value: Long) = Unit
 
     override fun eventProperty(property: String, value: Double) {
         when (property) {
@@ -1085,11 +1044,12 @@ class MpvPlaybackEngine(
         const val VOLUME_PROPERTY = "volume"
         const val MUTE_PROPERTY = "mute"
         const val AID_PROPERTY = "aid"
-        const val WIDTH_PROPERTY = "width"
-        const val HEIGHT_PROPERTY = "height"
-        const val PIXEL_ASPECT_RATIO_PROPERTY = "video-params/par"
-        const val DWIDTH_PROPERTY = "dwidth"
-        const val DHEIGHT_PROPERTY = "dheight"
+        /** 视频显示尺寸：已按旋转元数据校正的宽高，重配后成对读取。 */
+        const val DWIDTH_PROPERTY = "video-out-params/dw"
+        const val DHEIGHT_PROPERTY = "video-out-params/dh"
+
+        /** 播放核心视口：宿主写给 libmpv 的窗口与缓冲尺寸。 */
+        const val ANDROID_SURFACE_SIZE_PROPERTY = "android-surface-size"
         const val EOF_REACHED_PROPERTY = "eof-reached"
         const val PATH_PROPERTY = "path"
         const val SID_PROPERTY = "sid"
