@@ -42,6 +42,18 @@ internal class VideoViewport {
         return current == pinned
     }
 
+    /**
+     * 与帧尺寸一致的缓存尺寸：等于 `(width, height)` 或宽高互换（旋转片源）才算一致。
+     * 帧尺寸未知或对不上返回 null，调用方不补报。
+     */
+    fun sizeMatchingFrame(frameWidth: Int, frameHeight: Int): VideoDisplaySize? {
+        if (frameWidth <= 0 || frameHeight <= 0) return null
+        val current = size ?: return null
+        val sameOrder = current.width == frameWidth && current.height == frameHeight
+        val swapped = current.width == frameHeight && current.height == frameWidth
+        return current.takeIf { sameOrder || swapped }
+    }
+
     private fun publish(): VideoDisplaySize? {
         val width = displayWidth
         val height = displayHeight
