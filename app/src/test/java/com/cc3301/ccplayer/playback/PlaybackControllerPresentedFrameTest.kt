@@ -74,6 +74,25 @@ class PlaybackControllerPresentedFrameTest {
     }
 
     @Test
+    fun `黑底期间比例到达不作废载体已确认的帧`() = runTest {
+        val controller = controller()
+        open(controller, "a.mkv")
+        engine.reportMediaLoaded()
+
+        // 帧先到、比例还没到：载体那次确认先记下，屏上仍是黑底。
+        engine.presentAsLaidOut(controller)
+        val discards = controller.frameDiscards.value
+        assertFalse(controller.picturePlacement.value.showsPicture)
+
+        // 比例到达：矩形本来就是摆好的那个，没有新布局回报，作废帧与丢确认都会让屏一直黑着。
+        engine.reportVideoSizeChanged(1920, 1080)
+
+        assertEquals(discards, controller.frameDiscards.value)
+        assertTrue(controller.picturePlacement.value.showsPicture)
+        assertFalse(controller.picturePlacement.value.blackLayer)
+    }
+
+    @Test
     fun `视图还是旧矩形时载体确认帧不撤黑`() = runTest {
         val controller = controller()
         open(controller, "a.mkv")
@@ -145,10 +164,12 @@ class PlaybackControllerPresentedFrameTest {
     fun `载体确认作废之后，比例到达不再采纳旧的那一次`() = runTest {
         val controller = controller()
         open(controller, "a.mkv")
+        engine.reportVideoSizeChanged(1920, 1080)
         engine.reportMediaLoaded()
         engine.presentAsLaidOut(controller)
+        assertTrue(controller.picturePlacement.value.showsPicture)
 
-        // 播放态回前台撤帧：载体已有的确认作废。
+        // 播放态回前台撤帧：画面由有变无，载体已有的确认作废。
         controller.setAppInForeground(false)
         controller.setAppInForeground(true)
         assertFalse(controller.picturePlacement.value.showsPicture)
