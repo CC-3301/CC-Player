@@ -161,6 +161,23 @@ class PlaybackControllerPresentedFrameTest {
     }
 
     @Test
+    fun `同比例换目标不重设几何，新帧到了就撤黑`() = runTest {
+        val controller = playingController()
+        engine.presentAsLaidOut(controller)
+        assertTrue(controller.picturePlacement.value.showsPicture)
+        // 切到同比例（16:9）不同分辨率的下一集。
+        controller.next()
+        engine.reportMediaLoaded()
+        val discards = controller.frameDiscards.value
+        // 播放核心判比例相同、不重设几何：不发几何设定通知，只报尺寸。
+        engine.reportVideoReconfigured(1280, 720, geometrySet = false)
+        assertEquals(discards, controller.frameDiscards.value)
+        engine.presentAsLaidOut(controller)
+        assertTrue(controller.picturePlacement.value.showsPicture)
+        assertFalse(controller.picturePlacement.value.blackLayer)
+        assertEquals(1280.0 / 720.0, controller.picturePlacement.value.aspectRatio!!, 0.0001)
+    }
+    @Test
     fun `视口重设作废重设之前到达的帧`() = runTest {
         val controller = controller()
         open(controller, "a.mkv")
