@@ -167,6 +167,12 @@ class PlaybackController(
     val frameDiscards: StateFlow<Long> = _frameDiscards.asStateFlow()
 
     /**
+     * 载体已回报「画面已就位」，但那一刻没有可用比例：帧先到、比例后到。
+     * 记下来等比例到达直接采纳，不要求再出一帧；屏上没有画面时随作废一起清掉。
+     */
+    private var carrierFrameAwaitingAspect = false
+
+    /**
      * 当前加载代际：目标、令牌、出声归属、屏上画面与就绪证据都只由它持有。
      *
      * 每次新的加载意图（首次、打开、切集、恢复）建立一个代际；改目标与重发沿用同一代际，
@@ -823,13 +829,19 @@ class PlaybackController(
     /**
      * 画面载体产出「画面已就位」：视图矩形已按当前比例提交、缓冲已按视频显示尺寸钉住、
      * 纹理在钉住之后收到过至少一帧。屏上还没有画面时，撤黑只认这一条；
-     * 比例未知的那一帧没有可显示的几何，不算有画面。
+     * 比例未知的那一帧没有可显示的几何，不算有画面，等比例到达再采纳。
+     *
+     * 这里的比例闸只决定「这一帧能不能采纳」；[PicturePlacement.blackLayer] 里的比例判据决定
+     * 「这一刻盖不盖」，两者取同一个 [hasKnownVideoAspectRatio]，不是两套判据。
      */
     fun onPicturePresented() {
         if (!active || !mediaLoaded) return
         if (screenFrame != ScreenFrame.None) return
-        // 比例未知时这一帧没有可显示的几何：黑底保持并显示加载态，比例到达后才采纳画面。
-        if (!hasKnownVideoAspectRatio(_videoAspectRatio.value)) return
+        if (!hasKnownVideoAspectRatio(_videoAspectRatio.value)) {
+            // 帧已经到了、比例还没到：记下载体已经确认，比例到达即采纳，不等下一帧。
+            carrierFrameAwaitingAspect = true
+            return
+        }
         adoptTargetFrame()
     }
 
@@ -1095,7 +1107,11 @@ class PlaybackController(
         _targetHasVideo.value = presentation.targetHasVideo
         _quietBlack.value = presentation.quietBlack
         // 屏上没有可显示的画面：载体纹理里那一帧不再算数，新目标要等自己的帧才撤黑。
-        if (!presentation.showsPicture) _frameDiscards.value += 1
+        if (!presentation.showsPicture) {
+            _frameDiscards.value += 1
+            // 载体之前那次确认随作废一起失效，不能拿它去配后到的比例。
+            carrierFrameAwaitingAspect = false
+        }
     }
 
     /** 切集目标切换时共用的状态重置；缓冲计时由调用方决定。 */
@@ -1797,6 +1813,7 @@ class PlaybackController(
      * 打开交接也在这一刻解除静音并重新下发淡入（出画面即放声）。
      */
     private fun adoptTargetFrame() {
+        carrierFrameAwaitingAspect = false
         generation?.showTargetFrame()
         releaseOpeningAudio()
         settlePresentation()
@@ -2919,6 +2936,8 @@ class PlaybackController(
         val size = VideoDisplaySize(width, height)
         _videoDisplaySize.value = size
         _videoAspectRatio.value = size.aspectRatio
+        // 帧早于比例到达：载体已经确认过画面，比例一到就采纳，不等下一帧（暂停态没有新帧）。
+        if (carrierFrameAwaitingAspect && mediaLoaded && screenFrame == ScreenFrame.None) adoptTargetFrame()
         // 屏上仍是原片画面时比例不跟着换；目标画面接管后才用这个新比例。
         settlePresentation()
     }

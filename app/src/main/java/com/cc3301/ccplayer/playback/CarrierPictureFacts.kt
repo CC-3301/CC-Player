@@ -4,8 +4,8 @@ package com.cc3301.ccplayer.playback
  * 画面载体自己持有的画面事实：摆放给出的视图矩形、视频显示尺寸、缓冲钉住尺寸与钉住之后的帧。
  *
  * 「画面已就位」的三条事实全部取自这里，不依赖播放核心的回报。
- * 视图矩形每次布局都按摆放结论重新提交，跨会话没有副本；换目标时缓冲钉住与帧一并作废，
- * 新目标从与首次进入相同的起点重建，不继承上一目标的几何。
+ * 视图矩形不跨会话保留，每次布局都按摆放结论重新提交；换目标时缓冲钉住与帧一并作废，
+ * 之后要等当前会话的尺寸上报重新钉住，不拿上一个目标的尺寸顶替。
  */
 class CarrierPictureFacts {
 
@@ -17,7 +17,7 @@ class CarrierPictureFacts {
     var videoDisplaySize: VideoDisplaySize? = null
         private set
 
-    /** 当前纹理上钉住的缓冲尺寸；纹理不在或还没钉过时为空。 */
+    /** 当前纹理上钉住的缓冲尺寸；纹理不在、还没钉过或已作废时为空。 */
     var pinnedBufferSize: VideoDisplaySize? = null
         private set
 
@@ -32,9 +32,13 @@ class CarrierPictureFacts {
         return true
     }
 
-    /** 宿主推送视频显示尺寸，返回是否变化；同一尺寸不是新事实。 */
+    /**
+     * 宿主推送视频显示尺寸，返回是否需要重新钉住。
+     * 尺寸值与「已钉住」分开判：作废之后即使值没变也要重新钉一次，
+     * 同一尺寸重进时控制层不会再发新值。
+     */
     fun setVideoDisplaySize(next: VideoDisplaySize): Boolean {
-        if (next == videoDisplaySize) return false
+        if (next == videoDisplaySize && pinnedBufferSize == next) return false
         videoDisplaySize = next
         return true
     }
@@ -45,7 +49,10 @@ class CarrierPictureFacts {
         pinnedBufferSize = size
     }
 
-    /** 纹理销毁：没有钉住的缓冲，纹理里的帧也不再算数。 */
+    /**
+     * 作废缓冲钉住与钉住之后的帧：纹理销毁，或屏上不再有可显示的画面（撤帧、换目标）。
+     * 作废之后要等当前会话的尺寸上报重新钉住，再等自己的第一帧。
+     */
     fun clearPinned() {
         pinnedBufferSize = null
         frameAfterPin = false
@@ -54,12 +61,6 @@ class CarrierPictureFacts {
     /** 纹理收到一帧。 */
     fun markFrame() {
         frameAfterPin = true
-    }
-
-    /** 屏上没有可显示的画面：缓冲钉住与帧一并作废，重新钉住之后要等新目标自己的帧。 */
-    fun discard() {
-        pinnedBufferSize = null
-        frameAfterPin = false
     }
 
     /** 此刻「画面已就位」是否成立；[laidOutWidth]/[laidOutHeight] 是视图当前的布局尺寸。 */

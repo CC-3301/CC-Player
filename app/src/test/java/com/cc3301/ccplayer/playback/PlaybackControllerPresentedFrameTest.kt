@@ -101,6 +101,45 @@ class PlaybackControllerPresentedFrameTest {
     }
 
     @Test
+    fun `比例晚于帧到达时，比例一到就采纳画面`() = runTest {
+        val controller = controller()
+        open(controller, "a.mkv")
+        engine.reportMediaLoaded()
+
+        // 帧先到、比例还没到：先不采纳。
+        controller.onPicturePresented()
+        assertFalse(controller.picturePlacement.value.showsPicture)
+
+        engine.reportVideoSizeChanged(1920, 1080)
+
+        // 不等下一帧：比例到达即采纳（暂停态没有新帧也不会一直黑着）。
+        assertTrue(controller.picturePlacement.value.showsPicture)
+        assertFalse(controller.picturePlacement.value.blackLayer)
+    }
+
+    @Test
+    fun `载体确认作废之后，比例到达不再采纳旧的那一次`() = runTest {
+        val controller = controller()
+        open(controller, "a.mkv")
+        engine.reportMediaLoaded()
+        controller.onPicturePresented()
+
+        // 播放态回前台撤帧：载体已有的确认作废。
+        controller.setAppInForeground(false)
+        controller.setAppInForeground(true)
+        assertFalse(controller.picturePlacement.value.showsPicture)
+
+        engine.reportVideoSizeChanged(1920, 1080)
+
+        // 作废之后要等载体按新几何重新确认，比例到达本身不算画面。
+        assertFalse(controller.picturePlacement.value.showsPicture)
+        assertTrue(controller.picturePlacement.value.blackLayer)
+
+        controller.onPicturePresented()
+        assertTrue(controller.picturePlacement.value.showsPicture)
+    }
+
+    @Test
     fun `换目标后加载完成补报同尺寸，比例回来才采纳画面`() = runTest {
         val controller = playingController()
 

@@ -21,27 +21,44 @@ class CarrierPictureFactsTest {
     }
 
     @Test
-    fun `换目标作废缓冲钉住与帧`() {
+    fun `作废后没有钉住的缓冲，帧也不算数`() {
         val facts = facts()
 
-        facts.discard()
+        facts.clearPinned()
 
         assertNull(facts.pinnedBufferSize)
         assertFalse(facts.presented(1920, 1080))
     }
 
     @Test
-    fun `作废后重新钉住仍要等新目标自己的帧`() {
+    fun `作废后同一尺寸再推送也要重新钉一次`() {
         val facts = facts()
+        facts.clearPinned()
 
-        facts.discard()
+        // 同尺寸重进时控制层不会再发新值：值没变不是拒绝应用的理由，缓冲已经不在钉住状态。
+        assertTrue(facts.setVideoDisplaySize(VideoDisplaySize(1920, 1080)))
+
         facts.markPinned(VideoDisplaySize(1920, 1080))
-
-        // 上一目标那一帧不算数：重新钉住之后还要等下一帧。
+        // 重新钉住之后还要等当前会话自己的帧。
         assertFalse(facts.presented(1920, 1080))
 
         facts.markFrame()
         assertTrue(facts.presented(1920, 1080))
+    }
+
+    @Test
+    fun `已钉住时同一尺寸推送不是新事实`() {
+        assertFalse(facts().setVideoDisplaySize(VideoDisplaySize(1920, 1080)))
+    }
+
+    @Test
+    fun `作废后先到的帧不算画面已就位`() {
+        val facts = facts()
+        facts.clearPinned()
+
+        facts.markFrame()
+
+        assertFalse(facts.presented(1920, 1080))
     }
 
     @Test
@@ -50,16 +67,6 @@ class CarrierPictureFactsTest {
 
         facts.setVideoDisplaySize(VideoDisplaySize(1280, 720))
 
-        assertFalse(facts.presented(1920, 1080))
-    }
-
-    @Test
-    fun `纹理销毁后没有钉住的缓冲也没有帧`() {
-        val facts = facts()
-
-        facts.clearPinned()
-
-        assertNull(facts.pinnedBufferSize)
         assertFalse(facts.presented(1920, 1080))
     }
 
