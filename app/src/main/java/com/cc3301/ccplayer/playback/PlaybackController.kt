@@ -1132,11 +1132,13 @@ class PlaybackController(
             targetAspectRatio = _videoAspectRatio.value,
             quietBlack = generationQuietBlack,
         )
+        val wasShowingPicture = _picturePlacement.value.showsPicture
         _picturePlacement.value = _picturePlacement.value.withPresentation(presentation)
         _targetHasVideo.value = presentation.targetHasVideo
         _quietBlack.value = presentation.quietBlack
-        // 屏上没有可显示的画面：载体纹理里那一帧不再算数，新目标要等自己的帧才撤黑。
-        if (!presentation.showsPicture) {
+        // 画面由有变无才是真的撤帧：载体纹理里那一帧不再算数，新目标要等自己的帧才撤黑。
+        // 屏上本来就没有画面时再作废没有帧可撤，还会把刚记下的待采纳确认一起清掉。
+        if (wasShowingPicture && !presentation.showsPicture) {
             _frameDiscards.value += 1
             // 载体之前那次确认随作废一起失效，不能拿它去配后到的比例。
             carrierFrameAwaitingAspect = false
