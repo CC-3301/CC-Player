@@ -173,6 +173,15 @@ class PlaybackController(
     private var carrierFrameAwaitingAspect = false
 
     /**
+     * 画面载体最近一次回报的布局宽高：比例晚于帧到达时，据此判定那一刻视图矩形是否已按新比例提交。
+     * 布局事实只由载体回报，控制层不自己推算视图尺寸。
+     */
+    private var carrierLaidOutSize: VideoDisplaySize? = null
+
+    /** 打开交接之前那个目标的比例：交接期间不拿它当新目标的比例，取消交接时原样恢复。 */
+    private var aspectRatioBeforeHandover: Double? = null
+
+    /**
      * 当前加载代际：目标、令牌、出声归属、屏上画面与就绪证据都只由它持有。
      *
      * 每次新的加载意图（首次、打开、切集、恢复）建立一个代际；改目标与重发沿用同一代际，
@@ -565,6 +574,9 @@ class PlaybackController(
         switchFramePending = false
         switchPlaybackStarted = false
         syncAudioMute()
+        // 旧目标的比例不再属于屏上画面：新目标上报比例之前，矩形按未知处理；取消交接时原样恢复。
+        aspectRatioBeforeHandover = _videoAspectRatio.value
+        _videoAspectRatio.value = null
         settlePresentation()
     }
 
@@ -583,6 +595,8 @@ class PlaybackController(
         }
         current.restoreHandover(snapshot)
         syncAudioMute()
+        // 交接期间没有新目标的比例：回到交接前的画面，比例也回到交接前那一个。
+        _videoAspectRatio.value = aspectRatioBeforeHandover
         settlePresentation()
         // 屏上确实没有帧时（交接前就没有画面）按播放态回前台的路径等新帧。
         if (screenFrame == ScreenFrame.None && foreground && rendersPicture) {
@@ -827,14 +841,19 @@ class PlaybackController(
     }
 
     /**
-     * 画面载体产出「画面已就位」：视图矩形已按当前比例提交、缓冲已按视频显示尺寸钉住、
-     * 纹理在钉住之后收到过至少一帧。屏上还没有画面时，撤黑只认这一条；
-     * 比例未知的那一帧没有可显示的几何，不算有画面，等比例到达再采纳。
+     * 画面载体产出「画面已就位」：缓冲已按视频显示尺寸钉住、纹理在钉住之后收到过至少一帧，
+     * [laidOutWidth]/[laidOutHeight] 是视图此刻的布局宽高。屏上还没有画面时，撤黑只认这一条。
+     *
+     * 矩形是否已按当前比例提交由这里用自己的摆放结论判：视图还是旧矩形时就撤黑，会露出一帧
+     * 按新几何渲染、按旧几何显示的画面。比例未知的那一帧没有可显示的几何，不算有画面，
+     * 等比例到达再采纳。
      *
      * 这里的比例闸只决定「这一帧能不能采纳」；[PicturePlacement.blackLayer] 里的比例判据决定
      * 「这一刻盖不盖」，两者取同一个 [hasKnownVideoAspectRatio]，不是两套判据。
      */
-    fun onPicturePresented() {
+    fun onPicturePresented(laidOutWidth: Int, laidOutHeight: Int) {
+        // 布局事实先记下：比例晚到时要拿它判那一刻的矩形是否已提交。
+        carrierLaidOutSize = VideoDisplaySize(laidOutWidth, laidOutHeight)
         if (!active || !mediaLoaded) return
         if (screenFrame != ScreenFrame.None) return
         if (!hasKnownVideoAspectRatio(_videoAspectRatio.value)) {
@@ -842,7 +861,15 @@ class PlaybackController(
             carrierFrameAwaitingAspect = true
             return
         }
+        // 视图矩形还没提交时不算已就位：布局跟上后载体再回报一次，那时才放行。
+        if (!carrierRectCommitted()) return
         adoptTargetFrame()
+    }
+
+    /** 视图矩形是否已按摆放结论提交：布局宽高取画面载体最近一次回报，没回报过不算提交。 */
+    private fun carrierRectCommitted(): Boolean {
+        val laidOut = carrierLaidOutSize ?: return false
+        return pictureViewportCommitted(_picturePlacement.value.viewport, laidOut.width, laidOut.height)
     }
 
     /**
@@ -1081,6 +1108,8 @@ class PlaybackController(
             quietBlack = handover || !foreground,
         )
         syncAudioMute()
+        // 切集起点没有目标比例：目标上报之前，黑底期间的矩形不沿用原片比例。
+        _videoAspectRatio.value = null
         // 手动切集完成即自动播放，即使切集前处于暂停；失败恢复会重新置为暂停。
         // 只在首次切集清除，切集中再前移目标时保留用户之后的暂停意图。
         paused = false
@@ -1103,11 +1132,13 @@ class PlaybackController(
             targetAspectRatio = _videoAspectRatio.value,
             quietBlack = generationQuietBlack,
         )
+        val wasShowingPicture = _picturePlacement.value.showsPicture
         _picturePlacement.value = _picturePlacement.value.withPresentation(presentation)
         _targetHasVideo.value = presentation.targetHasVideo
         _quietBlack.value = presentation.quietBlack
-        // 屏上没有可显示的画面：载体纹理里那一帧不再算数，新目标要等自己的帧才撤黑。
-        if (!presentation.showsPicture) {
+        // 画面由有变无才是真的撤帧：载体纹理里那一帧不再算数，新目标要等自己的帧才撤黑。
+        // 屏上本来就没有画面时再作废没有帧可撤，还会把刚记下的待采纳确认一起清掉。
+        if (wasShowingPicture && !presentation.showsPicture) {
             _frameDiscards.value += 1
             // 载体之前那次确认随作废一起失效，不能拿它去配后到的比例。
             carrierFrameAwaitingAspect = false
@@ -1146,6 +1177,8 @@ class PlaybackController(
         // 连点只把目标前移并进事件时间线，不再单独写一行日志。
         generation?.noteRetarget(media.name, guardElapsed.elapsedMillis())
         generation?.retarget(index, media.playbackLocation)
+        // 目标前移后比例按切集起点同口径清空：中间目标的比例不能摆到最终目标的画面上。
+        _videoAspectRatio.value = null
         applySwitchTarget(index, newSwitch = false)
         startSwitchTarget()
     }
@@ -2521,6 +2554,8 @@ class PlaybackController(
             holdBlack = keepBlack,
         )
         syncAudioMute()
+        // 恢复原片：屏上旧画面还在就沿用它的比例；目标帧已接管时原片比例要等这次加载上报。
+        _videoAspectRatio.value = restoreAspect
         restoreOriginBaseState() ?: return
         // 回退状态刚把「看过一遍」清掉：片尾恢复仍要按片尾记，退出时不再写回片尾附近的进度。
         watchedToEnd = restoreAtEndOfEpisode
@@ -2936,10 +2971,13 @@ class PlaybackController(
         val size = VideoDisplaySize(width, height)
         _videoDisplaySize.value = size
         _videoAspectRatio.value = size.aspectRatio
-        // 帧早于比例到达：载体已经确认过画面，比例一到就采纳，不等下一帧（暂停态没有新帧）。
-        if (carrierFrameAwaitingAspect && mediaLoaded && screenFrame == ScreenFrame.None) adoptTargetFrame()
-        // 屏上仍是原片画面时比例不跟着换；目标画面接管后才用这个新比例。
+        // 帧早于比例到达：摆放按这个比例重新派生之后，矩形已提交才采纳，不等下一帧（暂停态没有新帧）。
+        // 矩形还没跟上就等载体下一次回报布局，那一次同样不要求出新帧。
+        val awaitingCarrierFrame = carrierFrameAwaitingAspect
         settlePresentation()
+        if (awaitingCarrierFrame && mediaLoaded && screenFrame == ScreenFrame.None && carrierRectCommitted()) {
+            adoptTargetFrame()
+        }
     }
 
     /** 更新播放状态并记录迁移；相同状态不重复写日志。 */

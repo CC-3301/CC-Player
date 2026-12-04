@@ -32,6 +32,8 @@ class PlaybackControllerOpenHandoverTest {
         nowMillis = { testScheduler.currentTime },
         classifyPlaybackFailure = { null },
     ).also { engine.attachCarrier(it) }
+        .also { it.onPicturePlacementFacts(1600, 900, orientationPending = false) }
+        .also { engine.layOut(1600, 900) }
 
     /** 起播第一集并等首帧就绪，作为打开新目标前的旧会话。 */
     private fun TestScope.playingController(
@@ -218,6 +220,8 @@ class PlaybackControllerOpenHandoverTest {
 
         assertEquals(listOf(true, false), engine.muteCalls)
 
+        // 切集接管后是一次新的加载：比例按它自己的尺寸上报来，不沿用交接前的那个。
+        engine.reportVideoSizeChanged(1920, 1080)
         engine.reportMediaLoaded()
 
         assertEquals(PlaybackState.Playing, controller.state.value)
