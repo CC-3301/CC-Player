@@ -1,11 +1,12 @@
 package com.cc3301.ccplayer.playback
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 画面载体自己持有的画面事实：换目标时与上一目标有关的缓冲钉住与帧一并作废。 */
+/** 画面载体自己持有的画面事实：尺寸与帧都归属当前会话，缓冲只在视频显示尺寸真变时重设。 */
 class CarrierPictureFactsTest {
 
     private fun facts(): CarrierPictureFacts = CarrierPictureFacts().apply {
@@ -21,25 +22,18 @@ class CarrierPictureFactsTest {
     }
 
     @Test
-    fun `作废后没有钉住的缓冲，帧也不算数`() {
-        val facts = facts()
-
-        facts.clearPinned()
-
-        assertNull(facts.pinnedBufferSize)
-        assertFalse(facts.presented(1920, 1080))
+    fun `已钉住时同一尺寸推送不是新事实`() {
+        assertFalse(facts().setVideoDisplaySize(VideoDisplaySize(1920, 1080)))
     }
 
     @Test
-    fun `作废后同一尺寸再推送也要重新钉一次`() {
+    fun `视频显示尺寸真变才重新钉住`() {
         val facts = facts()
-        facts.clearPinned()
 
-        // 同尺寸重进时控制层不会再发新值：值没变不是拒绝应用的理由，缓冲已经不在钉住状态。
-        assertTrue(facts.setVideoDisplaySize(VideoDisplaySize(1920, 1080)))
+        assertTrue(facts.setVideoDisplaySize(VideoDisplaySize(1280, 720)))
+        facts.markPinned(VideoDisplaySize(1280, 720))
 
-        facts.markPinned(VideoDisplaySize(1920, 1080))
-        // 重新钉住之后还要等当前会话自己的帧。
+        // 换到新尺寸是一次新的钉住：帧要在这个尺寸下重新来过。
         assertFalse(facts.presented(1920, 1080))
 
         facts.markFrame()
@@ -47,18 +41,51 @@ class CarrierPictureFactsTest {
     }
 
     @Test
-    fun `已钉住时同一尺寸推送不是新事实`() {
-        assertFalse(facts().setVideoDisplaySize(VideoDisplaySize(1920, 1080)))
+    fun `重新钉住时同一帧作废`() {
+        val facts = facts()
+
+        // 纹理重建后按同一尺寸重新钉住：上一帧不是这次钉住之后的帧。
+        facts.markPinned(VideoDisplaySize(1920, 1080))
+
+        assertFalse(facts.presented(1920, 1080))
+
+        facts.markFrame()
+        assertTrue(facts.presented(1920, 1080))
     }
 
     @Test
-    fun `作废后先到的帧不算画面已就位`() {
+    fun `换目标只作废帧，缓冲钉住保持`() {
         val facts = facts()
-        facts.clearPinned()
 
+        facts.discardFrame()
+
+        // 缓冲还钉在原尺寸上：换目标不重新分配纹理缓冲。
+        assertEquals(VideoDisplaySize(1920, 1080), facts.pinnedBufferSize)
+        assertFalse(facts.presented(1920, 1080))
+    }
+
+    @Test
+    fun `换目标后本会话尺寸未到不算已就位`() {
+        val facts = facts()
+        facts.discardFrame()
+
+        // 新目标的第一帧先到、尺寸还没到：不拿上一个目标的尺寸顶替。
         facts.markFrame()
 
         assertFalse(facts.presented(1920, 1080))
+    }
+
+    @Test
+    fun `换目标后同尺寸到达不重设缓冲但算已就位`() {
+        val facts = facts()
+        facts.discardFrame()
+        facts.markFrame()
+
+        // 同尺寸到达不是新事实：缓冲不重设。
+        assertFalse(facts.setVideoDisplaySize(VideoDisplaySize(1920, 1080)))
+        assertEquals(VideoDisplaySize(1920, 1080), facts.pinnedBufferSize)
+
+        assertTrue(facts.presented(1920, 1080))
     }
 
     @Test
@@ -67,6 +94,16 @@ class CarrierPictureFactsTest {
 
         facts.setVideoDisplaySize(VideoDisplaySize(1280, 720))
 
+        assertFalse(facts.presented(1920, 1080))
+    }
+
+    @Test
+    fun `纹理销毁后缓冲钉住与帧一起作废`() {
+        val facts = facts()
+
+        facts.textureReplaced()
+
+        assertNull(facts.pinnedBufferSize)
         assertFalse(facts.presented(1920, 1080))
     }
 

@@ -38,12 +38,12 @@ class MpvTextureView(context: Context, attrs: AttributeSet? = null) :
     }
 
     /**
-     * 屏上不再有可显示的画面（撤帧、换目标）：作废缓冲钉住与帧。
-     * 不在这里重新钉住——换目标时手里的视频显示尺寸还是上一个目标的，钉了就等于继承旧几何；
-     * 等宿主把当前会话的尺寸推下来再钉，新目标从与首次进入相同的起点重建。
+     * 屏上不再有可显示的画面（撤帧、换目标、后台切集）：作废纹理里那一帧，并记下本会话尺寸未到。
+     * 缓冲钉住与视频显示尺寸保留，不在这里重新钉缓冲——同尺寸重设就是把正在出帧的缓冲重新分配一次。
+     * 本会话的尺寸到达之前不算已就位；尺寸真变时由宿主推下新尺寸，那一次才重新钉住。
      */
-    fun discardPictureFacts() {
-        facts.clearPinned()
+    fun discardFrame() {
+        facts.discardFrame()
     }
 
     /** 摆放给出当前画面视图矩形：视图按它布局。 */
@@ -60,7 +60,7 @@ class MpvTextureView(context: Context, attrs: AttributeSet? = null) :
 
     override fun onSurfaceTextureAvailable(surfaceTexture: SurfaceTexture, width: Int, height: Int) {
         // 新建的纹理没有设上的缓冲也没有帧：挂上就改回视频显示尺寸（已知时）并回报。
-        facts.clearPinned()
+        facts.textureReplaced()
         applyVideoDisplaySize()?.let { callback?.onBufferPinned(it) }
         callback?.onSurfaceReady(surfaceOf(surfaceTexture))
     }
@@ -70,11 +70,11 @@ class MpvTextureView(context: Context, attrs: AttributeSet? = null) :
      *
      * 父类会把默认缓冲尺寸改成视图宽高，再触发一次缓冲重分配；视口固定为视频尺寸之后，
      * 这等于每次转屏都让播放核心的缓冲重分配一次，而暂停态没有新帧，重分配后屏上是空的或按旧内容被拉伸。
-     * 这里只按视频尺寸重新钉住缓冲、重绘视图，再让图层按新视图尺寸重建一次。
+     * 这里只在缓冲还没钉在视频尺寸上时补钉一次，重绘视图，再让图层按新视图尺寸重建一次。
      */
     override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
-        // 只重新钉住缓冲：尺寸没变，不是一次新的钉住事实，不回报。
-        applyVideoDisplaySize()
+        // 缓冲还钉在视频显示尺寸上时不重设：尺寸没变不是新的钉住事实，重设会作废纹理里那一帧。
+        if (facts.pinnedBufferSize != facts.videoDisplaySize) applyVideoDisplaySize()
         invalidate()
         forceLayerRefresh()
         // 视图尺寸换了：矩形是否已按摆放给出的比例提交要重判一次。
@@ -115,7 +115,7 @@ class MpvTextureView(context: Context, attrs: AttributeSet? = null) :
     override fun onSurfaceTextureDestroyed(surfaceTexture: SurfaceTexture): Boolean {
         // 纹理销毁：钉住事实发布为空，设上的缓冲尺寸与纹理里的帧也不再算数；
         // 重建后由纹理可用那一次重新发布尺寸。
-        facts.clearPinned()
+        facts.textureReplaced()
         callback?.onBufferPinned(null)
         callback?.onSurfaceReleased()
         // 分离是异步投递到视频输出线程的，这里不等它跑完：等会阻塞界面线程数百毫秒。

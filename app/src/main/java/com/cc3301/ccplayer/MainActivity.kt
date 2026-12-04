@@ -368,10 +368,10 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
                 LaunchedEffect(playerScreen.videoDisplaySize) {
                     pushVideoDisplaySize()
                 }
-                // 屏上没有可显示画面了：载体作废缓冲钉住与帧，再按当前会话的尺寸重新钉一次。
-                // 换目标时控制层的尺寸已经清空，这次推送为空，要等新加载自己上报尺寸才钉。
+                // 屏上没有可显示画面了：载体作废那一帧并记下本会话尺寸未到。尺寸在这一会话里已经知道就推回一次，
+                // 值没变不算新事实、不碰缓冲；换目标时控制层已清空，等新加载补报尺寸。
                 LaunchedEffect(playerScreen.frameDiscards) {
-                    videoView?.discardPictureFacts()
+                    videoView?.discardFrame()
                     pushVideoDisplaySize()
                 }
                 // 加载失败：提示并按入口代际决定要不要退回浏览页。
