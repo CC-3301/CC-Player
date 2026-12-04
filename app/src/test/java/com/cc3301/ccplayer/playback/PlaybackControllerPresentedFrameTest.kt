@@ -33,12 +33,14 @@ class PlaybackControllerPresentedFrameTest {
 
     /** 测试里的画面载体：帧上屏时把「画面已就位」报给控制层。 */
     private fun attachCarrier(controller: PlaybackController) {
-        engine.pictureCarrier = { controller.onPicturePresented() }
+        engine.pictureCarrier = { engine.presentAsLaidOut(controller) }
     }
 
     private fun TestScope.open(controller: PlaybackController, vararg names: String) {
         val files = names.map { MediaFile(name = it, location = "root/$it") }
         controller.openPlaylistForTest(TEST_ENTRY_GENERATION, files, files.first())
+        // 16:9 的横屏容器：摆放给出的画面矩形就是 1600×900。
+        controller.onPicturePlacementFacts(1600, 900, orientationPending = false)
     }
 
     /** 起播第一集：屏上已有画面，作为撤帧与换目标之前的正常播放状态。 */
@@ -63,7 +65,7 @@ class PlaybackControllerPresentedFrameTest {
         assertFalse(controller.picturePlacement.value.showsPicture)
         assertTrue(controller.picturePlacement.value.blackLayer)
 
-        controller.onPicturePresented()
+        engine.presentAsLaidOut(controller)
 
         assertTrue(controller.picturePlacement.value.showsPicture)
         assertFalse(controller.picturePlacement.value.blackLayer)
@@ -71,11 +73,32 @@ class PlaybackControllerPresentedFrameTest {
     }
 
     @Test
+    fun `视图还是旧矩形时载体确认帧不撤黑`() = runTest {
+        val controller = controller()
+        open(controller, "a.mkv")
+        controller.onPicturePlacementFacts(1600, 2560, orientationPending = false)
+        engine.reportVideoSizeChanged(1920, 1080)
+        engine.reportMediaLoaded()
+
+        // 帧已进纹理，视图还停在上一个会话的矩形上：这时撤黑会露出一帧拉伸的画面。
+        controller.onPicturePresented(1280, 720)
+
+        assertFalse(controller.picturePlacement.value.showsPicture)
+        assertTrue(controller.picturePlacement.value.blackLayer)
+
+        // 布局跟上摆放矩形：同一个帧的回报这一次放行。
+        controller.onPicturePresented(1600, 2560)
+
+        assertTrue(controller.picturePlacement.value.showsPicture)
+        assertFalse(controller.picturePlacement.value.blackLayer)
+    }
+
+    @Test
     fun `文件没打开前画面载体的帧不算数`() = runTest {
         val controller = controller()
         open(controller, "a.mkv")
 
-        controller.onPicturePresented()
+        engine.presentAsLaidOut(controller)
 
         assertFalse(controller.picturePlacement.value.showsPicture)
         assertTrue(controller.picturePlacement.value.blackLayer)
@@ -87,14 +110,14 @@ class PlaybackControllerPresentedFrameTest {
         open(controller, "a.mkv")
         engine.reportMediaLoaded()
 
-        controller.onPicturePresented()
+        engine.presentAsLaidOut(controller)
 
         // 屏上有帧，但这一帧没有可显示的几何：不算有画面，黑底保持并显示加载态。
         assertFalse(controller.picturePlacement.value.showsPicture)
         assertTrue(controller.picturePlacement.value.blackLayer)
 
         engine.reportVideoSizeChanged(1920, 1080)
-        controller.onPicturePresented()
+        engine.presentAsLaidOut(controller)
 
         assertTrue(controller.picturePlacement.value.showsPicture)
         assertFalse(controller.picturePlacement.value.blackLayer)
@@ -107,7 +130,7 @@ class PlaybackControllerPresentedFrameTest {
         engine.reportMediaLoaded()
 
         // 帧先到、比例还没到：先不采纳。
-        controller.onPicturePresented()
+        engine.presentAsLaidOut(controller)
         assertFalse(controller.picturePlacement.value.showsPicture)
 
         engine.reportVideoSizeChanged(1920, 1080)
@@ -122,7 +145,7 @@ class PlaybackControllerPresentedFrameTest {
         val controller = controller()
         open(controller, "a.mkv")
         engine.reportMediaLoaded()
-        controller.onPicturePresented()
+        engine.presentAsLaidOut(controller)
 
         // 播放态回前台撤帧：载体已有的确认作废。
         controller.setAppInForeground(false)
@@ -135,7 +158,7 @@ class PlaybackControllerPresentedFrameTest {
         assertFalse(controller.picturePlacement.value.showsPicture)
         assertTrue(controller.picturePlacement.value.blackLayer)
 
-        controller.onPicturePresented()
+        engine.presentAsLaidOut(controller)
         assertTrue(controller.picturePlacement.value.showsPicture)
     }
 
@@ -154,7 +177,7 @@ class PlaybackControllerPresentedFrameTest {
         assertEquals(1920.0 / 1080.0, controller.videoAspectRatio.value!!, 0.0001)
 
         // 比例回来之后，载体在新尺寸下确认帧才撤黑。
-        controller.onPicturePresented()
+        engine.presentAsLaidOut(controller)
         assertTrue(controller.picturePlacement.value.showsPicture)
         assertFalse(controller.picturePlacement.value.blackLayer)
     }

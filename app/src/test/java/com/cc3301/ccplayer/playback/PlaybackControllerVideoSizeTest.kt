@@ -22,6 +22,7 @@ class PlaybackControllerVideoSizeTest {
         nowMillis = { dispatcher.scheduler.currentTime },
         classifyPlaybackFailure = { null },
     ).also { engine.attachCarrier(it) }
+        .also { it.onPicturePlacementFacts(1600, 900, orientationPending = false) }
 
     @Test
     fun `a reported landscape video gives an aspect ratio above one`() {
