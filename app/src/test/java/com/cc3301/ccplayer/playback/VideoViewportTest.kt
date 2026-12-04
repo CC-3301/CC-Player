@@ -127,6 +127,22 @@ class VideoViewportTest {
     }
 
     @Test
+    fun `像素宽高比大于 1 时换算宽并截断取整`() {
+        viewport.onDisplayWidth(872)
+        viewport.onDisplayHeight(480)
+
+        assertEquals(VideoDisplaySize(872, 480), viewport.sizeMatchingFrame(720, 480, 40.0 / 33.0))
+    }
+
+    @Test
+    fun `像素宽高比小于 1 时换算高并截断取整`() {
+        viewport.onDisplayWidth(720)
+        viewport.onDisplayHeight(540)
+
+        assertEquals(VideoDisplaySize(720, 540), viewport.sizeMatchingFrame(720, 480, 8.0 / 9.0))
+    }
+
+    @Test
     fun `像素宽高比读不到时直接归还缓存尺寸`() {
         viewport.onDisplayWidth(960)
         viewport.onDisplayHeight(540)
