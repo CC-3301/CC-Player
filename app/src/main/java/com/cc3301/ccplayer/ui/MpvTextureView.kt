@@ -38,12 +38,12 @@ class MpvTextureView(context: Context, attrs: AttributeSet? = null) :
     }
 
     /**
-     * 作废屏上那一帧与缓冲钉住：撤帧、换目标时调用，屏上不再有可显示的画面。
-     * 作废后立即按当前视频显示尺寸重新钉住，新目标从与首次进入相同的起点等自己的第一帧。
+     * 屏上不再有可显示的画面（撤帧、换目标）：作废缓冲钉住与帧。
+     * 不在这里重新钉住——换目标时手里的视频显示尺寸还是上一个目标的，钉了就等于继承旧几何；
+     * 等宿主把当前会话的尺寸推下来再钉，新目标从与首次进入相同的起点重建。
      */
     fun discardPictureFacts() {
-        facts.discard()
-        applyVideoDisplaySize()
+        facts.clearPinned()
     }
 
     /** 摆放给出当前画面视图矩形：视图按它布局。 */
@@ -52,19 +52,16 @@ class MpvTextureView(context: Context, attrs: AttributeSet? = null) :
         publishPresented()
     }
 
-    /** 把缓冲尺寸钉在视频显示尺寸上并回报宿主：同一尺寸重复推送不再碰 SurfaceTexture。 */
+    /** 把缓冲尺寸钉在视频显示尺寸上并回报宿主：还钉在同一尺寸上时不再碰 SurfaceTexture。 */
     fun setVideoDisplaySize(width: Int, height: Int) {
-        val size = VideoDisplaySize(width, height)
-        if (!facts.setVideoDisplaySize(size)) return
-        if (applyVideoDisplaySize()) callback?.onBufferPinned(size)
+        if (!facts.setVideoDisplaySize(VideoDisplaySize(width, height))) return
+        applyVideoDisplaySize()?.let { callback?.onBufferPinned(it) }
     }
 
     override fun onSurfaceTextureAvailable(surfaceTexture: SurfaceTexture, width: Int, height: Int) {
         // 新建的纹理没有设上的缓冲也没有帧：挂上就改回视频显示尺寸（已知时）并回报。
         facts.clearPinned()
-        facts.videoDisplaySize?.let { size ->
-            if (applyVideoDisplaySize()) callback?.onBufferPinned(size)
-        }
+        applyVideoDisplaySize()?.let { callback?.onBufferPinned(it) }
         callback?.onSurfaceReady(surfaceOf(surfaceTexture))
     }
 
@@ -137,13 +134,13 @@ class MpvTextureView(context: Context, attrs: AttributeSet? = null) :
         callback?.onPicturePresented()
     }
 
-    /** 把默认缓冲设回视频显示尺寸；纹理不在或尺寸未知时不设，返回是否真的设过。 */
-    private fun applyVideoDisplaySize(): Boolean {
-        val size = facts.videoDisplaySize ?: return false
-        val target = surfaceTexture ?: return false
+    /** 把默认缓冲设回视频显示尺寸；纹理不在或尺寸未知时不设，返回这次钉上的尺寸。 */
+    private fun applyVideoDisplaySize(): VideoDisplaySize? {
+        val size = facts.videoDisplaySize ?: return null
+        val target = surfaceTexture ?: return null
         target.setDefaultBufferSize(size.width, size.height)
         facts.markPinned(size)
-        return true
+        return size
     }
 
     /**
