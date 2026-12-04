@@ -52,6 +52,8 @@ class PlayerBlackLayerTest {
         assertTrue(controller.picturePlacement.value.blackLayer)
 
         engine.reportVideoSizeChanged(1920, 1080)
+        // 比例到达后，画面载体按新矩形确认下一帧才撤黑。
+        controller.onPicturePresented()
         runCurrent()
 
         assertTrue(controller.picturePlacement.value.showsPicture)
@@ -63,6 +65,7 @@ class PlayerBlackLayerTest {
         val controller = controller()
         engine.reportMediaLoaded()
         engine.reportVideoSizeChanged(1920, 1080)
+        controller.onPicturePresented()
         runCurrent()
         assertFalse(controller.picturePlacement.value.blackLayer)
         controller.onPicturePlacementFacts(1600, 1000, orientationPending = true)
@@ -76,6 +79,7 @@ class PlayerBlackLayerTest {
         val controller = controller()
         engine.reportMediaLoaded()
         engine.reportVideoSizeChanged(1920, 1080)
+        controller.onPicturePresented()
         runCurrent()
         assertFalse(controller.picturePlacement.value.blackLayer)
         controller.setRenderSurfaceAvailable(false)
