@@ -462,4 +462,15 @@ class FakePlaybackEngine : PlaybackEngine {
     /** 上报画面尺寸；默认归属当前这次加载，可用 [loadToken] 模拟旧目标迟到的上报。 */
     fun reportVideoSizeChanged(width: Int, height: Int, loadToken: Int = currentLoadToken) =
         listener?.onVideoSizeChanged(width, height, loadToken)
+
+    /** 重配后的一段尺寸上报：本目标要重设几何时，播放核心先发几何设定通知，再报尺寸。 */
+    fun reportVideoReconfigured(
+        width: Int,
+        height: Int,
+        geometrySet: Boolean,
+        loadToken: Int = currentLoadToken,
+    ) {
+        if (geometrySet) listener?.onViewportGeometrySet(loadToken)
+        listener?.onVideoSizeChanged(width, height, loadToken)
+    }
 }

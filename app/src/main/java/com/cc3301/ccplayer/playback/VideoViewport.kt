@@ -18,10 +18,8 @@ internal data class VideoViewportRead(val size: VideoDisplaySize, val issueViewp
  */
 internal class VideoViewport {
 
-    private var size: VideoDisplaySize? = null
-
-    /** 本目标的尺寸已经读到；新目标开始加载时复位。 */
-    private var targetSizeKnown = false
+    /** 本目标已读到的显示尺寸；新目标开始加载时清空，未到达时为 null。 */
+    private var targetSize: VideoDisplaySize? = null
 
     /** 播放核心当前使用的几何；还没下发过时为 null。 */
     private var issuedSize: VideoDisplaySize? = null
@@ -35,7 +33,7 @@ internal class VideoViewport {
     /** 新目标开始加载：本目标的尺寸还没到，下发判定复位；已下发几何留到本次重配再比。 */
     @Synchronized
     fun beginSession() {
-        targetSizeKnown = false
+        targetSize = null
         issuedInTarget = false
     }
 
@@ -48,8 +46,7 @@ internal class VideoViewport {
         if (!isTargetPath(target, path)) return null
         if (width <= 0 || height <= 0) return null
         val next = VideoDisplaySize(width, height)
-        size = next
-        targetSizeKnown = true
+        targetSize = next
         val issue = when {
             // 挂载时尺寸未到：新几何已经重置过，这一次必须补写。
             writeOnNextSize -> true
@@ -66,11 +63,11 @@ internal class VideoViewport {
     /** Surface 挂载之后要下发的尺寸：本目标尺寸未到时不下发、不占额度，等尺寸到了再写。 */
     @Synchronized
     fun onSurfaceMounted(): VideoDisplaySize? {
-        if (!targetSizeKnown) {
+        val current = targetSize
+        if (current == null) {
             writeOnNextSize = true
             return null
         }
-        val current = size ?: return null
         issuedInTarget = true
         issuedSize = current
         return current
