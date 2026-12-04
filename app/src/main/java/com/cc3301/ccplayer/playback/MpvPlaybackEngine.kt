@@ -800,9 +800,21 @@ class MpvPlaybackEngine(
         listener?.onMediaLoaded(spec.url, spec.token, hasVideoTrack)
         // 有视频轨的文件加载完成即补报一次尺寸：属性没再变化（同一文件已预载过）时，
         // 当前显示尺寸也要归属于这次加载。
-        if (hasVideoTrack) reportVideoSize(spec.token)
+        if (hasVideoTrack) reportLoadedFileSize(spec.token)
         // 纯音频没有首帧可等；有视频时等 VIDEO_RECONFIG 或 PLAYBACK_RESTART。
         if (!hasVideoTrack) reportReady()
+    }
+
+    /**
+     * 加载完成补报：缓存的显示尺寸与本次加载的帧尺寸一致（允许宽高互换）才上报。
+     * 这一刻 `dwidth`/`dheight` 还是上一次视频输出的值，对不上就不补报，
+     * 留到播放核心的下一次尺寸上报，那次带着当前令牌。
+     */
+    private fun reportLoadedFileSize(loadToken: Int) {
+        val frameWidth = readMpvProperty { MPVLib.getPropertyInt(WIDTH_PROPERTY) } ?: 0
+        val frameHeight = readMpvProperty { MPVLib.getPropertyInt(HEIGHT_PROPERTY) } ?: 0
+        val size = viewport.sizeMatchingFrame(frameWidth, frameHeight) ?: return
+        listener?.onVideoSizeChanged(size.width, size.height, loadToken)
     }
 
     /** 按当前视口尺寸上报一次，归属 [loadToken]；还没有完整的视频显示尺寸时不上报。 */
@@ -1058,6 +1070,8 @@ class MpvPlaybackEngine(
         const val VOLUME_PROPERTY = "volume"
         const val MUTE_PROPERTY = "mute"
         const val AID_PROPERTY = "aid"
+        const val WIDTH_PROPERTY = "width"
+        const val HEIGHT_PROPERTY = "height"
         const val DWIDTH_PROPERTY = "dwidth"
         const val DHEIGHT_PROPERTY = "dheight"
         const val EOF_REACHED_PROPERTY = "eof-reached"

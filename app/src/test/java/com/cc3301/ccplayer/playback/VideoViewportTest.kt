@@ -82,6 +82,41 @@ class VideoViewportTest {
         assertTrue(viewport.isPinnedAt(VideoDisplaySize(1280, 720)))
     }
 
+    @Test
+    fun `缓存尺寸与帧尺寸一致时归还补报尺寸`() {
+        viewport.onDisplayWidth(1280)
+        viewport.onDisplayHeight(720)
+
+        assertEquals(VideoDisplaySize(1280, 720), viewport.sizeMatchingFrame(1280, 720))
+    }
+
+    @Test
+    fun `宽高互换也算一致：旋转片源的帧尺寸与显示尺寸互换`() {
+        viewport.onDisplayWidth(1280)
+        viewport.onDisplayHeight(720)
+
+        assertEquals(VideoDisplaySize(1280, 720), viewport.sizeMatchingFrame(720, 1280))
+    }
+
+    @Test
+    fun `帧尺寸读不到时不归还补报尺寸`() {
+        viewport.onDisplayWidth(1280)
+        viewport.onDisplayHeight(720)
+
+        assertNull(viewport.sizeMatchingFrame(0, 0))
+    }
+
+    @Test
+    fun `帧尺寸对不上时不归还补报尺寸，后续上报照常发布`() {
+        viewport.onDisplayWidth(960)
+        viewport.onDisplayHeight(540)
+
+        assertNull(viewport.sizeMatchingFrame(1280, 720))
+
+        viewport.onDisplayWidth(1280)
+        assertEquals(VideoDisplaySize(1280, 720), viewport.onDisplayHeight(720))
+    }
+
     private companion object {
         const val TOLERANCE = 0.0001
     }
