@@ -109,6 +109,26 @@ class CarrierPictureFactsTest {
     }
 
     @Test
+    fun `切到不同尺寸的目标时缓冲在采纳之前重设`() {
+        val facts = facts()
+
+        // 屏上还沿用旧帧，新目标的尺寸到达：只记录，缓冲仍钉在上一集的尺寸上。
+        facts.setVideoDisplaySize(VideoDisplaySize(1280, 720))
+
+        // 不一致就得在采纳之前重设一次，否则新目标的帧整集按上一集的几何渲染。
+        assertTrue(facts.bufferNeedsRepin)
+        assertFalse(facts.presented)
+
+        // 重设作废这一帧：下一帧才可能在新的缓冲尺寸上成立。
+        facts.markPinned(VideoDisplaySize(1280, 720))
+        assertFalse(facts.bufferNeedsRepin)
+        assertFalse(facts.presented)
+
+        facts.markFrame()
+        assertTrue(facts.presented)
+    }
+
+    @Test
     fun `屏上没有画面时迟到的尺寸在下一个目标上补钉一次`() {
         val facts = facts()
 

@@ -39,8 +39,9 @@ class PlaybackControllerPresentedFrameTest {
     private fun TestScope.open(controller: PlaybackController, vararg names: String) {
         val files = names.map { MediaFile(name = it, location = "root/$it") }
         controller.openPlaylistForTest(TEST_ENTRY_GENERATION, files, files.first())
-        // 16:9 的横屏容器：摆放给出的画面矩形就是 1600×900。
+        // 16:9 的横屏容器：摆放给出的画面矩形就是 1600×900，视图按它布局。
         controller.onPicturePlacementFacts(1600, 900, orientationPending = false)
+        engine.layOut(1600, 900)
     }
 
     /** 起播第一集：屏上已有画面，作为撤帧与换目标之前的正常播放状态。 */

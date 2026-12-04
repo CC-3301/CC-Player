@@ -32,6 +32,15 @@ class CarrierPictureFacts {
         get() = pinnedBufferSize != null && frameAfterPin
 
     /**
+     * 采纳下一帧之前缓冲要先重设：钉住尺寸与视频显示尺寸不一致。
+     *
+     * 屏上已有画面也不能跳过这一步：切集沿用旧帧时没有撤帧时机，不在这里重设，
+     * 新目标的帧就整集按上一集的几何渲染。重设作废已来的那一帧，下一帧才重新成立。
+     */
+    val bufferNeedsRepin: Boolean
+        get() = pinnedBufferSize != videoDisplaySize
+
+    /**
      * 此刻「画面已就位」是否成立：缓冲已按视频显示尺寸钉住、纹理在钉住之后来过帧。
      * 视图矩形是否已按当前比例提交由控制层判，这里不持有摆放的副本。
      */

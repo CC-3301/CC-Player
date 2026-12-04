@@ -23,6 +23,7 @@ class PlaybackControllerVideoSizeTest {
         classifyPlaybackFailure = { null },
     ).also { engine.attachCarrier(it) }
         .also { it.onPicturePlacementFacts(1600, 900, orientationPending = false) }
+        .also { engine.layOut(1600, 900) }
 
     @Test
     fun `a reported landscape video gives an aspect ratio above one`() {
@@ -112,6 +113,25 @@ class PlaybackControllerVideoSizeTest {
 
         // 目标首帧真的上屏：新上报照常生效，不会被永久锁在旧比例。
         assertEquals(0.5625, controller.picturePlacement.value.aspectRatio!!, TOLERANCE)
+    }
+
+    @Test
+    fun `连续切集前移目标后不沿用中间目标的比例`() {
+        open("ep1.mkv", "ep2.mkv", "ep3.mkv")
+        engine.reportVideoSizeChanged(1920, 1080)
+        engine.reportMediaLoaded()
+
+        controller.next()
+        // 中间目标的比例到了。
+        engine.reportVideoSizeChanged(1080, 1920)
+        // 连点下一集：目标前移，比例按切集起点同口径清空。
+        controller.next()
+
+        assertNull(controller.videoAspectRatio.value)
+
+        // 最终目标的首帧先上屏、尺寸还没上报：不拿中间目标的比例摆矩形。
+        engine.reportMediaLoaded()
+        assertNull(controller.picturePlacement.value.aspectRatio)
     }
 
     @Test

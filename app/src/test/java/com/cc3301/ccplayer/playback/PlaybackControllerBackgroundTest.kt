@@ -499,6 +499,7 @@ class PlaybackControllerBackgroundTest {
             classifyPlaybackFailure = { null },
         ).also { engine.attachCarrier(it) }
         .also { it.onPicturePlacementFacts(1600, 900, orientationPending = false) }
+        .also { engine.layOut(1600, 900) }
     }
 
     private fun TestScope.playingController(): PlaybackController {
