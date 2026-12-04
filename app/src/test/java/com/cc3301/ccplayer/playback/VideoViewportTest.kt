@@ -6,157 +6,93 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 播放核心视口：视频显示尺寸成对发布，读取方只读一个不可变引用。 */
+/** 播放核心视口：尺寸成对读入，一个会话最多下发一次，只认当前加载。 */
 class VideoViewportTest {
 
     private val viewport = VideoViewport()
 
     @Test
-    fun `只有一个分量到达时不发布视口`() {
-        assertNull(viewport.onDisplayWidth(1280))
-        assertNull(viewport.size)
-    }
+    fun `重配后读到的一对尺寸被采纳并给出首次下发`() {
+        val read = viewport.onVideoReconfigured(path = TARGET, target = TARGET, width = 1280, height = 720)
 
-    @Test
-    fun `两个分量到齐时成对发布并给出要下发的尺寸`() {
-        viewport.onDisplayWidth(1280)
-
-        assertEquals(VideoDisplaySize(1280, 720), viewport.onDisplayHeight(720))
+        assertEquals(VideoDisplaySize(1280, 720), read?.size)
+        assertTrue(read!!.issueViewport)
         assertEquals(VideoDisplaySize(1280, 720), viewport.size)
     }
 
     @Test
-    fun `同一尺寸重复到达不再给出要下发的尺寸`() {
-        viewport.onDisplayWidth(1280)
-        viewport.onDisplayHeight(720)
+    fun `同一会话内尺寸再变只记录，不再下发`() {
+        viewport.onVideoReconfigured(path = TARGET, target = TARGET, width = 1280, height = 720)
 
-        assertNull(viewport.onDisplayWidth(1280))
-        assertNull(viewport.onDisplayHeight(720))
-        assertEquals(VideoDisplaySize(1280, 720), viewport.size)
-    }
+        val read = viewport.onVideoReconfigured(path = TARGET, target = TARGET, width = 1920, height = 1080)
 
-    @Test
-    fun `两个分量都换成新尺寸后发布新视口`() {
-        viewport.onDisplayWidth(1280)
-        viewport.onDisplayHeight(720)
-
-        viewport.onDisplayWidth(1920)
-        assertEquals(VideoDisplaySize(1920, 1080), viewport.onDisplayHeight(1080))
+        assertEquals(VideoDisplaySize(1920, 1080), read?.size)
+        assertFalse(read!!.issueViewport)
         assertEquals(VideoDisplaySize(1920, 1080), viewport.size)
     }
 
     @Test
-    fun `非正分量不发布视口`() {
-        viewport.onDisplayWidth(1280)
+    fun `新目标开始后同尺寸重新允许下发一次`() {
+        viewport.onVideoReconfigured(path = TARGET, target = TARGET, width = 1280, height = 720)
 
-        assertNull(viewport.onDisplayHeight(0))
+        viewport.beginSession()
+        val read = viewport.onVideoReconfigured(path = NEXT_TARGET, target = NEXT_TARGET, width = 1280, height = 720)
+
+        assertTrue(read!!.issueViewport)
+    }
+
+    @Test
+    fun `Surface 重挂后按当前尺寸重新下发一次`() {
+        viewport.onVideoReconfigured(path = TARGET, target = TARGET, width = 1280, height = 720)
+
+        assertEquals(VideoDisplaySize(1280, 720), viewport.onSurfaceMounted())
+        assertFalse(
+            viewport.onVideoReconfigured(path = TARGET, target = TARGET, width = 1280, height = 720)!!.issueViewport,
+        )
+    }
+
+    @Test
+    fun `Surface 挂载时尺寸未知不下发，尺寸到达才下发一次`() {
+        assertNull(viewport.onSurfaceMounted())
+
+        val read = viewport.onVideoReconfigured(path = TARGET, target = TARGET, width = 1280, height = 720)
+
+        assertTrue(read!!.issueViewport)
+    }
+
+    @Test
+    fun `文件标识与当前加载目标不一致的尺寸被丢弃`() {
+        val read = viewport.onVideoReconfigured(path = OTHER_TARGET, target = TARGET, width = 1280, height = 720)
+
+        assertNull(read)
         assertNull(viewport.size)
     }
 
     @Test
-    fun `视口未知时缓冲钉住回报不允许下发`() {
-        assertFalse(viewport.isPinnedAt(VideoDisplaySize(1280, 720)))
+    fun `丢弃的尺寸不占本会话的下发机会`() {
+        viewport.onVideoReconfigured(path = OTHER_TARGET, target = TARGET, width = 1280, height = 720)
+
+        val read = viewport.onVideoReconfigured(path = TARGET, target = TARGET, width = 1280, height = 720)
+
+        assertTrue(read!!.issueViewport)
     }
 
     @Test
-    fun `视口已发布但未回报钉住尺寸时不允许下发`() {
-        viewport.onDisplayWidth(1280)
-        viewport.onDisplayHeight(720)
-
-        assertFalse(viewport.isPinnedAt(null))
+    fun `非正尺寸被丢弃`() {
+        assertNull(viewport.onVideoReconfigured(path = TARGET, target = TARGET, width = 0, height = 720))
+        assertNull(viewport.onVideoReconfigured(path = TARGET, target = TARGET, width = 1280, height = 0))
+        assertNull(viewport.size)
     }
 
     @Test
-    fun `钉住尺寸与视口不一致时不允许下发`() {
-        viewport.onDisplayWidth(1280)
-        viewport.onDisplayHeight(720)
-
-        assertFalse(viewport.isPinnedAt(VideoDisplaySize(1920, 1080)))
-    }
-
-    @Test
-    fun `钉住尺寸与视口一致时允许下发`() {
-        viewport.onDisplayWidth(1280)
-        viewport.onDisplayHeight(720)
-
-        assertTrue(viewport.isPinnedAt(VideoDisplaySize(1280, 720)))
-    }
-
-    @Test
-    fun `缓存尺寸与帧尺寸一致时归还补报尺寸`() {
-        viewport.onDisplayWidth(1280)
-        viewport.onDisplayHeight(720)
-
-        assertEquals(VideoDisplaySize(1280, 720), viewport.sizeMatchingFrame(1280, 720, 1.0))
-    }
-
-    @Test
-    fun `宽高互换也算一致：旋转片源的帧尺寸与显示尺寸互换`() {
-        viewport.onDisplayWidth(1280)
-        viewport.onDisplayHeight(720)
-
-        assertEquals(VideoDisplaySize(1280, 720), viewport.sizeMatchingFrame(720, 1280, 1.0))
-    }
-
-    @Test
-    fun `帧尺寸读不到时不归还补报尺寸`() {
-        viewport.onDisplayWidth(1280)
-        viewport.onDisplayHeight(720)
-
-        assertNull(viewport.sizeMatchingFrame(0, 0, 1.0))
-        assertNull(viewport.sizeMatchingFrame(null, null, 1.0))
-    }
-
-    @Test
-    fun `帧尺寸对不上时不归还补报尺寸，后续上报照常发布`() {
-        viewport.onDisplayWidth(960)
-        viewport.onDisplayHeight(540)
-
-        assertNull(viewport.sizeMatchingFrame(1280, 720, 1.0))
-
-        viewport.onDisplayWidth(1280)
-        assertEquals(VideoDisplaySize(1280, 720), viewport.onDisplayHeight(720))
-    }
-
-    @Test
-    fun `像素宽高比把帧宽换算成显示宽后才比对`() {
-        viewport.onDisplayWidth(1920)
-        viewport.onDisplayHeight(1080)
-
-        assertEquals(VideoDisplaySize(1920, 1080), viewport.sizeMatchingFrame(1440, 1080, 4.0 / 3.0))
-    }
-
-    @Test
-    fun `像素宽高比大于 1 时换算宽并截断取整`() {
-        viewport.onDisplayWidth(872)
-        viewport.onDisplayHeight(480)
-
-        assertEquals(VideoDisplaySize(872, 480), viewport.sizeMatchingFrame(720, 480, 40.0 / 33.0))
-    }
-
-    @Test
-    fun `像素宽高比小于 1 时换算高并截断取整`() {
-        viewport.onDisplayWidth(720)
-        viewport.onDisplayHeight(540)
-
-        assertEquals(VideoDisplaySize(720, 540), viewport.sizeMatchingFrame(720, 480, 8.0 / 9.0))
-    }
-
-    @Test
-    fun `像素宽高比读不到时直接归还缓存尺寸`() {
-        viewport.onDisplayWidth(960)
-        viewport.onDisplayHeight(540)
-
-        assertEquals(VideoDisplaySize(960, 540), viewport.sizeMatchingFrame(1440, 1080, null))
-        assertEquals(VideoDisplaySize(960, 540), viewport.sizeMatchingFrame(1440, 1080, 0.0))
-    }
-
-    @Test
-    fun `缓存尺寸为空时不归还补报尺寸`() {
-        assertNull(viewport.sizeMatchingFrame(1280, 720, 1.0))
+    fun `没有当前加载目标时尺寸被丢弃`() {
+        assertNull(viewport.onVideoReconfigured(path = TARGET, target = null, width = 1280, height = 720))
+        assertNull(viewport.size)
     }
 
     private companion object {
-        const val TOLERANCE = 0.0001
+        const val TARGET = "root/a.mkv"
+        const val NEXT_TARGET = "root/b.mkv"
+        const val OTHER_TARGET = "root/c.mkv"
     }
 }

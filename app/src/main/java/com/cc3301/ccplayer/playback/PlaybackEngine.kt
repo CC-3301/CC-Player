@@ -85,15 +85,8 @@ interface PlaybackEngine {
     fun attachSurface(surface: Surface): Boolean
 
     /**
-     * 画面载体已把缓冲按 [size] 钉住；[size] 为空表示纹理已销毁，当前没有钉住的缓冲。
-     * 钉住事实只由画面载体发布，播放核心侧不自行清空。
-     * 播放核心视口只在钉住尺寸与当前视频显示尺寸一致时下发（ADR-0055）。
-     */
-    fun onBufferPinned(size: VideoDisplaySize?)
-
-    /**
      * 开启视频输出。由挂载恢复在视频输出线程上、确认 Surface 仍挂载后调用，
-     * 顺序固定为挂载 Surface、设尺寸、开窗口、恢复视频输出。
+     * 顺序固定为挂载 Surface、设视口、开窗口、恢复视频输出。
      */
     fun startVideoOutput()
 
@@ -188,7 +181,8 @@ interface PlaybackEngine {
         fun onPositionChanged(positionMillis: Long, durationMillis: Long)
 
         /**
-         * 画面尺寸变化：宽高比按这对像素值推算；宽或高非正表示当前没有画面。
+         * 视频显示尺寸：在视频输出重配后读到的 `video-out-params/dw`、`dh`，已核对归属当前加载；
+         * 宽高比按这对像素值推算。
          * [loadToken] 标识产生它的加载，控制层据此丢弃旧目标迟到的尺寸，不拿旧比例重判定方向。
          */
         fun onVideoSizeChanged(width: Int, height: Int, loadToken: Int)

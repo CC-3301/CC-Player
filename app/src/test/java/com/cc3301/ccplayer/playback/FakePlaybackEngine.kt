@@ -263,11 +263,6 @@ class FakePlaybackEngine : PlaybackEngine {
         videoTrackEnabledCalls += enabled
     }
 
-    /** 画面载体回报的缓冲钉住尺寸，按回报顺序；空表示纹理销毁后的「没有钉住」。 */
-    val pinnedBufferSizes = mutableListOf<VideoDisplaySize?>()
-    override fun onBufferPinned(size: VideoDisplaySize?) {
-        pinnedBufferSizes += size
-    }
     private var attachedSurface: Surface? = null
 
     /** 视频输出翻转次数；用于断言 3 秒无新帧只翻转一次。 */
@@ -377,19 +372,13 @@ class FakePlaybackEngine : PlaybackEngine {
         presentFrame()
     }
 
-    /**
-     * 只上报文件打开，首帧还没就绪。
-     * [videoDisplaySize] 模拟播放核心在加载完成时按当前显示尺寸补报一次：同一文件已预载过、
-     * 属性没再变化时，尺寸也归属于这次加载。
-     */
+    /** 只上报文件打开，首帧还没就绪。 */
     fun reportFileLoaded(
         targetUrl: String? = currentTargetUrl,
         loadToken: Int = currentLoadToken,
-        videoDisplaySize: VideoDisplaySize? = null,
     ) {
         listener?.onLoadActivity(LoadActivity.FileLoaded, loadToken)
         listener?.onMediaLoaded(targetUrl, loadToken, hasVideoTrack)
-        videoDisplaySize?.let { listener?.onVideoSizeChanged(it.width, it.height, loadToken) }
     }
 
     /**

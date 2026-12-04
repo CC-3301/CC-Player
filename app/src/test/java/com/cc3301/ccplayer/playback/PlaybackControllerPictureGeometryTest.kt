@@ -65,16 +65,6 @@ class PlaybackControllerPictureGeometryTest {
     }
 
     @Test
-    fun `容器尺寸变化不动播放核心视口`() = runTest {
-        val controller = playingController()
-
-        controller.onPicturePlacementFacts(RESIZED_WIDTH, RESIZED_HEIGHT, orientationPending = false)
-
-        // 视口只跟视频显示尺寸，容器怎么变都不改这一份事实。
-        assertEquals(VideoDisplaySize(1920, 1080), controller.videoDisplaySize.value)
-    }
-
-    @Test
     fun `容器尺寸变化只改视图矩形`() = runTest {
         val controller = playingController()
         val before = controller.picturePlacement.value.viewport
