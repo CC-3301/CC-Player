@@ -452,4 +452,19 @@ class PlayerControlsVisibilityTest {
 
         resumed.cancel()
     }
+
+    @Test
+    fun `淡出中按下再抬起补发单击不隐藏控制层`() {
+        now = 4_100L
+        controls.beginFadeOutIfExpired()
+        assertEquals(true, controls.fading)
+
+        // 按下撤销淡出，抬起后双击窗口到期补发单击；这一击按「点击开始时已完全显示」处理。
+        controls.onGesturePress(true)
+        controls.onGesturePress(false)
+        controls.toggle()
+
+        assertEquals(true, controls.visible)
+        assertEquals(4_000L, controls.millisUntilFadeOut())
+    }
 }
