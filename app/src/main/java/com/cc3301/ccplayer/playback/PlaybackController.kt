@@ -2967,7 +2967,15 @@ class PlaybackController(
         val current = generation ?: return
         if (!current.accepts(loadToken, null)) return
         val size = VideoDisplaySize(width, height)
+        val firstAspect = !hasKnownVideoAspectRatio(_videoAspectRatio.value)
+        // 比例首次到达会重排画面视图矩形：屏上那一帧仍按旧矩形渲染，显示在新矩形上会被拉伸。
+        val placement = _picturePlacement.value
+        val rectChanges = placement.viewport !=
+            pictureViewport(placement.containerWidth, placement.containerHeight, size.aspectRatio)
         _videoAspectRatio.value = size.aspectRatio
+        // 屏上是当前加载自己的画面时撤掉那一帧铺黑，等按新矩形上屏的帧再撤黑；
+        // 矩形不变的沿用（同比例换目标）不撤帧。
+        if (firstAspect && rectChanges && screenFrame == ScreenFrame.Target) generation?.dropFrameQuietly()
         // 帧早于比例到达：摆放按这个比例重新派生之后，矩形已提交才采纳，不等下一帧（暂停态没有新帧）。
         // 矩形还没跟上就等载体下一次回报布局，那一次同样不要求出新帧。
         val awaitingCarrierFrame = carrierFrameAwaitingAspect
