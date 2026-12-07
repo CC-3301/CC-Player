@@ -372,7 +372,7 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
                 LaunchedEffect(playerScreen.picturePlacement) {
                     sessionOrientation.onVideoAspectRatio(playerScreen.picturePlacement.aspectRatio)
                 }
-                // 屏上没有可显示画面或窗口几何重设了：载体作废已有帧，等下一帧才可能重新成立「画面已就位」。
+                // 屏上没有可显示画面：载体作废已有帧，等下一帧才可能重新成立「画面已就位」。
                 LaunchedEffect(playerScreen.frameDiscards) {
                     videoView?.discardFrame()
                 }
