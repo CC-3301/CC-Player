@@ -321,6 +321,9 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
         lifecycleScope.launch {
             settings.inAppBackgroundPlayback.collect { inAppBackgroundPlayback = it }
         }
+        // 配置变更重建：显示状态由播放页 ViewModel 保住，这里把同一个播放服务接回来；
+        // Surface 先于绑定到达时由 Surface 会话补挂，不另设等待。
+        if (playerVisible || playerPageRetained) bindPlaybackService(start = false)
         // 深色界面统一用浅色系统栏图标。
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -751,12 +754,7 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
         playback?.let { playerScreen.attach(it.controller) }
         updateKeepScreenOn()
         requestNotificationPermission()
-        if (!bound) {
-            val intent = Intent(this, PlaybackService::class.java)
-            ContextCompat.startForegroundService(this, intent)
-            bindService(intent, connection, BIND_AUTO_CREATE)
-            bound = true
-        }
+        bindPlaybackService()
     }
 
     /** 起播前连不上时用提示条告知。 */
@@ -1085,6 +1083,27 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
         }
     }
 
+    /**
+     * 绑定播放服务：进播放页与配置变更重建后接回同一个会话共用；
+     * 重连后的挂载、可渲染事实与前后台同步都在 [connection] 的回调里。
+     *
+     * [start] 只在进播放页时拉起服务；重建接回时服务已经在跑，只绑定。
+     */
+    private fun bindPlaybackService(start: Boolean = true) {
+        if (bound) return
+        val intent = Intent(this, PlaybackService::class.java)
+        if (start) ContextCompat.startForegroundService(this, intent)
+        bindService(intent, connection, BIND_AUTO_CREATE)
+        bound = true
+    }
+
+    /** 只解绑界面连接：服务与播放核心留着，等新界面接回；配置变更重建走这一条。 */
+    private fun unbindPlaybackService() {
+        if (!bound) return
+        unbindService(connection)
+        bound = false
+    }
+
     private fun stopPlaybackService() {
         // 控制层可能比界面活得久：先摘下字节源出口，别把已销毁的界面留在服务里。
         playback?.controller?.attachNetworkSources(discardByteSources = { false }, retain = { })
@@ -1095,8 +1114,7 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
         // 引擎已经不在：挂载记录随之作废，重新连上时按现有 Surface 补挂。
         surfaceRecovery.reset()
         if (bound) {
-            unbindService(connection)
-            bound = false
+            unbindPlaybackService()
             stopService(Intent(this, PlaybackService::class.java))
         }
     }
@@ -1205,8 +1223,13 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
         if (isFinishing) diagnostics.logSync("应用退出")
         surfaceSession.release()
         surfaceRecovery.release()
-        releaseNetworkStreams()
-        stopPlaybackService()
+        // 配置变更重建：只解绑连接，播放服务、播放核心与正在读的网络流都不结束，由新界面接回。
+        if (isChangingConfigurations) {
+            unbindPlaybackService()
+        } else {
+            releaseNetworkStreams()
+            stopPlaybackService()
+        }
         super.onDestroy()
     }
 
