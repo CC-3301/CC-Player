@@ -854,12 +854,19 @@ class PlaybackController(
      * 画面视图矩形（像素）变化：窗口尺寸要按新矩形重设一次。
      *
      * 载体已在转发之前作废旧矩形下渲染的帧，变化之后到达的帧才算「画面已就位」（ADR-0058）。
+     * 屏上是当前加载自己的画面时，重设窗口即撤掉那一帧、铺黑：那一帧按旧矩形渲染，显示在新矩形上会被拉伸，
+     * 等变化之后到达的新帧再撤黑。切集沿用旧画面时不动屏上那一帧。
      * 播放核心真正写了新尺寸才可能不重绘：暂停态补一次位置中性刷新取帧，位置不变（ADR-0026、ADR-0055）。
      */
     fun onViewRectChanged(viewRectWidth: Int, viewRectHeight: Int) {
         // 载体按新矩形作废了自己的帧：帧先到、比例后到记下的那次确认同样不再算数。
         carrierFrameAwaitingAspect = false
         if (!engine.setViewRect(viewRectWidth, viewRectHeight)) return
+        // 屏上那一帧按旧矩形渲染：撤掉它，黑底盖到变化之后到达的新帧为止。
+        if (screenFrame == ScreenFrame.Target) {
+            generation?.dropFrame()
+            settlePresentation()
+        }
         if (paused && canRefreshPausedFrame()) engine.refreshFrame()
     }
 
