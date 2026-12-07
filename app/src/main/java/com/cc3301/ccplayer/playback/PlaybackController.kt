@@ -160,7 +160,7 @@ class PlaybackController(
     private val _quietBlack = MutableStateFlow(false)
     val quietBlack: StateFlow<Boolean> = _quietBlack.asStateFlow()
     /**
-     * 载体已有帧的作废事实：屏上没有可显示的画面、播放核心重设视口时递增，界面转给画面载体。
+     * 载体已有帧的作废事实：屏上没有可显示的画面（换目标、撤帧、后台切集）时递增，界面转给画面载体。
      * 载体收到后纹理里那一帧不再算数，要等下一帧才可能重新成立「画面已就位」。
      */
     private val _frameDiscards = MutableStateFlow(0L)
@@ -173,10 +173,10 @@ class PlaybackController(
     private var carrierFrameAwaitingAspect = false
 
     /**
-     * 画面载体最近一次回报的布局宽高：比例晚于帧到达时，据此判定那一刻视图矩形是否已按新比例提交。
+     * 画面载体最近一次回报的视图矩形：比例晚于帧到达时，据此判定那一刻矩形是否已按新比例提交。
      * 布局事实只由载体回报，控制层不自己推算视图尺寸。
      */
-    private var carrierLaidOutSize: VideoDisplaySize? = null
+    private var carrierViewRect: ViewRectSize? = null
 
     /** 打开交接之前那个目标的比例：交接期间不拿它当新目标的比例，取消交接时原样恢复。 */
     private var aspectRatioBeforeHandover: Double? = null
@@ -825,7 +825,7 @@ class PlaybackController(
     }
 
     /**
-     * 画面载体产出「画面已就位」：纹理里有帧，[laidOutWidth]/[laidOutHeight] 是视图此刻的布局宽高。
+     * 画面载体产出「画面已就位」：纹理里有帧，[viewRectWidth]/[viewRectHeight] 是视图此刻的矩形。
      * 屏上还没有画面时，撤黑只认这一条。
      *
      * 矩形是否已按当前比例提交由这里用自己的摆放结论判：视图还是旧矩形时就撤黑，会露出一帧
@@ -835,13 +835,13 @@ class PlaybackController(
      * 这里的比例闸只决定「这一帧能不能采纳」；[PicturePlacement.blackLayer] 里的比例判据决定
      * 「这一刻盖不盖」，两者取同一个 [hasKnownVideoAspectRatio]，不是两套判据。
      */
-    fun onPicturePresented(laidOutWidth: Int, laidOutHeight: Int) {
-        // 布局事实先记下：比例晚到时要拿它判那一刻的矩形是否已提交。
-        carrierLaidOutSize = VideoDisplaySize(laidOutWidth, laidOutHeight)
+    fun onPicturePresented(viewRectWidth: Int, viewRectHeight: Int) {
+        // 视图矩形先记下：比例晚到时要拿它判那一刻的矩形是否已提交。
+        carrierViewRect = ViewRectSize(viewRectWidth, viewRectHeight)
         if (!active || !mediaLoaded) return
         if (screenFrame != ScreenFrame.None) return
         if (!hasKnownVideoAspectRatio(_videoAspectRatio.value)) {
-            // 帧已经到了、比例还没到：记下载体已经确认，比例到达即采纳，不等下一帧。
+            // 帧已经到了、比例还没到：先记下这次确认；比例到达后矩形要重设时，这次确认随旧帧一起作废。
             carrierFrameAwaitingAspect = true
             return
         }
@@ -850,18 +850,31 @@ class PlaybackController(
         adoptTargetFrame()
     }
 
-    /** 视图矩形是否已按摆放结论提交：布局宽高取画面载体最近一次回报，没回报过不算提交。 */
+    /**
+     * 画面视图矩形（像素）变化：窗口尺寸要按新矩形重设一次。
+     *
+     * 载体已在转发之前作废旧矩形下渲染的帧，变化之后到达的帧才算「画面已就位」（ADR-0058）。
+     * 播放核心真正写了新尺寸才可能不重绘：暂停态补一次位置中性刷新取帧，位置不变（ADR-0026、ADR-0055）。
+     */
+    fun onViewRectChanged(viewRectWidth: Int, viewRectHeight: Int) {
+        // 载体按新矩形作废了自己的帧：帧先到、比例后到记下的那次确认同样不再算数。
+        carrierFrameAwaitingAspect = false
+        if (!engine.setViewRect(viewRectWidth, viewRectHeight)) return
+        if (paused && canRefreshPausedFrame()) engine.refreshFrame()
+    }
+
+    /** 视图矩形是否已按摆放结论提交：取画面载体最近一次回报，没回报过不算提交。 */
     private fun carrierRectCommitted(): Boolean {
-        val laidOut = carrierLaidOutSize ?: return false
-        return pictureViewportCommitted(_picturePlacement.value.viewport, laidOut.width, laidOut.height)
+        val viewRect = carrierViewRect ?: return false
+        return pictureViewportCommitted(_picturePlacement.value.viewport, viewRect.width, viewRect.height)
     }
 
     /**
      * 界面喂入画面摆放的输入事实：视频区容器尺寸（像素）与是否还在等屏幕方向。
      *
      * 容器尺寸变化当场提交几何，视图矩形换成新容器的内接矩形；界面每次重组都上报当前事实，
-     * 事实没变不重排提交。播放核心视口固定为视频显示尺寸，容器几何变化不让播放核心重解，
-     * 因此不等帧，也不要一次重绘；缩放由画面载体采样完成。
+     * 事实没变不重排提交。这里只改视图矩形：窗口尺寸由载体按视图矩形另报一次，
+     * 容器几何变化不在这里等帧。
      */
     fun onPicturePlacementFacts(containerWidth: Int, containerHeight: Int, orientationPending: Boolean) {
         val current = _picturePlacement.value
@@ -2193,7 +2206,7 @@ class PlaybackController(
      * 以同一目标重发加载：不换索引、不改暂停意图、不重置进度。
      * 重发前丢弃在途加载代际，否则旧代的加载完成会被配给旧令牌而丢弃，重试等于没做。
      *
-     * 三个分支都走 [PlaybackEngine.start]，按新目标重发：视口下发额度复位，几何等本次重配读到尺寸后再判。
+     * 三个分支都走 [PlaybackEngine.start]，按新目标重发：窗口尺寸不随目标改变，只有视图矩形变化才重设。
      */
     private fun reloadTarget(media: MediaFile, phase: LoadPhase) {
         engine.discardInFlightLoads()
@@ -2947,19 +2960,6 @@ class PlaybackController(
         scope.launch { progressStore.save(record) }
     }
 
-    /**
-     * 播放核心重设视口：屏上已有的帧按旧几何渲染，不再算撤黑判据。
-     * 只作废撤黑判据，不改黑底与屏上呈现。
-     */
-    override fun onViewportGeometrySet(loadToken: Int) {
-        if (!active) return
-        val current = generation ?: return
-        if (!current.accepts(loadToken, null)) return
-        // 比例晚于帧到达时记下的那次确认属于重设之前那一帧，一并作废。
-        carrierFrameAwaitingAspect = false
-        _frameDiscards.value += 1
-    }
-
     override fun onVideoSizeChanged(width: Int, height: Int, loadToken: Int) {
         if (!active || width <= 0 || height <= 0) return
         // 尺寸属于当前代际自己的目标：打开交接与换目标期间旧目标迟到的上报不采纳，
@@ -3042,10 +3042,6 @@ class PlaybackController(
 
         override fun onPositionChanged(positionMillis: Long, durationMillis: Long) {
             scope.launch { target.onPositionChanged(positionMillis, durationMillis) }
-        }
-
-        override fun onViewportGeometrySet(loadToken: Int) {
-            scope.launch { target.onViewportGeometrySet(loadToken) }
         }
 
         override fun onVideoSizeChanged(width: Int, height: Int, loadToken: Int) {
