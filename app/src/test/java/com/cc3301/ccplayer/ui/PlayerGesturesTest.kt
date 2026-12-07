@@ -268,4 +268,39 @@ class PlayerGesturesTest {
         )
     }
 
+    @Test
+    fun `一串滚轮内的提示增量从这一串起点累计`() {
+        val chain = PlayerWheelSeekChain()
+
+        // 每格落定会把播放位置推到上一格目标；提示增量仍按这一串的起点算。
+        val steps = listOf(
+            Triple(100_000L, 105_000L, 5_000L),
+            Triple(105_000L, 110_000L, 10_000L),
+            Triple(110_000L, 115_000L, 15_000L),
+        )
+        for ((positionMillis, targetMillis, expectedDeltaMillis) in steps) {
+            assertEquals(expectedDeltaMillis, chain.delta(positionMillis, targetMillis))
+        }
+    }
+
+    @Test
+    fun `一串结束后重新从五秒起算`() {
+        val chain = PlayerWheelSeekChain()
+        assertEquals(5_000L, chain.delta(100_000L, 105_000L))
+        assertEquals(10_000L, chain.delta(105_000L, 110_000L))
+
+        // 提示收起或拖动接手都算这一串结束：下一串从当时的播放位置重新取起点。
+        chain.reset()
+
+        assertEquals(5_000L, chain.delta(110_000L, 115_000L))
+        assertEquals(10_000L, chain.delta(115_000L, 120_000L))
+    }
+
+    @Test
+    fun `起点为空时按当前位置起算`() {
+        val chain = PlayerWheelSeekChain()
+
+        // 后退同样按这一串的起点起算。
+        assertEquals(-5_000L, chain.delta(48_000L, 43_000L))
+    }
 }

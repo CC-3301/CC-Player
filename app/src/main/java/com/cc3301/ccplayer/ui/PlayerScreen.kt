@@ -1138,10 +1138,14 @@ private fun PlayerGestureLayer(
     // 滚轮一格当场落定，不经过预览状态：提示按自己的显示时长收起，不跟着预览状态走。
     // 拖动开始会重启这段计时，不把拖动中途的提示收掉。
     var wheelSeekHints by remember { mutableIntStateOf(0) }
+    // 滚轮提示的增减量按这一串连续滚动的起点累计：每格落定都会把播放位置推到上一格目标，
+    // 不记住串起点就会一直显示单格步长。
+    val wheelSeekChain = remember { PlayerWheelSeekChain() }
     LaunchedEffect(wheelSeekHints, seekDragActive) {
         if (wheelSeekHints == 0 || seekDragActive) return@LaunchedEffect
         delay(SEEK_HINT_VISIBLE_MILLIS)
         latestOnSeekHint.value(null)
+        wheelSeekChain.reset()
     }
 
     Box(
@@ -1219,6 +1223,8 @@ private fun PlayerGestureLayer(
                                     ).also {
                                         seekDrag = it
                                         seekDragActive = true
+                                        // 拖动接手：滚轮那一串结束，下一串从拖动后的位置重新起算。
+                                        wheelSeekChain.reset()
                                     }
                                     // 目标恒为手指当前位置；死区只决定这一刻要不要重发 seek。
                                     seek.preview(update.seekDragX)?.let { target ->
@@ -1252,7 +1258,7 @@ private fun PlayerGestureLayer(
                 }
             }
             // 滚轮调时长：中间区域上滚后退、下滚前进 5 秒，每格在最后一次已下发的目标上累加，
-            // 播放位置跟不上也照常累加；每格当场落定并解除静音，提示按显示时长收起。
+            // 播放位置跟不上也照常累加；提示的增减量按这一串的起点累计，每格当场落定并解除静音。
             .pointerInput(gesturesEnabled, seekAllowed) {
                 if (!gesturesEnabled || !seekAllowed) return@pointerInput
                 awaitPointerEventScope {
@@ -1262,10 +1268,12 @@ private fun PlayerGestureLayer(
                         val change = event.changes.firstOrNull() ?: continue
                         if (gestureZone(change.position.x, size.width) != GestureZone.Center) continue
                         val step = wheelSeekStep(change.scrollDelta.y) ?: continue
+                        // 起点在第一次滚动时取当时的播放位置：落定会立刻推进播放位置，不能用落定后的值。
+                        val position = latestPosition.value
                         val target = latestOnSeekStep.value(step) ?: continue
                         change.consume()
                         latestOnGestureInteraction.value()
-                        latestOnSeekHint.value(SeekHint(target, target - latestPosition.value))
+                        latestOnSeekHint.value(SeekHint(target, wheelSeekChain.delta(position, target)))
                         wheelSeekHints++
                     }
                 }
