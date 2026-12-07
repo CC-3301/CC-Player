@@ -3,7 +3,6 @@ package com.cc3301.ccplayer.diagnostics
 import android.content.res.Configuration
 import java.util.Locale
 
-/** 参与比较的界面配置快照：只留比较需要的值。 */
 data class ConfigurationSnapshot(
     val uiMode: Int,
     val fontScale: Float,
@@ -27,7 +26,6 @@ object LastConfigurationSnapshot {
     var value: ConfigurationSnapshot? = null
 }
 
-/** 取当前配置的快照。 */
 fun configurationSnapshot(config: Configuration): ConfigurationSnapshot = ConfigurationSnapshot(
     uiMode = config.uiMode,
     fontScale = config.fontScale,
@@ -45,61 +43,35 @@ fun configurationSnapshot(config: Configuration): ConfigurationSnapshot = Config
     colorMode = config.colorMode,
 )
 
-/** 与上一次快照相比真正变化的配置项；没有上一次快照时不比较。 */
 fun configurationChanges(previous: ConfigurationSnapshot?, current: ConfigurationSnapshot): List<String> {
     if (previous == null) return emptyList()
-    return buildList {
-        if (previous.uiMode != current.uiMode) {
-            add("uiMode ${uiModeText(previous.uiMode)}->${uiModeText(current.uiMode)}")
-        }
-        if (previous.fontScale != current.fontScale) {
-            add("fontScale ${fontScaleText(previous.fontScale)}->${fontScaleText(current.fontScale)}")
-        }
-        if (previous.densityDpi != current.densityDpi) {
-            add("densityDpi ${previous.densityDpi}->${current.densityDpi}")
-        }
-        if (previous.locale != current.locale) {
-            add("locale ${previous.locale}->${current.locale}")
-        }
-        if (previous.screenWidthDp != current.screenWidthDp) {
-            add("screenWidthDp ${previous.screenWidthDp}->${current.screenWidthDp}")
-        }
-        if (previous.screenHeightDp != current.screenHeightDp) {
-            add("screenHeightDp ${previous.screenHeightDp}->${current.screenHeightDp}")
-        }
-        if (previous.smallestScreenWidthDp != current.smallestScreenWidthDp) {
-            add("smallestScreenWidthDp ${previous.smallestScreenWidthDp}->${current.smallestScreenWidthDp}")
-        }
-        if (previous.orientation != current.orientation) {
-            add("orientation ${previous.orientation}->${current.orientation}")
-        }
-        if (previous.screenLayout != current.screenLayout) {
-            add("screenLayout ${previous.screenLayout}->${current.screenLayout}")
-        }
-        if (previous.keyboard != current.keyboard) {
-            add("keyboard ${previous.keyboard}->${current.keyboard}")
-        }
-        if (previous.keyboardHidden != current.keyboardHidden) {
-            add("keyboardHidden ${previous.keyboardHidden}->${current.keyboardHidden}")
-        }
-        if (previous.navigation != current.navigation) {
-            add("navigation ${previous.navigation}->${current.navigation}")
-        }
-        if (previous.touchscreen != current.touchscreen) {
-            add("touchscreen ${previous.touchscreen}->${current.touchscreen}")
-        }
-        if (previous.colorMode != current.colorMode) {
-            add("colorMode ${previous.colorMode}->${current.colorMode}")
-        }
-    }
+    return listOfNotNull(
+        diff("uiMode", uiModeText(previous.uiMode), uiModeText(current.uiMode)),
+        diff("fontScale", fontScaleText(previous.fontScale), fontScaleText(current.fontScale)),
+        diff("densityDpi", previous.densityDpi, current.densityDpi),
+        diff("locale", previous.locale, current.locale),
+        diff("screenWidthDp", previous.screenWidthDp, current.screenWidthDp),
+        diff("screenHeightDp", previous.screenHeightDp, current.screenHeightDp),
+        diff("smallestScreenWidthDp", previous.smallestScreenWidthDp, current.smallestScreenWidthDp),
+        diff("orientation", previous.orientation, current.orientation),
+        diff("screenLayout", previous.screenLayout, current.screenLayout),
+        diff("keyboard", previous.keyboard, current.keyboard),
+        diff("keyboardHidden", previous.keyboardHidden, current.keyboardHidden),
+        diff("navigation", previous.navigation, current.navigation),
+        diff("touchscreen", previous.touchscreen, current.touchscreen),
+        diff("colorMode", previous.colorMode, current.colorMode),
+    )
 }
 
-/** 界面重建或系统配置变化的日志行；没有变化项时只记事件本身。 */
+/** 没有变化项时只记事件本身。 */
 fun configurationChangeLine(rebuilt: Boolean, changes: List<String>): String {
     val event = if (rebuilt) "界面重建" else "系统配置变化"
     if (changes.isEmpty()) return event
     return "$event: ${changes.joinToString(", ")}"
 }
+
+private fun diff(name: String, previous: Any, current: Any): String? =
+    if (previous == current) null else "$name $previous->$current"
 
 private fun uiModeText(value: Int): String = "0x" + Integer.toHexString(value)
 
