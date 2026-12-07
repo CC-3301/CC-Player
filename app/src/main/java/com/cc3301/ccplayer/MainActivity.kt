@@ -225,10 +225,19 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
         }
     }
 
-    private var playerVisible by mutableStateOf(false)
+    /** 播放页是否显示：状态在播放页 ViewModel，界面重建后仍停在播放页。 */
+    private var playerVisible: Boolean
+        get() = playerScreen.playerVisible
+        set(value) {
+            playerScreen.playerVisible = value
+        }
 
     /** 播放页视图是否常驻：离开播放页继续播放时保留视图，只隐藏；结束播放时置回 false。 */
-    private var playerPageRetained by mutableStateOf(false)
+    private var playerPageRetained: Boolean
+        get() = playerScreen.playerPageRetained
+        set(value) {
+            playerScreen.playerPageRetained = value
+        }
 
     /** 「APP 内后台播放」当前取值：离开播放页时决定是否停止播放。 */
     private var inAppBackgroundPlayback = SettingsRepository.DEFAULT_IN_APP_BACKGROUND_PLAYBACK
