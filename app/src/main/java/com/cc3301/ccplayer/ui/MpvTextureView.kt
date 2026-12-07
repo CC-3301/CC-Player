@@ -60,10 +60,10 @@ class MpvTextureView(context: Context, attrs: AttributeSet? = null) :
     override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
         // 纹理先于布局挂上时尺寸还是 0：等布局给出宽高后补设这一次初始缓冲。
         texture?.let { applyInitialBufferSize(it, width, height) }
+        // 视图矩形变了：纹理里那一帧按旧矩形渲染，不再算数。
+        facts.discardFrame()
         invalidate()
         forceLayerRefresh()
-        // 视图尺寸换了：矩形是否已按摆放给出的比例提交要重判一次。
-        publishPresented()
     }
 
     /**
@@ -155,7 +155,7 @@ class MpvTextureView(context: Context, attrs: AttributeSet? = null) :
 
         /**
          * 画面已就位：纹理里有帧；[laidOutWidth]/[laidOutHeight] 是视图此刻的布局宽高，
-         * 矩形是否已按当前比例提交由宿主判。每出一个帧、每次布局变化都回报一次；宿主据此撤黑。
+         * 矩形是否已按当前比例提交由宿主判。每出一个新帧回报一次；宿主据此撤黑。
          */
         fun onPicturePresented(laidOutWidth: Int, laidOutHeight: Int)
     }
