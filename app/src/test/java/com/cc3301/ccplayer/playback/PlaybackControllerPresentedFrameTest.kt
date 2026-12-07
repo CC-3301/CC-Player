@@ -254,7 +254,7 @@ class PlaybackControllerPresentedFrameTest {
     }
 
     @Test
-    fun `切集沿用旧画面，内容信号到达就换比例`() = runTest {
+    fun `切集沿用屏幕末帧，内容信号到达就换比例`() = runTest {
         val controller = playingController()
         assertTrue(controller.picturePlacement.value.showsPicture)
 
