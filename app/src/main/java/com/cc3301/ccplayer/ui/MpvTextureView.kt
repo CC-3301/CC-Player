@@ -28,7 +28,7 @@ class MpvTextureView(context: Context, attrs: AttributeSet? = null) :
     private var surface: Surface? = null
     private var texture: SurfaceTexture? = null
 
-    /** 初始缓冲是否已设：纹理新建时缓冲是 1×1，只在挂上后设一次，纹理销毁时复位。 */
+    /** 初始缓冲是否已设：只在纹理挂上后设一次，纹理销毁时复位。 */
     private var initialBufferSized = false
 
     /** 本视图自己持有的帧事实。 */
@@ -46,7 +46,6 @@ class MpvTextureView(context: Context, attrs: AttributeSet? = null) :
     override fun onSurfaceTextureAvailable(surfaceTexture: SurfaceTexture, width: Int, height: Int) {
         // 新建的纹理里还没有帧：挂上后要等下一帧。
         facts.discardFrame()
-        // 先按布局宽高设初始缓冲，再交给播放核心：核心初始化时读到的就不是默认的 1×1。
         applyInitialBufferSize(surfaceTexture, width, height)
         callback?.onSurfaceReady(surfaceOf(surfaceTexture))
     }
@@ -88,14 +87,8 @@ class MpvTextureView(context: Context, attrs: AttributeSet? = null) :
         callback?.onViewAttached(this)
     }
 
-    /**
-     * 缓冲几何变化：变化之前渲染的那一帧不属于新几何，作废已有帧。
-     *
-     * 不转发给宿主，也不改布局事实：视图矩形与摆放不随缓冲尺寸变化。
-     */
-    override fun onSurfaceTextureSizeChanged(surfaceTexture: SurfaceTexture, width: Int, height: Int) {
-        facts.discardFrame()
-    }
+    /** 父类 onSizeChanged 是本类唯一会回调它的地方，本类不调父类，因此这里不做任何事。 */
+    override fun onSurfaceTextureSizeChanged(surfaceTexture: SurfaceTexture, width: Int, height: Int) = Unit
 
     /** 每来一帧都重算一次「画面已就位」：作废之后的第一帧就是撤黑的那一帧。 */
     override fun onSurfaceTextureUpdated(surfaceTexture: SurfaceTexture) {
@@ -136,13 +129,17 @@ class MpvTextureView(context: Context, attrs: AttributeSet? = null) :
     /**
      * 按布局宽高设一次初始缓冲尺寸。
      *
-     * 纹理新建时缓冲是 1×1，播放核心按它出首帧，屏上把这一个像素拉满。宽高有一个不为正就不设，
-     * 等下一次布局补齐；设成之后不再设，之后缓冲几何由播放核心的视口决定。
+     * 框架在交出纹理之前已按视图宽高设过默认缓冲，但视图以零尺寸挂上时（容器还没测量）那一次设的是零，
+     * 缓冲停在 1×1；布局随后给出宽高时，父类 onSizeChanged 那条重设路径被本类跳过，没有人再设一次。
+     * 这里补上这一次：宽高有一个不为正就等下一次布局，设成之后不再设。
+     *
+     * 设成功即作废已有帧：纹理里那一帧按旧几何渲染，不属于新几何。
      */
     private fun applyInitialBufferSize(surfaceTexture: SurfaceTexture, width: Int, height: Int) {
         if (initialBufferSized || width <= 0 || height <= 0) return
         surfaceTexture.setDefaultBufferSize(width, height)
         initialBufferSized = true
+        facts.discardFrame()
     }
 
     private fun releaseSurface() {
