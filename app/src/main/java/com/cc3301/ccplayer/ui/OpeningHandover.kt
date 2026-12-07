@@ -44,12 +44,6 @@ enum class HandoverAttempt {
  * 已接手后目标的首个就绪、切集与终态不改阶段：它们只作为播放页加载事实的输入。
  */
 class OpeningHandover(
-    private val startPlayback: (
-        playlist: List<MediaFile>,
-        current: MediaFile,
-        generation: Int,
-        directoryEntries: List<MediaFile>,
-    ) -> Boolean,
     private val nowMillis: () -> Long,
 ) {
 
@@ -112,8 +106,17 @@ class OpeningHandover(
      * 尝试接手：播放服务与画面就绪时调用。
      *
      * 接手标记与起播在同一个调用里完成：控制层接受才算接手，不接受即作废这次打开。
+     * 起播出口由界面在调用时提供：交接跨配置变更保留，起播仍要落到当前界面接上的播放服务。
      */
-    fun attemptHandover(canStart: Boolean): HandoverAttempt {
+    fun attemptHandover(
+        canStart: Boolean,
+        startPlayback: (
+            playlist: List<MediaFile>,
+            current: MediaFile,
+            generation: Int,
+            directoryEntries: List<MediaFile>,
+        ) -> Boolean,
+    ): HandoverAttempt {
         if (!canStart) return HandoverAttempt.NotYet
         if (phase != EntryPhase.AwaitingHandover) return HandoverAttempt.NotYet
         val request = pending ?: return HandoverAttempt.NotYet
