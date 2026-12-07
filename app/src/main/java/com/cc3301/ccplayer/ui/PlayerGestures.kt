@@ -173,6 +173,26 @@ fun wheelSeekStep(scrollDeltaY: Float): Long? = when {
 }
 
 /**
+ * 滚轮调时长的一串连续滚动：提示的增减量相对这一串的起点累计。
+ * 起点在第一次滚动时取当时的播放位置；这一串结束（提示收起或拖动接手）后清零，下一串重新起算。
+ */
+class PlayerWheelSeekChain {
+
+    private var startMillis: Long? = null
+
+    /** 这一格的提示增量：目标减去这一串的起点；起点为空时用当前位置起算。 */
+    fun delta(positionMillis: Long, targetMillis: Long): Long {
+        val start = startMillis ?: positionMillis.also { startMillis = it }
+        return targetMillis - start
+    }
+
+    /** 这一串结束：下一串从当时的播放位置重新起算。 */
+    fun reset() {
+        startMillis = null
+    }
+}
+
+/**
  * 累计位移达到阈值后进入的手势：两侧只接受上下拖动，中间只接受左右拖动。
  * 位移未超过 [thresholdPx] 时返回 null，避免把点按抖动当成拖动。
  */
