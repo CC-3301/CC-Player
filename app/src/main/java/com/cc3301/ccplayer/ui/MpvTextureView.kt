@@ -57,7 +57,6 @@ class MpvTextureView(context: Context, attrs: AttributeSet? = null) :
      * 纹理挂上时宽高还是零的话，这里补设这一次初始缓冲；之后只重绘视图，再让图层按新视图尺寸重建一次。
      */
     override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
-        // 纹理先于布局挂上时宽高还是零：等布局给出宽高后补设这一次初始缓冲。
         texture?.let { applyInitialBufferSize(it, width, height) }
         invalidate()
         forceLayerRefresh()
