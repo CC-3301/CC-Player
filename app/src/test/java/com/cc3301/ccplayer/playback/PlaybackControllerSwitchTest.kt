@@ -825,7 +825,7 @@ class PlaybackControllerSwitchTest {
         engine.hasVideoTrack = false
         engine.reportMediaLoaded()
 
-        // 纯音频没有新视频帧可等，不再沿用旧画面，切完保持黑底。
+        // 纯音频没有新视频帧可等，不再沿用屏幕末帧，切完保持黑底。
         assertFalse(controller.switching.value)
         assertFalse(showsPicture(controller))
         assertEquals(PlaybackState.Playing, controller.state.value)
@@ -837,7 +837,7 @@ class PlaybackControllerSwitchTest {
         val controller = playingController("ep1.mkv", "ep2.mkv", "ep3.mkv")
         controller.next()
 
-        // 目标没有视频轨，但文件刚加载、还没就绪：这一次切集内不再沿用旧画面。
+        // 目标没有视频轨，但文件刚加载、还没就绪：这一次切集内不再沿用屏幕末帧。
         engine.hasVideoTrack = false
         engine.reportFileLoaded()
         assertTrue(controller.switching.value)
@@ -899,7 +899,7 @@ class PlaybackControllerSwitchTest {
 
         controller.next()
 
-        // 恢复期屏幕上仍是原片画面（沿用旧帧）：这一段切集接着沿用，不铺黑底。
+        // 恢复期屏幕上仍是原片画面（沿用屏幕末帧）：这一段切集接着沿用，不铺黑底。
         assertEquals(1, controller.currentIndex.value)
         assertTrue(showsPicture(controller))
         assertFalse(blackLayer(controller))
@@ -2136,7 +2136,7 @@ class PlaybackControllerSwitchTest {
         controller.pauseForBackground()
         assertTrue(showsPicture(controller))
 
-        // 继续播放后仍等不到帧：60 秒兜底回退原片，片尾恢复不再沿用旧帧。
+        // 继续播放后仍等不到帧：60 秒兜底回退原片，片尾恢复不再沿用屏幕末帧。
         controller.resume()
         advanceTimeBy(PlaybackController.NO_FRAME_WINDOW_MILLIS)
         runCurrent()
