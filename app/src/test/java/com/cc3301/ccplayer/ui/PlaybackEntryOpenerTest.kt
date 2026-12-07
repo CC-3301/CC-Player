@@ -112,20 +112,19 @@ class PlaybackEntryOpenerTest {
         streams: () -> NetworkStreams,
         diagnostics: DiagnosticsLog = NoDiagnosticsLog,
     ): PlaybackEntryOpener {
-        handover = OpeningHandover(
-            startPlayback = { files, media, generation, entries ->
-                recorder.start(media, files, entries, generation)
-                true
-            },
-            nowMillis = { 0L },
-        )
+        handover = OpeningHandover(nowMillis = { 0L })
         return PlaybackEntryOpener(
             scope = scope,
             handover = handover,
             directoryEntries = directoryEntries,
             networkStreams = streams,
             onEnterPlayer = recorder::enter,
-            onPrepared = { handover.attemptHandover(canStart = true) },
+            onPrepared = {
+                handover.attemptHandover(canStart = true) { files, media, generation, entries ->
+                    recorder.start(media, files, entries, generation)
+                    true
+                }
+            },
             onShowFailure = recorder::showFailure,
             onLeavePlayer = recorder::leave,
             diagnostics = diagnostics,

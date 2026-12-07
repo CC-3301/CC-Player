@@ -369,20 +369,14 @@ class PlayerScreenPhaseTest {
     @Test
     fun `宿主按入口事实组装会话与阶段`() {
         val viewModel = PlayerScreenViewModel()
-        val ready = viewModel.session(
-            entryPhase = null,
-            preparesInPage = false,
-            host = PlayerHostMenuFacts(),
-        )
+        val ready = viewModel.session(host = PlayerHostMenuFacts())
         assertEquals(PlayerScreenPhase.Ready, ready.loading.phase)
         assertFalse(ready.loading.buffering)
         assertFalse(ready.loading.opening)
 
-        val preparing = viewModel.session(
-            entryPhase = EntryPhase.Preparing,
-            preparesInPage = true,
-            host = PlayerHostMenuFacts(),
-        )
+        // 视频打开在播放页里准备：入口阶段由打开交接给出。
+        viewModel.handover.begin(preparing = true)
+        val preparing = viewModel.session(host = PlayerHostMenuFacts())
         assertEquals(PlayerScreenPhase.Preparing, preparing.loading.phase)
         assertTrue(preparing.loading.buffering)
         assertTrue(preparing.loading.opening)
@@ -393,8 +387,6 @@ class PlayerScreenPhaseTest {
         // 取值按当帧传入，在会话组装处一次合入；其余菜单事实仍来自收集。
         val viewModel = PlayerScreenViewModel()
         val session = viewModel.session(
-            entryPhase = null,
-            preparesInPage = false,
             host = PlayerHostMenuFacts(
                 orientationMode = OrientationMode.FollowVideo,
                 orientationOverride = ScreenOrientation.Landscape,

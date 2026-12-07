@@ -1273,7 +1273,9 @@ private fun PlayerGestureLayer(
                         val target = latestOnSeekStep.value(step) ?: continue
                         change.consume()
                         latestOnGestureInteraction.value()
-                        latestOnSeekHint.value(SeekHint(target, wheelSeekChain.delta(position, target)))
+                        latestOnSeekHint.value(
+                            SeekHint(target, wheelSeekChain.accumulatedDelta(position, target)),
+                        )
                         wheelSeekHints++
                     }
                 }

@@ -68,6 +68,7 @@ import com.cc3301.ccplayer.settings.OrientationMode
 import com.cc3301.ccplayer.settings.SettingsRepository
 import com.cc3301.ccplayer.streaming.StaleSourceDiscardPolicy
 import com.cc3301.ccplayer.ui.AppScreen
+import com.cc3301.ccplayer.ui.EntryPhase
 import com.cc3301.ccplayer.ui.FailedEntryExit
 import com.cc3301.ccplayer.ui.HandoverAttempt
 import com.cc3301.ccplayer.ui.HomeBackResult
@@ -80,7 +81,6 @@ import com.cc3301.ccplayer.ui.MediaVolumeControl
 import com.cc3301.ccplayer.ui.MpvTextureView
 import com.cc3301.ccplayer.ui.NavigationViewModel
 import com.cc3301.ccplayer.ui.NotificationOpenAction
-import com.cc3301.ccplayer.ui.OpeningHandover
 import com.cc3301.ccplayer.ui.PlaybackEntryOpener
 import com.cc3301.ccplayer.ui.PlayerActions
 import com.cc3301.ccplayer.ui.PlayerActionsAdapter
@@ -254,12 +254,6 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
     /** 屏幕当前的四向方向；只在系统配置真正变化时更新，请求的方向本身不算到位。 */
     private var screenOrientation by mutableStateOf(ScreenOrientation.Portrait)
 
-    /** 打开交接：入口阶段、代际、兜底计时与待起播请求都由它持有。 */
-    private val openingHandover = OpeningHandover(
-        startPlayback = ::startOpeningPlayback,
-        nowMillis = SystemClock::elapsedRealtime,
-    )
-
     /** 等待接手兜底的 ticker；只在前台运行，退后台即停。 */
     private var entryHandoverJob: Job? = null
 
@@ -267,7 +261,7 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
     private val playbackEntryOpener by lazy {
         PlaybackEntryOpener(
             scope = lifecycleScope,
-            handover = openingHandover,
+            handover = playerScreen.handover,
             directoryEntries = { library.directoryEntries() },
             networkStreams = { networkStreams() },
             onEnterPlayer = { enterPlayer(newSession = true) },
@@ -323,7 +317,7 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
         }
         // 配置变更重建：显示状态由播放页 ViewModel 保住，这里把同一个播放服务接回来；
         // Surface 先于绑定到达时由 Surface 会话补挂，不另设等待。
-        if (playerVisible || playerPageRetained) bindPlaybackService(start = false)
+        if (playerVisible || playerPageRetained) bindPlaybackService()
         // 深色界面统一用浅色系统栏图标。
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -386,7 +380,7 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
                             Toast.LENGTH_SHORT,
                         ).show()
                         // 只认本次入口的首次加载失败：旧会话迟到的失败与后续播放失败都不关播放页。
-                        if (openingHandover.consumeInitialFailure(failure.generation, failure.firstLoad)) {
+                        if (playerScreen.handover.consumeInitialFailure(failure.generation, failure.firstLoad)) {
                             closePlayer()
                         }
                     }
@@ -573,8 +567,6 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
                         }
                         // 会话事实只在播放页 ViewModel 构造：入口阶段来自打开交接，方向与连播按当帧取值传入。
                         val playerSession = playerScreen.session(
-                            entryPhase = openingHandover.phase,
-                            preparesInPage = openingHandover.preparesInPage,
                             host = PlayerHostMenuFacts(
                                 orientationMode = orientationMode,
                                 orientationOverride = sessionOrientation.override,
@@ -733,7 +725,7 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
     }
 
     /**
-     * 进入播放页。入口阶段由 [OpeningHandover] 在打开时先行建立，这里只负责界面与会话。
+     * 进入播放页。入口阶段由播放页 ViewModel 里的打开交接在打开时先行建立，这里只负责界面与会话。
      *
      * [newSession] 为真表示开始新的播放会话（从浏览页点进来），比例与转屏结果作废；
      * 为假表示回到同一会话（通知栏入口等），沿用已记录的比例。
@@ -754,7 +746,7 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
         playback?.let { playerScreen.attach(it.controller) }
         updateKeepScreenOn()
         requestNotificationPermission()
-        bindPlaybackService()
+        startAndBindPlaybackService()
     }
 
     /** 起播前连不上时用提示条告知。 */
@@ -795,7 +787,12 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
     /** 尝试接手：接手标记与起播在同一个调用里完成，界面只按结论收尾。 */
     private fun attemptOpenHandover() {
         if (playback == null) return
-        when (openingHandover.attemptHandover(canStart = surfaceSession.hasSurface)) {
+        when (
+            playerScreen.handover.attemptHandover(
+                canStart = surfaceSession.hasSurface,
+                startPlayback = ::startOpeningPlayback,
+            )
+        ) {
             HandoverAttempt.Accepted -> stopEntryHandoverTimer()
             HandoverAttempt.Rejected -> {
                 // 目标不在列表：按失败收尾并给出播放失败提示，不静默返回。
@@ -809,13 +806,13 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
     /** 等待接手的兜底 ticker：时间由这里推进，到点由打开交接给出结论。 */
     private fun startEntryHandoverTimer() {
         if (entryHandoverJob != null) return
-        if (!openingHandover.isAwaitingHandover) return
+        if (!playerScreen.handover.isAwaitingHandover) return
         if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
         entryHandoverJob = lifecycleScope.launch {
             try {
                 while (isActive) {
                     delay(ENTRY_HANDOVER_TICK_MILLIS)
-                    if (!openingHandover.advance()) continue
+                    if (!playerScreen.handover.advance()) continue
                     // 兜底到点用播放失败的既有文案提示，再按现有会话回滚。
                     showPlaybackFailure()
                     diagnostics.log { "打开交接超时: 播放控制层未接手" }
@@ -848,7 +845,7 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
         super.onStop()
         // 退后台停止接手兜底的 ticker：暂停期间不计入前台等待。
         stopEntryHandoverTimer()
-        openingHandover.onForegroundChanged(false)
+        playerScreen.handover.onForegroundChanged(false)
         diagnostics.log("应用退到后台")
         val binder = playback
         // 窗口不可见不拆挂：Surface 由应用进程持有，视频输出与窗口句柄都保持原样。
@@ -899,7 +896,7 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
         if (foregroundSeen) libraryPreviewTick++
         foregroundSeen = true
         // 回前台继续等待接手的兜底计时；退后台期间已停表。
-        openingHandover.onForegroundChanged(true)
+        playerScreen.handover.onForegroundChanged(true)
         startEntryHandoverTimer()
     }
 
@@ -934,8 +931,6 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
         switching: Boolean = playerScreen.switching,
         restoring: Boolean = playerScreen.restoring,
     ): PlayerLoadingFacts = playerScreen.loading(
-        entryPhase = openingHandover.phase,
-        preparesInPage = openingHandover.preparesInPage,
         playbackState = playbackState,
         switching = switching,
         restoring = restoring,
@@ -1015,7 +1010,7 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
         playback?.controller?.cancelOpenHandover()
         // 继续播放：关掉视频轨只留音频，视图与 Surface 留在组合里，视频输出不拆。
         playback?.controller?.setVideoTrackEnabled(false)
-        openingHandover.onLeftPlayerPage()
+        playerScreen.handover.onLeftPlayerPage()
         playerPageRetained = true
         playerVisible = false
         restoreBrowserSystemUi()
@@ -1049,7 +1044,7 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
         stopEntryHandoverTimer()
         playbackEntryOpener.cancel()
         playback?.controller?.stop()
-        openingHandover.onLeftPlayerPage()
+        playerScreen.handover.onLeftPlayerPage()
         // 结束播放：播放页视图退出组合，视频输出随播放服务停止销毁。
         playerPageRetained = false
         playerVisible = false
@@ -1083,17 +1078,19 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
         }
     }
 
-    /**
-     * 绑定播放服务：进播放页与配置变更重建后接回同一个会话共用；
-     * 重连后的挂载、可渲染事实与前后台同步都在 [connection] 的回调里。
-     *
-     * [start] 只在进播放页时拉起服务；重建接回时服务已经在跑，只绑定。
-     */
-    private fun bindPlaybackService(start: Boolean = true) {
+    /** 进播放页：拉起播放服务并绑定；挂载、可渲染事实与前后台同步都在 [connection] 的回调里。 */
+    private fun startAndBindPlaybackService() {
         if (bound) return
         val intent = Intent(this, PlaybackService::class.java)
-        if (start) ContextCompat.startForegroundService(this, intent)
+        ContextCompat.startForegroundService(this, intent)
         bindService(intent, connection, BIND_AUTO_CREATE)
+        bound = true
+    }
+
+    /** 配置变更重建接回：服务还在跑，只绑定，不重新拉起。 */
+    private fun bindPlaybackService() {
+        if (bound) return
+        bindService(Intent(this, PlaybackService::class.java), connection, BIND_AUTO_CREATE)
         bound = true
     }
 
@@ -1225,6 +1222,8 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
         surfaceRecovery.release()
         // 配置变更重建：只解绑连接，播放服务、播放核心与正在读的网络流都不结束，由新界面接回。
         if (isChangingConfigurations) {
+            // 准备中的打开没有可接回的运行体：准备协程随旧界面取消，这里按撤回退出播放页。
+            if (playerScreen.handover.phase == EntryPhase.Preparing) leaveAfterFailedEntry()
             unbindPlaybackService()
         } else {
             releaseNetworkStreams()

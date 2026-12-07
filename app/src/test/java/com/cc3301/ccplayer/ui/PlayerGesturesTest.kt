@@ -279,21 +279,21 @@ class PlayerGesturesTest {
             Triple(110_000L, 115_000L, 15_000L),
         )
         for ((positionMillis, targetMillis, expectedDeltaMillis) in steps) {
-            assertEquals(expectedDeltaMillis, chain.delta(positionMillis, targetMillis))
+            assertEquals(expectedDeltaMillis, chain.accumulatedDelta(positionMillis, targetMillis))
         }
     }
 
     @Test
     fun `一串结束后重新从五秒起算`() {
         val chain = PlayerWheelSeekChain()
-        assertEquals(5_000L, chain.delta(100_000L, 105_000L))
-        assertEquals(10_000L, chain.delta(105_000L, 110_000L))
+        assertEquals(5_000L, chain.accumulatedDelta(100_000L, 105_000L))
+        assertEquals(10_000L, chain.accumulatedDelta(105_000L, 110_000L))
 
         // 提示收起或拖动接手都算这一串结束：下一串从当时的播放位置重新取起点。
         chain.reset()
 
-        assertEquals(5_000L, chain.delta(110_000L, 115_000L))
-        assertEquals(10_000L, chain.delta(115_000L, 120_000L))
+        assertEquals(5_000L, chain.accumulatedDelta(110_000L, 115_000L))
+        assertEquals(10_000L, chain.accumulatedDelta(115_000L, 120_000L))
     }
 
     @Test
@@ -301,6 +301,6 @@ class PlayerGesturesTest {
         val chain = PlayerWheelSeekChain()
 
         // 后退同样按这一串的起点起算。
-        assertEquals(-5_000L, chain.delta(48_000L, 43_000L))
+        assertEquals(-5_000L, chain.accumulatedDelta(48_000L, 43_000L))
     }
 }
