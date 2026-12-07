@@ -127,7 +127,7 @@ WebDAV 支持 `http://` 明文地址，目录请求补末尾斜杠。APP 外后�
 （每条对应 ADR，实现时以 ADR 为准）
 
 - **技术栈**：Kotlin + Jetpack Compose；minSdk 26 / targetSdk 35（ADR-0001）。
-- **配置变更**：清单声明 `keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize`，这类变化由应用自己处理、不重建界面；`fontScale|density|locale|layoutDirection` 不声明，由系统重建。播放页是否显示与播放页视图是否常驻由播放页 ViewModel 持有，配置变更重建后仍停在播放页、播放会话不重启；进程被回收仍不恢复播放页。重建期间画面载体随界面销毁、视频输出重建，铺黑底等新帧（ADR-0059、ADR-0026）。
+- **配置变更**：清单声明 `keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize`，这类变化由应用自己处理、不重建界面；`fontScale|density|locale|layoutDirection` 不声明，由系统重建。播放页是否显示与播放页视图是否常驻由播放页 ViewModel 持有，配置变更重建后仍停在播放页、播放会话不重启；配置变更重建不结束播放服务（按 `isChangingConfigurations` 区分，新界面重新绑定同一服务），进程被回收仍不恢复播放页。重建期间画面载体随界面销毁、视频输出重建，铺黑底等新帧（ADR-0059、ADR-0026）。
 - **播放核心**：libmpv，集成路线基于 mpv-android 官方构建产物；渲染用 libmpv 的 Surface 挂载（OpenGL→Surface），画面载体为 TextureView 的 Surface，嵌入 Compose AndroidView；版本锁定（ADR-0006/0019）。
 - **进程模型**：单一 PlaybackService（前台服务）持有 mpv 实例与 MediaSession，Activity 仅绑定；通知栏控制由 MediaSession 提供（ADR-0009/0019）。
 - **播放逻辑接缝**：`PlaybackController` 播放会话接口承载循环三态状态机、自动连播开关、“下一集恒按名称排序”、定时暂停、进度记忆决策、耳机断开暂停、淡入触发（ADR-0007/0011/0015/0016）。
