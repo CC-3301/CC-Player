@@ -165,3 +165,23 @@ class PlayerSeekDrag(
         return (baseMillis + seekDeltaMillis(dragX, width)).coerceIn(0L, durationMillis)
     }
 }
+
+/**
+ * 滚轮调时长的一串连续滚动：提示的增减量相对这一串的起点累计。
+ * 起点在第一次滚动时取当时的播放位置；这一串结束（提示收起或拖动接手）后清零，下一串重新起算。
+ */
+class PlayerWheelSeekChain {
+
+    private var startMillis: Long? = null
+
+    /** 这一格的累计增量：目标减去这一串的起点；起点为空时用当前位置起算。 */
+    fun accumulatedDelta(positionMillis: Long, targetMillis: Long): Long {
+        val start = startMillis ?: positionMillis.also { startMillis = it }
+        return targetMillis - start
+    }
+
+    /** 这一串结束：下一串从当时的播放位置重新起算。 */
+    fun reset() {
+        startMillis = null
+    }
+}

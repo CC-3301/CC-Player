@@ -1,5 +1,6 @@
 package com.cc3301.ccplayer.ui
 
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -27,10 +28,19 @@ import java.io.File
  * 播放会话开始时挂上播放控制层，会话结束时断开并清空；播放页隐藏期间继续收集，
  * 常亮、比例与加载失败提示这些界面副作用依赖同一批结论。
  *
- * 播放页是否显示、播放页视图是否常驻也在这里：界面因配置变更重建时 ViewModel 存活，
- * 重建后仍停在播放页；进程被回收时 ViewModel 不存活，重开回到浏览界面。
+ * 播放页是否显示、播放页视图是否常驻以及打开交接也在这里：界面因配置变更重建时 ViewModel 存活，
+ * 重建后仍停在播放页、加载中的打开接着走；进程被回收时 ViewModel 不存活，重开回到浏览界面。
  */
-class PlayerScreenViewModel : ViewModel() {
+class PlayerScreenViewModel(
+    /** 打开交接兜底计时的时间源。 */
+    nowMillis: () -> Long = { SystemClock.elapsedRealtime() },
+) : ViewModel() {
+
+    /**
+     * 打开交接：入口阶段、代际与待起播请求。
+     * 界面的准备期布局、返回语义与重建后的起播都从它来。
+     */
+    val handover = OpeningHandover(nowMillis = nowMillis)
 
     private var controller: PlaybackController? = null
     private var collection: Job? = null
@@ -51,8 +61,12 @@ class PlayerScreenViewModel : ViewModel() {
     private var restoringValue by mutableStateOf(false)
     private var engineBuffering by mutableStateOf(false)
     private var failed by mutableStateOf(false)
-    private var playerVisibleValue by mutableStateOf(false)
-    private var playerPageRetainedValue by mutableStateOf(false)
+
+    /** 播放页是否显示：配置变更重建后界面重建、ViewModel 存活，仍停在播放页。 */
+    var playerVisible by mutableStateOf(false)
+
+    /** 播放页视图是否常驻：离开播放页继续播放时保留视图，只隐藏；结束播放时置回 false。 */
+    var playerPageRetained by mutableStateOf(false)
 
     private val _failures = MutableSharedFlow<PlaybackFailure>(extraBufferCapacity = 8)
 
@@ -64,20 +78,6 @@ class PlayerScreenViewModel : ViewModel() {
 
     /** 当前播放状态。 */
     val playbackState: PlaybackState get() = playbackStateValue
-
-    /** 播放页是否显示：配置变更重建后界面重建、ViewModel 存活，仍停在播放页。 */
-    var playerVisible: Boolean
-        get() = playerVisibleValue
-        set(value) {
-            playerVisibleValue = value
-        }
-
-    /** 播放页视图是否常驻：离开播放页继续播放时保留视图，只隐藏；结束播放时置回 false。 */
-    var playerPageRetained: Boolean
-        get() = playerPageRetainedValue
-        set(value) {
-            playerPageRetainedValue = value
-        }
 
     /** 当前播放位置与时长。 */
     val progress: PlaybackProgress get() = progressValue
@@ -183,15 +183,13 @@ class PlayerScreenViewModel : ViewModel() {
      * 界面显示、控件可用性与返回决策共用同一份。
      */
     fun loading(
-        entryPhase: EntryPhase?,
-        preparesInPage: Boolean,
         playbackState: PlaybackState = playbackStateValue,
         switching: Boolean = switchingValue,
         restoring: Boolean = restoringValue,
     ): PlayerLoadingFacts = playerScreenLoading(
         PlayerScreenLoadFacts(
-            entryPhase = entryPhase,
-            preparesInPage = preparesInPage,
+            entryPhase = handover.phase,
+            preparesInPage = handover.preparesInPage,
             playbackState = playbackState,
             switching = switching,
             restoring = restoring,
@@ -202,11 +200,7 @@ class PlayerScreenViewModel : ViewModel() {
     /**
      * 组装当前会话事实：入口阶段来自打开交接，方向与连播按当帧取值传入，其余取自这里收集的取值。
      */
-    fun session(
-        entryPhase: EntryPhase?,
-        preparesInPage: Boolean,
-        host: PlayerHostMenuFacts,
-    ): PlayerScreenState {
+    fun session(host: PlayerHostMenuFacts): PlayerScreenState {
         val media = currentMedia
         return PlayerScreenState(
             progress = PlayerProgressFacts(
@@ -219,7 +213,7 @@ class PlayerScreenViewModel : ViewModel() {
                 quietBlack = quietBlackValue,
                 audioTarget = media != null && mediaKindOf(media.name) == MediaKind.Audio,
             ),
-            loading = loading(entryPhase = entryPhase, preparesInPage = preparesInPage),
+            loading = loading(),
             menu = menuFacts.copy(host = host),
         )
     }
