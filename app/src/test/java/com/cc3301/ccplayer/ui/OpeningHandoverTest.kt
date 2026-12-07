@@ -20,13 +20,18 @@ class OpeningHandoverTest {
     private val playlist = listOf(current)
     private val directoryEntries = listOf(current)
 
-    private val handover = OpeningHandover(
-        startPlayback = { files, media, generation, entries ->
-            starts += Started(files, media, generation, entries)
-            controlAccepts
-        },
-        nowMillis = { nowMillis },
-    )
+    private val handover = OpeningHandover(nowMillis = { nowMillis })
+
+    /** 起播出口：记录交给控制层的播放列表，返回控制层是否接受。 */
+    private fun start(
+        playlist: List<MediaFile>,
+        current: MediaFile,
+        generation: Int,
+        directoryEntries: List<MediaFile>,
+    ): Boolean {
+        starts += Started(playlist, current, generation, directoryEntries)
+        return controlAccepts
+    }
 
     private data class Started(
         val playlist: List<MediaFile>,
@@ -39,7 +44,7 @@ class OpeningHandoverTest {
     private fun acceptedEntry(): Int {
         val generation = handover.begin(preparing = true)
         handover.prepared(generation, playlist, current, directoryEntries)
-        assertEquals(HandoverAttempt.Accepted, handover.attemptHandover(canStart = true))
+        assertEquals(HandoverAttempt.Accepted, handover.attemptHandover(canStart = true, startPlayback = ::start))
         return generation
     }
 
@@ -149,7 +154,7 @@ class OpeningHandoverTest {
     fun `音频首播失败留在播放页`() {
         val generation = handover.begin(preparing = false)
         handover.prepared(generation, playlist, current, directoryEntries)
-        handover.attemptHandover(canStart = true)
+        handover.attemptHandover(canStart = true, startPlayback = ::start)
 
         assertFalse(handover.consumeInitialFailure(generation, firstLoad = true))
     }
@@ -243,7 +248,7 @@ class OpeningHandoverTest {
         val generation = handover.begin(preparing = true)
         handover.prepared(generation, playlist, current, directoryEntries)
 
-        assertEquals(HandoverAttempt.NotYet, handover.attemptHandover(canStart = false))
+        assertEquals(HandoverAttempt.NotYet, handover.attemptHandover(canStart = false, startPlayback = ::start))
 
         assertTrue(starts.isEmpty())
     }
@@ -252,8 +257,8 @@ class OpeningHandoverTest {
     fun `就绪后把播放列表与代际交给播放控制层且只起播一次`() {
         val generation = preparedEntry()
 
-        assertEquals(HandoverAttempt.Accepted, handover.attemptHandover(canStart = true))
-        assertEquals(HandoverAttempt.NotYet, handover.attemptHandover(canStart = true))
+        assertEquals(HandoverAttempt.Accepted, handover.attemptHandover(canStart = true, startPlayback = ::start))
+        assertEquals(HandoverAttempt.NotYet, handover.attemptHandover(canStart = true, startPlayback = ::start))
 
         assertEquals(1, starts.size)
         assertEquals(current, starts.single().current)
@@ -267,7 +272,7 @@ class OpeningHandoverTest {
         preparedEntry()
         handover.onLeftPlayerPage()
 
-        assertEquals(HandoverAttempt.NotYet, handover.attemptHandover(canStart = true))
+        assertEquals(HandoverAttempt.NotYet, handover.attemptHandover(canStart = true, startPlayback = ::start))
 
         assertTrue(starts.isEmpty())
     }
@@ -284,7 +289,7 @@ class OpeningHandoverTest {
 
         assertNull(handover.phase)
         assertFalse(handover.isCurrent(generation))
-        assertEquals(HandoverAttempt.NotYet, handover.attemptHandover(canStart = true))
+        assertEquals(HandoverAttempt.NotYet, handover.attemptHandover(canStart = true, startPlayback = ::start))
         assertTrue(starts.isEmpty())
     }
 
@@ -293,11 +298,11 @@ class OpeningHandoverTest {
         controlAccepts = false
         val generation = preparedEntry()
 
-        assertEquals(HandoverAttempt.Rejected, handover.attemptHandover(canStart = true))
+        assertEquals(HandoverAttempt.Rejected, handover.attemptHandover(canStart = true, startPlayback = ::start))
 
         assertNull(handover.phase)
         assertFalse(handover.isCurrent(generation))
-        assertEquals(HandoverAttempt.NotYet, handover.attemptHandover(canStart = true))
+        assertEquals(HandoverAttempt.NotYet, handover.attemptHandover(canStart = true, startPlayback = ::start))
         assertEquals(1, starts.size)
     }
 }
