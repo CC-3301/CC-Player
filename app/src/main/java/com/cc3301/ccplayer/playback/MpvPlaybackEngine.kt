@@ -414,22 +414,22 @@ class MpvPlaybackEngine(
     }
 
     /** libmpv 挂载：排队、超时、重挂与后续开输出都归挂载恢复。 */
-    override fun attachSurface(surface: Surface, viewWidth: Int, viewHeight: Int): Boolean {
+    override fun attachSurface(surface: Surface, viewRectWidth: Int, viewRectHeight: Int): Boolean {
         if (released || !surface.isValid) return false
         MPVLib.attachSurface(surface)
         surfaceMounted = true
         // 挂载顺序：attachSurface → android-surface-size → force-window。
         // 尺寸按视图此刻的矩形写一次；视图还没布局时留到尺寸到达那一次。
-        viewport.onSurfaceMounted(viewWidth, viewHeight)?.let(::writePlaybackViewport)
+        viewport.onSurfaceMounted(viewRectWidth, viewRectHeight)?.let(::writePlaybackViewport)
         return true
     }
 
-    /** 视图矩形变化：先让控制层作废旧矩形下渲染的帧，再把新尺寸写进窗口。 */
-    override fun setSurfaceSize(width: Int, height: Int) {
-        if (released) return
-        val size = viewport.onViewRectChanged(width, height) ?: return
-        loadCoordinator.currentLoadedToken()?.let { listener?.onViewportGeometrySet(it) }
+    /** 视图矩形变化：写新窗口尺寸；载体已按新矩形作废了旧帧。 */
+    override fun setViewRect(viewRectWidth: Int, viewRectHeight: Int): Boolean {
+        if (released || !surfaceMounted) return false
+        val size = viewport.onViewRectChanged(viewRectWidth, viewRectHeight) ?: return false
         postPlaybackViewport(size)
+        return true
     }
 
     /**
@@ -574,7 +574,6 @@ class MpvPlaybackEngine(
         awaitingSurfaceFrame = false
         cancelRefreshSeek()
         videoOutputStopped = true
-        viewport.onSurfaceDetached()
         detachVideoOutputTask()
     }
 
@@ -605,7 +604,7 @@ class MpvPlaybackEngine(
      * 把播放核心视口写进窗口尺寸：取画面视图矩形的像素尺寸，与视频显示尺寸无关。
      * 写的是视口选项、不碰 Surface 句柄，属性访问可跨线程，因此不改变 ADR-0019 的挂载与分离投递顺序。
      */
-    private fun writePlaybackViewport(size: VideoDisplaySize) {
+    private fun writePlaybackViewport(size: ViewRectSize) {
         if (released) return
         MPVLib.setPropertyString(ANDROID_SURFACE_SIZE_PROPERTY, "${size.width}x${size.height}")
     }
@@ -616,7 +615,7 @@ class MpvPlaybackEngine(
      * 属性设置与挂载、分离同在视频输出线程上按投递顺序执行，不插入分离序列：
      * 排队落在分离之后时跳过，下一次挂载会按当时的尺寸重下一遍。
      */
-    private fun postPlaybackViewport(size: VideoDisplaySize) {
+    private fun postPlaybackViewport(size: ViewRectSize) {
         postVideoOutput {
             if (!surfaceMounted) return@postVideoOutput
             writePlaybackViewport(size)

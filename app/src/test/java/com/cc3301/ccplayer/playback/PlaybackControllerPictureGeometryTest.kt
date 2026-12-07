@@ -70,7 +70,7 @@ class PlaybackControllerPictureGeometryTest {
 
         controller.onViewRectChanged(RESIZED_WIDTH, RESIZED_HEIGHT)
 
-        assertEquals(listOf(VideoDisplaySize(RESIZED_WIDTH, RESIZED_HEIGHT)), engine.surfaceSizeCalls)
+        assertEquals(listOf(ViewRectSize(RESIZED_WIDTH, RESIZED_HEIGHT)), engine.surfaceSizeCalls)
         // 播放态还有后续新帧，播放核心自己会按新尺寸重绘。
         assertEquals(0, engine.refreshFrameCalls)
     }
@@ -81,10 +81,22 @@ class PlaybackControllerPictureGeometryTest {
 
         controller.onViewRectChanged(RESIZED_WIDTH, RESIZED_HEIGHT)
 
-        assertEquals(listOf(VideoDisplaySize(RESIZED_WIDTH, RESIZED_HEIGHT)), engine.surfaceSizeCalls)
+        assertEquals(listOf(ViewRectSize(RESIZED_WIDTH, RESIZED_HEIGHT)), engine.surfaceSizeCalls)
         // 暂停态播放核心不重绘：发一次位置中性刷新取帧，不改播放位置。
         assertEquals(1, engine.refreshFrameCalls)
         assertTrue(engine.seekPositions.isEmpty())
+    }
+
+    @Test
+    fun `视图矩形没变时不重设也不刷新`() = runTest {
+        val controller = pausedController()
+        controller.onViewRectChanged(RESIZED_WIDTH, RESIZED_HEIGHT)
+
+        controller.onViewRectChanged(RESIZED_WIDTH, RESIZED_HEIGHT)
+
+        // 同一个矩形只下发一次，也就不再补刷新。
+        assertEquals(listOf(ViewRectSize(RESIZED_WIDTH, RESIZED_HEIGHT)), engine.surfaceSizeCalls)
+        assertEquals(1, engine.refreshFrameCalls)
     }
 
     @Test

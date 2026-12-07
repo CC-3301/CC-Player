@@ -80,16 +80,16 @@ interface PlaybackEngine {
 
     /**
      * 把画面接到视图的 Surface 上；不开启视频输出。
-     * [viewWidth]/[viewHeight] 是画面视图矩形的像素尺寸，窗口尺寸按它下发一次。
+     * [viewRectWidth]/[viewRectHeight] 是画面视图矩形的像素尺寸，窗口尺寸按它下发一次。
      * Surface 已失效或引擎已释放时返回 false，此时没有挂上任何东西。
      */
-    fun attachSurface(surface: Surface, viewWidth: Int, viewHeight: Int): Boolean
+    fun attachSurface(surface: Surface, viewRectWidth: Int, viewRectHeight: Int): Boolean
 
     /**
      * 画面视图矩形（像素）变化：窗口几何按新矩形重设，写入新尺寸。
-     * 尺寸与已下发相同或 Surface 未挂载时不写。
+     * 真正写了才返回 true；尺寸与已下发相同或 Surface 未挂载时不写，返回 false。
      */
-    fun setSurfaceSize(width: Int, height: Int)
+    fun setViewRect(viewRectWidth: Int, viewRectHeight: Int): Boolean
 
     /**
      * 开启视频输出。由挂载恢复在视频输出线程上、确认 Surface 仍挂载后调用，
@@ -186,14 +186,6 @@ interface PlaybackEngine {
 
         /** 播放位置或时长更新，单位毫秒。 */
         fun onPositionChanged(positionMillis: Long, durationMillis: Long)
-
-        /**
-         * 视图矩形变化、窗口几何即将重设：屏上已有的帧按旧矩形渲染，不再算作撤黑判据（ADR-0058）。
-         * 播放核心随后把新尺寸写进 `android-surface-size`；这条通知排在写入之前，
-         * 只有变化之后到达的帧才可能让「画面已就位」成立。
-         * [loadToken] 标识产生这次重设的加载。
-         */
-        fun onViewportGeometrySet(loadToken: Int)
 
         /**
          * 视频显示尺寸：在视频输出重配后读到的 `video-out-params/dw`、`dh`，已核对归属当前加载；

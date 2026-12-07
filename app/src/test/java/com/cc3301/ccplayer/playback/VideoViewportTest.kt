@@ -11,7 +11,7 @@ class VideoViewportTest {
 
     @Test
     fun `挂载时按视图矩形下发一次`() {
-        assertEquals(VideoDisplaySize(1600, 900), viewport.onSurfaceMounted(1600, 900))
+        assertEquals(ViewRectSize(1600, 900), viewport.onSurfaceMounted(1600, 900))
     }
 
     @Test
@@ -25,33 +25,26 @@ class VideoViewportTest {
     fun `视图矩形变化才下发新尺寸`() {
         viewport.onSurfaceMounted(1600, 900)
 
-        assertEquals(VideoDisplaySize(1600, 1200), viewport.onViewRectChanged(1600, 1200))
+        assertEquals(ViewRectSize(1600, 1200), viewport.onViewRectChanged(1600, 1200))
         // 换过之后再回到旧尺寸同样是一次变化。
-        assertEquals(VideoDisplaySize(1600, 900), viewport.onViewRectChanged(1600, 900))
-    }
-
-    @Test
-    fun `未挂载时的视图矩形变化不下发`() {
-        assertNull(viewport.onViewRectChanged(1600, 1200))
-
-        // 挂载按视图此刻的矩形下发，与未挂载时那次变化无关。
-        assertEquals(VideoDisplaySize(1600, 1200), viewport.onSurfaceMounted(1600, 1200))
+        assertEquals(ViewRectSize(1600, 900), viewport.onViewRectChanged(1600, 900))
     }
 
     @Test
     fun `挂载时尺寸未知不下发，尺寸到达后下发一次`() {
         assertNull(viewport.onSurfaceMounted(0, 0))
 
-        assertEquals(VideoDisplaySize(1600, 900), viewport.onViewRectChanged(1600, 900))
+        assertEquals(ViewRectSize(1600, 900), viewport.onViewRectChanged(1600, 900))
     }
 
     @Test
-    fun `分离后尺寸变化不下发，再挂载按当时矩形下发`() {
+    fun `重挂按当时矩形再下发一次`() {
         viewport.onSurfaceMounted(1600, 900)
-        viewport.onSurfaceDetached()
 
-        assertNull(viewport.onViewRectChanged(1600, 1200))
-        assertEquals(VideoDisplaySize(1600, 1200), viewport.onSurfaceMounted(1600, 1200))
+        // Surface 换了：同一个尺寸也要重写一遍，窗口按这块新表面重设。
+        assertEquals(ViewRectSize(1600, 900), viewport.onSurfaceMounted(1600, 900))
+        // 换表面时视图也可能已经改了尺寸：按新矩形下发。
+        assertEquals(ViewRectSize(1600, 1200), viewport.onSurfaceMounted(1600, 1200))
     }
 
     @Test
@@ -60,6 +53,8 @@ class VideoViewportTest {
 
         assertNull(viewport.onViewRectChanged(0, 900))
         assertNull(viewport.onViewRectChanged(1600, 0))
+        // 非正尺寸不占下发：真实的矩形变化照常下发。
+        assertEquals(ViewRectSize(1600, 1200), viewport.onViewRectChanged(1600, 1200))
         assertNull(viewport.onSurfaceMounted(0, 900))
     }
 }
