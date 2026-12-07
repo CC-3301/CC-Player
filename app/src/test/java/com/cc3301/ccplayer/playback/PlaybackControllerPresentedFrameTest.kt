@@ -169,8 +169,8 @@ class PlaybackControllerPresentedFrameTest {
         controller.next()
         engine.reportMediaLoaded()
         val discards = controller.frameDiscards.value
-        // 播放核心只报视频显示尺寸：窗口尺寸不随分辨率改写。
-        engine.reportVideoSizeChanged(1280, 720)
+        // 播放核心判比例相同、不重设几何：不发几何设定通知，只报尺寸。
+        engine.reportVideoReconfigured(1280, 720, geometrySet = false)
         assertEquals(discards, controller.frameDiscards.value)
         engine.presentAsLaidOut(controller)
         assertTrue(controller.picturePlacement.value.showsPicture)
@@ -178,30 +178,27 @@ class PlaybackControllerPresentedFrameTest {
         assertEquals(1280.0 / 720.0, controller.picturePlacement.value.aspectRatio!!, 0.0001)
     }
     @Test
-    fun `视图矩形变化作废变化之前到达的帧`() = runTest {
+    fun `视口重设作废重设之前到达的帧`() = runTest {
         val controller = controller()
         open(controller, "a.mkv")
         engine.reportMediaLoaded()
 
-        // 首帧按旧矩形到达、比例还没到：先记下，不算有画面。
+        // 首帧按窗口默认几何先到：比例还没到，先记下。
         engine.presentAsLaidOut(controller)
         val discards = controller.frameDiscards.value
         assertFalse(controller.picturePlacement.value.showsPicture)
 
-        // 视图按新矩形布局：载体作废旧帧，窗口按新矩形重设；作废不占撤帧额度。
-        engine.layOut(1200, 1200)
-        controller.onViewRectChanged(1200, 1200)
-        assertEquals(listOf(ViewRectSize(1200, 1200)), engine.surfaceSizeCalls)
-        assertEquals(discards, controller.frameDiscards.value)
+        // 播放核心写入视口：重设之前那一帧不再算撤黑判据，黑底状态不变。
+        controller.onViewportGeometrySet(engine.currentLoadToken)
+        assertTrue(controller.frameDiscards.value > discards)
+        assertTrue(controller.picturePlacement.value.blackLayer)
 
-        // 布局跟到摆放矩形。此后比例到达也不再采纳变化之前那一帧。
-        engine.layOut(1600, 900)
-        controller.onViewRectChanged(1600, 900)
+        // 比例到达也不采纳重设之前那一帧。
         engine.reportVideoSizeChanged(1920, 1080)
         assertFalse(controller.picturePlacement.value.showsPicture)
         assertTrue(controller.picturePlacement.value.blackLayer)
 
-        // 变化之后到达的帧才让「画面已就位」成立。
+        // 几何设定之后到达的帧才让「画面已就位」成立。
         engine.presentAsLaidOut(controller)
         assertTrue(controller.picturePlacement.value.showsPicture)
         assertFalse(controller.picturePlacement.value.blackLayer)
@@ -254,7 +251,7 @@ class PlaybackControllerPresentedFrameTest {
     }
 
     @Test
-    fun `切集沿用屏幕末帧，内容信号到达就换比例`() = runTest {
+    fun `切集沿用旧画面，内容信号到达就换比例`() = runTest {
         val controller = playingController()
         assertTrue(controller.picturePlacement.value.showsPicture)
 

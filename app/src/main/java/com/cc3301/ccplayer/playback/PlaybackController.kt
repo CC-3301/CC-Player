@@ -160,7 +160,7 @@ class PlaybackController(
     private val _quietBlack = MutableStateFlow(false)
     val quietBlack: StateFlow<Boolean> = _quietBlack.asStateFlow()
     /**
-     * 载体已有帧的作废事实：屏上没有可显示的画面（换目标、撤帧、后台切集）时递增，界面转给画面载体。
+     * 载体已有帧的作废事实：屏上没有可显示的画面、播放核心重设视口时递增，界面转给画面载体。
      * 载体收到后纹理里那一帧不再算数，要等下一帧才可能重新成立「画面已就位」。
      */
     private val _frameDiscards = MutableStateFlow(0L)
@@ -173,10 +173,10 @@ class PlaybackController(
     private var carrierFrameAwaitingAspect = false
 
     /**
-     * 画面载体最近一次回报的视图矩形：比例晚于帧到达时，据此判定那一刻矩形是否已按新比例提交。
+     * 画面载体最近一次回报的布局宽高：比例晚于帧到达时，据此判定那一刻视图矩形是否已按新比例提交。
      * 布局事实只由载体回报，控制层不自己推算视图尺寸。
      */
-    private var carrierViewRect: ViewRectSize? = null
+    private var carrierLaidOutSize: VideoDisplaySize? = null
 
     /** 打开交接之前那个目标的比例：交接期间不拿它当新目标的比例，取消交接时原样恢复。 */
     private var aspectRatioBeforeHandover: Double? = null
@@ -214,7 +214,7 @@ class PlaybackController(
         get() = generation?.holdBlack ?: false
 
     /**
-     * 黑屏期间不显示缓冲提示：后台切集、播放态回前台撤帧与视图矩形重设撤帧这三类黑屏。
+     * 黑屏期间不显示缓冲提示：后台切集、播放态回前台撤帧与打开另一个目标这三类黑屏。
      * 出画面、回退原片、新加载与会话结束时清除。
      */
     private val generationQuietBlack: Boolean
@@ -815,7 +815,8 @@ class PlaybackController(
             // Surface 销毁后屏幕上没有画面：回前台按黑底等首个新帧。
             // 打开交接要恢复的画面事实随 Surface 一起消失，撤销时不能再声称还有帧。
             if (generation?.isHandoverPending == true) generation?.clearHandover()
-            dropScreenFrame(quiet = false)
+            generation?.dropFrame()
+            settlePresentation()
             cancelSurfaceRestore()
         }
         updateLoadTimers()
@@ -824,7 +825,7 @@ class PlaybackController(
     }
 
     /**
-     * 画面载体产出「画面已就位」：纹理里有帧，[viewRectWidth]/[viewRectHeight] 是视图此刻的矩形。
+     * 画面载体产出「画面已就位」：纹理里有帧，[laidOutWidth]/[laidOutHeight] 是视图此刻的布局宽高。
      * 屏上还没有画面时，撤黑只认这一条。
      *
      * 矩形是否已按当前比例提交由这里用自己的摆放结论判：视图还是旧矩形时就撤黑，会露出一帧
@@ -834,13 +835,13 @@ class PlaybackController(
      * 这里的比例闸只决定「这一帧能不能采纳」；[PicturePlacement.blackLayer] 里的比例判据决定
      * 「这一刻盖不盖」，两者取同一个 [hasKnownVideoAspectRatio]，不是两套判据。
      */
-    fun onPicturePresented(viewRectWidth: Int, viewRectHeight: Int) {
-        // 视图矩形先记下：比例晚到时要拿它判那一刻的矩形是否已提交。
-        carrierViewRect = ViewRectSize(viewRectWidth, viewRectHeight)
+    fun onPicturePresented(laidOutWidth: Int, laidOutHeight: Int) {
+        // 布局事实先记下：比例晚到时要拿它判那一刻的矩形是否已提交。
+        carrierLaidOutSize = VideoDisplaySize(laidOutWidth, laidOutHeight)
         if (!active || !mediaLoaded) return
         if (screenFrame != ScreenFrame.None) return
         if (!hasKnownVideoAspectRatio(_videoAspectRatio.value)) {
-            // 帧已经到了、比例还没到：先记下这次确认；比例到达后矩形要重设时，这次确认随旧帧一起作废。
+            // 帧已经到了、比例还没到：记下载体已经确认，比例到达即采纳，不等下一帧。
             carrierFrameAwaitingAspect = true
             return
         }
@@ -849,43 +850,18 @@ class PlaybackController(
         adoptTargetFrame()
     }
 
-    /**
-     * 画面视图矩形（像素）变化：窗口尺寸要按新矩形重设一次。
-     *
-     * 载体已在转发之前作废旧矩形下渲染的帧，变化之后到达的帧才算「画面已就位」（ADR-0058）。
-     * 屏上是当前加载自己的画面时，重设窗口即撤掉那一帧、静默铺黑：那一帧按旧矩形渲染，
-     * 显示在新矩形上会被拉伸，等变化之后按新矩形到达的帧再撤黑。
-     * 切集沿用屏幕末帧不动屏上那一帧；片尾、已到结尾与会话结束没有后续新帧，也不撤。
-     * 播放核心真正写了新尺寸才可能不重绘：暂停态补一次位置中性刷新取帧，位置不变（ADR-0026、ADR-0055）。
-     */
-    fun onViewRectChanged(viewRectWidth: Int, viewRectHeight: Int) {
-        // 载体按新矩形作废了自己的帧：帧先到、比例后到记下的那次确认同样不再算数。
-        carrierFrameAwaitingAspect = false
-        if (!engine.setViewRect(viewRectWidth, viewRectHeight)) return
-        if (active && !pausedAtEpisodeEnd && !reachedEnd() && screenFrame == ScreenFrame.Target) {
-            dropScreenFrame(quiet = true)
-        }
-        if (paused && canRefreshPausedFrame()) engine.refreshFrame()
-    }
-
-    /** 撤掉屏上那一帧并重新结算画面摆放；[quiet] 为真表示这次黑屏不显示缓冲提示。 */
-    private fun dropScreenFrame(quiet: Boolean) {
-        if (quiet) generation?.dropFrameQuietly() else generation?.dropFrame()
-        settlePresentation()
-    }
-
-    /** 视图矩形是否已按摆放结论提交：取画面载体最近一次回报，没回报过不算提交。 */
+    /** 视图矩形是否已按摆放结论提交：布局宽高取画面载体最近一次回报，没回报过不算提交。 */
     private fun carrierRectCommitted(): Boolean {
-        val viewRect = carrierViewRect ?: return false
-        return pictureViewportCommitted(_picturePlacement.value.viewport, viewRect.width, viewRect.height)
+        val laidOut = carrierLaidOutSize ?: return false
+        return pictureViewportCommitted(_picturePlacement.value.viewport, laidOut.width, laidOut.height)
     }
 
     /**
      * 界面喂入画面摆放的输入事实：视频区容器尺寸（像素）与是否还在等屏幕方向。
      *
      * 容器尺寸变化当场提交几何，视图矩形换成新容器的内接矩形；界面每次重组都上报当前事实，
-     * 事实没变不重排提交。这里只改视图矩形：窗口尺寸由载体按视图矩形另报一次，
-     * 容器几何变化不在这里等帧。
+     * 事实没变不重排提交。播放核心视口固定为视频显示尺寸，容器几何变化不让播放核心重解，
+     * 因此不等帧，也不要一次重绘；缩放由画面载体采样完成。
      */
     fun onPicturePlacementFacts(containerWidth: Int, containerHeight: Int, orientationPending: Boolean) {
         val current = _picturePlacement.value
@@ -1178,7 +1154,7 @@ class PlaybackController(
 
     /**
      * 切集缓冲期间再次选择上一集/下一集：只把目标前移，直接加载最终目标。
-     * 缓冲计时沿用第一次切集，沿用屏幕末帧的标记按新目标重算。
+     * 缓冲计时沿用第一次切集，沿用旧帧的标记按新目标重算。
      */
     private fun retargetSwitch(index: Int) {
         val media = _playlist.value.getOrNull(index) ?: return
@@ -2217,7 +2193,7 @@ class PlaybackController(
      * 以同一目标重发加载：不换索引、不改暂停意图、不重置进度。
      * 重发前丢弃在途加载代际，否则旧代的加载完成会被配给旧令牌而丢弃，重试等于没做。
      *
-     * 三个分支都走 [PlaybackEngine.start]，按新目标重发：窗口尺寸不随目标改变，只有视图矩形变化才重设。
+     * 三个分支都走 [PlaybackEngine.start]，按新目标重发：视口下发额度复位，几何等本次重配读到尺寸后再判。
      */
     private fun reloadTarget(media: MediaFile, phase: LoadPhase) {
         engine.discardInFlightLoads()
@@ -2390,7 +2366,7 @@ class PlaybackController(
 
     /**
      * 收到过目标接管视频输出的信号却等不到帧：旧帧可能已经不在屏上，
-     * 回退时按黑底等原片重新出帧；一个接管信号都没有时继续沿用屏幕末帧。
+     * 回退时按黑底等原片重新出帧；一个接管信号都没有时继续沿用屏上的旧帧。
      */
     private fun abandonFrameOnFailure() {
         if (!switchOutputLive) return
@@ -2540,7 +2516,7 @@ class PlaybackController(
                 switchOriginDurationMillis > 0 &&
                     switchOriginPositionMillis >= switchOriginDurationMillis - END_TOLERANCE_MILLIS
                 )
-        // 片尾自动切集失败或取消不能续播：恢复期不沿用屏幕末帧，按黑底等原片重新出帧。
+        // 片尾自动切集失败或取消不能续播：恢复期不沿用旧帧，按黑底等原片重新出帧。
         // 恢复一律保持暂停，所以只要这次切集来自片尾就挂黑底；无帧兜底已挂起时继续挂着。
         val keepBlack = holdBlack || switchOriginEnded
         val previous = generation
@@ -2571,7 +2547,7 @@ class PlaybackController(
         pausedAtEpisodeEnd = restoreAtEndOfEpisode
         loadGeneration++
         _restoring.value = true
-        // 进入恢复阶段后再派生：恢复期的黑底与沿用屏幕末帧按这一阶段的规则判定。
+        // 进入恢复阶段后再派生：恢复期的黑底与沿用旧帧按这一阶段的规则判定。
         settlePresentation()
         // 恢复原片也走加载看护：读失败重发一次，10 秒无进展判失败。
         beginLoadGuard(newSwitch = true)
@@ -2597,7 +2573,7 @@ class PlaybackController(
         val restoredAtEnd = restoreAtEndOfEpisode
         val restartFromStart = restartFromStartAfterRestore && restoreAtEndOfEpisode && !paused
         restartFromStartAfterRestore = false
-        // 只有自然播完触发的自动切集才按黑底等待；手动切集的失败回退沿用屏幕末帧。
+        // 只有自然播完触发的自动切集才按黑底等待；手动切集的失败回退沿用屏幕上的旧帧。
         // 恢复到片尾时用户按过播放就从 0 重开，黑底随之解除。
         val blackHold = switchOriginEnded && paused
         generation?.markReady()
@@ -2971,6 +2947,19 @@ class PlaybackController(
         scope.launch { progressStore.save(record) }
     }
 
+    /**
+     * 播放核心重设视口：屏上已有的帧按旧几何渲染，不再算撤黑判据。
+     * 只作废撤黑判据，不改黑底与屏上呈现。
+     */
+    override fun onViewportGeometrySet(loadToken: Int) {
+        if (!active) return
+        val current = generation ?: return
+        if (!current.accepts(loadToken, null)) return
+        // 比例晚于帧到达时记下的那次确认属于重设之前那一帧，一并作废。
+        carrierFrameAwaitingAspect = false
+        _frameDiscards.value += 1
+    }
+
     override fun onVideoSizeChanged(width: Int, height: Int, loadToken: Int) {
         if (!active || width <= 0 || height <= 0) return
         // 尺寸属于当前代际自己的目标：打开交接与换目标期间旧目标迟到的上报不采纳，
@@ -3053,6 +3042,10 @@ class PlaybackController(
 
         override fun onPositionChanged(positionMillis: Long, durationMillis: Long) {
             scope.launch { target.onPositionChanged(positionMillis, durationMillis) }
+        }
+
+        override fun onViewportGeometrySet(loadToken: Int) {
+            scope.launch { target.onViewportGeometrySet(loadToken) }
         }
 
         override fun onVideoSizeChanged(width: Int, height: Int, loadToken: Int) {
