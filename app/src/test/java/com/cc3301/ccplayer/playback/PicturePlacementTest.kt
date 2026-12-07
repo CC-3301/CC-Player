@@ -94,31 +94,31 @@ class PicturePlacementTest {
     fun `视图尺寸等于摆放给出的画面尺寸才算已提交`() {
         val viewport = PictureViewport(left = 10f, top = 0f, width = 1600f, height = 900f)
 
-        assertTrue(pictureViewportCommitted(viewport, viewRectWidth = 1600, viewRectHeight = 900))
+        assertTrue(pictureViewportCommitted(viewport, laidOutWidth = 1600, laidOutHeight = 900))
         // 尺寸经 dp 换算回像素取整，最多差一个像素。
-        assertTrue(pictureViewportCommitted(viewport, viewRectWidth = 1601, viewRectHeight = 899))
+        assertTrue(pictureViewportCommitted(viewport, laidOutWidth = 1601, laidOutHeight = 899))
     }
 
     @Test
     fun `视图尺寸与画面尺寸不一致不算已提交`() {
         val viewport = PictureViewport(left = 10f, top = 0f, width = 1600f, height = 900f)
 
-        assertFalse(pictureViewportCommitted(viewport, viewRectWidth = 1602, viewRectHeight = 900))
-        assertFalse(pictureViewportCommitted(viewport, viewRectWidth = 1600, viewRectHeight = 902))
+        assertFalse(pictureViewportCommitted(viewport, laidOutWidth = 1602, laidOutHeight = 900))
+        assertFalse(pictureViewportCommitted(viewport, laidOutWidth = 1600, laidOutHeight = 902))
     }
 
     @Test
     fun `容器还没测量的零尺寸矩形不算已提交`() {
         val empty = PictureViewport(left = 0f, top = 0f, width = 0f, height = 0f)
 
-        assertFalse(pictureViewportCommitted(empty, viewRectWidth = 0, viewRectHeight = 0))
+        assertFalse(pictureViewportCommitted(empty, laidOutWidth = 0, laidOutHeight = 0))
     }
 
     @Test
     fun `还没布局的视图不算已提交`() {
         val viewport = PictureViewport(left = 0f, top = 0f, width = 1600f, height = 900f)
 
-        assertFalse(pictureViewportCommitted(viewport, viewRectWidth = 0, viewRectHeight = 0))
+        assertFalse(pictureViewportCommitted(viewport, laidOutWidth = 0, laidOutHeight = 0))
     }
 
     @Test

@@ -7,7 +7,6 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -133,23 +132,6 @@ class PlaybackControllerVideoSizeTest {
         // 最终目标的首帧先上屏、尺寸还没上报：不拿中间目标的比例摆矩形。
         engine.reportMediaLoaded()
         assertNull(controller.picturePlacement.value.aspectRatio)
-    }
-
-    @Test
-    fun `换目标与换分辨率都不改写窗口尺寸`() {
-        open("ep1.mkv", "ep2.mkv")
-        engine.reportVideoSizeChanged(1920, 1080)
-        engine.reportMediaLoaded()
-
-        // 换分辨率：同一目标内再报一对不同尺寸。
-        engine.reportVideoSizeChanged(1280, 720)
-        // 换目标、切集，新目标再报一对完全不同的尺寸。
-        controller.next()
-        engine.reportVideoSizeChanged(1080, 1920)
-        engine.reportMediaLoaded()
-
-        // 窗口尺寸只由视图矩形下发：视频显示尺寸怎么变都不碰它。
-        assertTrue(engine.surfaceSizeCalls.isEmpty())
     }
 
     @Test

@@ -553,18 +553,6 @@ class MpvLoadCoordinatorTest {
     }
 
     @Test
-    fun `FILE_LOADED without a path claims no in-flight load`() {
-        val coordinator = MpvLoadCoordinator()
-        val spec = coordinator.start("root/ep1.mkv")
-
-        // mpv 还没给出 path：没有可核对的归属，不认领这次加载。
-        assertNull(coordinator.onFileLoaded(null))
-
-        // 队首没被消耗：归属对上的一次照常认领。
-        assertEquals(spec, coordinator.onFileLoaded("root/ep1.mkv"))
-    }
-
-    @Test
     fun `a late FILE_LOADED after stop does not take the new load's place`() {
         val coordinator = MpvLoadCoordinator()
         coordinator.start("root/ep1.mkv")

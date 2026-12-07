@@ -16,8 +16,7 @@ enum class ScreenFrame {
  * 屏幕上那一帧该显示什么：画面摆放的内部派生事实，不对外暴露。
  *
  * [showsPicture] 与 [aspectRatio] 是 [PicturePlacement] 的输入事实；
- * [quietBlack] 为真表示这次黑屏不显示缓冲提示：只有后台切集、播放态回前台撤帧
- * 与视图矩形重设撤帧这三类黑屏。
+ * [quietBlack] 为真表示这次黑屏不显示缓冲提示：只有后台切集与播放态回前台撤帧这两类黑屏。
  * [targetHasVideo] 是当前加载是否有视频轨：没有视频轨的条目没有视频方向。
  */
 internal data class SurfacePresentation(

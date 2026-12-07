@@ -122,7 +122,7 @@ class MpvPlaybackEngine(
     @Volatile
     private var durationSeconds = 0.0
 
-    /** 播放核心视口：已下发的画面视图矩形尺寸。 */
+    /** 播放核心视口：当前视频显示尺寸、本目标尺寸是否已到与已下发几何。 */
     private val viewport = VideoViewport()
 
     /** seek 归属状态始终维护；开关只决定是否读属性与拼日志。 */
@@ -175,6 +175,8 @@ class MpvPlaybackEngine(
     override fun start(url: String, paused: Boolean, startPositionMillis: Long): Int {
         discardRefreshSeek()
         val spec = loadCoordinator.start(url)
+        // 新目标开始：视口下发判定复位，尺寸等本次重配后主动读；比例与已下发几何相同的沿用旧几何。
+        viewport.beginSession()
         // 成功打开前的日志也要归到本次加载；START_FILE 会清掉这之前混入的上一轮排队日志。
         errorLog.onStartLoad(spec.token)
         positionSeconds = 0.0
@@ -414,21 +416,13 @@ class MpvPlaybackEngine(
     }
 
     /** libmpv 挂载：排队、超时、重挂与后续开输出都归挂载恢复。 */
-    override fun attachSurface(surface: Surface, viewRectWidth: Int, viewRectHeight: Int): Boolean {
+    override fun attachSurface(surface: Surface): Boolean {
         if (released || !surface.isValid) return false
         MPVLib.attachSurface(surface)
         surfaceMounted = true
         // 挂载顺序：attachSurface → android-surface-size → force-window。
-        // 尺寸按视图此刻的矩形写一次；视图还没布局时留到尺寸到达那一次。
-        viewport.onSurfaceMounted(viewRectWidth, viewRectHeight)?.let(::writePlaybackViewport)
-        return true
-    }
-
-    /** 视图矩形变化：写新窗口尺寸；载体已按新矩形作废了旧帧。 */
-    override fun setViewRect(viewRectWidth: Int, viewRectHeight: Int): Boolean {
-        if (released || !surfaceMounted) return false
-        val size = viewport.onViewRectChanged(viewRectWidth, viewRectHeight) ?: return false
-        postPlaybackViewport(size)
+        // 尺寸已知就写一次；未知时留到本次重配读到尺寸那一次。
+        viewport.onSurfaceMounted()?.let(::writePlaybackViewport)
         return true
     }
 
@@ -601,21 +595,21 @@ class MpvPlaybackEngine(
     }
 
     /**
-     * 把播放核心视口写进窗口尺寸：取画面视图矩形的像素尺寸，与视频显示尺寸无关。
+     * 把播放核心视口写进窗口尺寸：只取视频显示尺寸这份事实，与容器尺寸无关。
      * 写的是视口选项、不碰 Surface 句柄，属性访问可跨线程，因此不改变 ADR-0019 的挂载与分离投递顺序。
      */
-    private fun writePlaybackViewport(size: ViewRectSize) {
+    private fun writePlaybackViewport(size: VideoDisplaySize) {
         if (released) return
         MPVLib.setPropertyString(ANDROID_SURFACE_SIZE_PROPERTY, "${size.width}x${size.height}")
     }
 
     /**
-     * 视图矩形变化时的视口下发：投递到视频输出线程，已挂载才写。
+     * 尺寸到达时的视口下发：投递到视频输出线程，已挂载才写。
      *
      * 属性设置与挂载、分离同在视频输出线程上按投递顺序执行，不插入分离序列：
      * 排队落在分离之后时跳过，下一次挂载会按当时的尺寸重下一遍。
      */
-    private fun postPlaybackViewport(size: ViewRectSize) {
+    private fun postPlaybackViewport(size: VideoDisplaySize) {
         postVideoOutput {
             if (!surfaceMounted) return@postVideoOutput
             writePlaybackViewport(size)
@@ -792,17 +786,28 @@ class MpvPlaybackEngine(
     }
 
     /**
-     * 视频输出重配后读一次视频显示尺寸，归属本次加载。
+     * 视频输出重配后读一次显示尺寸，归属本次加载。
      *
      * mpv 当前文件标识与本次加载目标不一致时丢弃：预载或上一部片迟到的重配不能改写当前尺寸。
-     * 读到的尺寸只用于画面比例与画面视图矩形，不参与窗口尺寸（ADR-0055）。
+     * 同一目标只在第一次读到尺寸时判定要不要下发几何：比例与已下发几何相同的沿用旧几何，
+     * 不同才重设；播放中再变化只记录。要重设时先作废重设之前到达的帧。
      */
     private fun readVideoDisplaySize() {
         val target = loadCoordinator.currentTarget() ?: return
-        if (!isTargetPath(target.url, readMpvProperty { MPVLib.getPropertyString(PATH_PROPERTY) })) return
         val width = readMpvProperty { MPVLib.getPropertyInt(DWIDTH_PROPERTY) } ?: return
         val height = readMpvProperty { MPVLib.getPropertyInt(DHEIGHT_PROPERTY) } ?: return
-        listener?.onVideoSizeChanged(width, height, target.token)
+        val read = viewport.onVideoReconfigured(
+            path = readMpvProperty { MPVLib.getPropertyString(PATH_PROPERTY) },
+            target = target.url,
+            width = width,
+            height = height,
+        ) ?: return
+        if (read.issueViewport) {
+            // 先作废重设之前到达的帧，再上报尺寸：控制层不能拿旧几何下那一帧在尺寸到达时撤黑。
+            listener?.onViewportGeometrySet(target.token)
+        }
+        listener?.onVideoSizeChanged(read.size.width, read.size.height, target.token)
+        if (read.issueViewport) postPlaybackViewport(read.size)
     }
 
     private fun isPaused(): Boolean = MPVLib.getPropertyBoolean(PAUSE_PROPERTY) == true
@@ -1043,7 +1048,7 @@ class MpvPlaybackEngine(
         const val DWIDTH_PROPERTY = "video-out-params/dw"
         const val DHEIGHT_PROPERTY = "video-out-params/dh"
 
-        /** 播放核心视口：宿主写给 libmpv 的窗口尺寸，取画面视图矩形的像素尺寸。 */
+        /** 播放核心视口：宿主写给 libmpv 的窗口与缓冲尺寸。 */
         const val ANDROID_SURFACE_SIZE_PROPERTY = "android-surface-size"
         const val EOF_REACHED_PROPERTY = "eof-reached"
         const val PATH_PROPERTY = "path"
