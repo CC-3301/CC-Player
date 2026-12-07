@@ -160,7 +160,7 @@ class PlaybackController(
     private val _quietBlack = MutableStateFlow(false)
     val quietBlack: StateFlow<Boolean> = _quietBlack.asStateFlow()
     /**
-     * 载体已有帧的作废事实：屏上没有可显示的画面、播放核心重设视口时递增，界面转给画面载体。
+     * 载体已有帧的作废事实：屏上没有可显示的画面、窗口几何重设时递增，界面转给画面载体。
      * 载体收到后纹理里那一帧不再算数，要等下一帧才可能重新成立「画面已就位」。
      */
     private val _frameDiscards = MutableStateFlow(0L)
@@ -850,6 +850,17 @@ class PlaybackController(
         adoptTargetFrame()
     }
 
+    /**
+     * 画面视图矩形（像素）变化：窗口尺寸要按新矩形重设一次。
+     *
+     * 播放核心先作废载体已有的帧、再写新尺寸，变化之后到达的帧才算「画面已就位」（ADR-0058）。
+     * 暂停态没有新帧，播放核心不重绘；补一次位置中性刷新取帧，位置不变（ADR-0026、ADR-0055）。
+     */
+    fun onViewRectChanged(laidOutWidth: Int, laidOutHeight: Int) {
+        engine.setSurfaceSize(laidOutWidth, laidOutHeight)
+        if (paused && canRefreshPausedFrame()) engine.refreshFrame()
+    }
+
     /** 视图矩形是否已按摆放结论提交：布局宽高取画面载体最近一次回报，没回报过不算提交。 */
     private fun carrierRectCommitted(): Boolean {
         val laidOut = carrierLaidOutSize ?: return false
@@ -860,8 +871,8 @@ class PlaybackController(
      * 界面喂入画面摆放的输入事实：视频区容器尺寸（像素）与是否还在等屏幕方向。
      *
      * 容器尺寸变化当场提交几何，视图矩形换成新容器的内接矩形；界面每次重组都上报当前事实，
-     * 事实没变不重排提交。播放核心视口固定为视频显示尺寸，容器几何变化不让播放核心重解，
-     * 因此不等帧，也不要一次重绘；缩放由画面载体采样完成。
+     * 事实没变不重排提交。这里只改视图矩形：窗口尺寸由载体按布局尺寸另报一次，
+     * 容器几何变化不在这里等帧。
      */
     fun onPicturePlacementFacts(containerWidth: Int, containerHeight: Int, orientationPending: Boolean) {
         val current = _picturePlacement.value
@@ -2193,7 +2204,7 @@ class PlaybackController(
      * 以同一目标重发加载：不换索引、不改暂停意图、不重置进度。
      * 重发前丢弃在途加载代际，否则旧代的加载完成会被配给旧令牌而丢弃，重试等于没做。
      *
-     * 三个分支都走 [PlaybackEngine.start]，按新目标重发：视口下发额度复位，几何等本次重配读到尺寸后再判。
+     * 三个分支都走 [PlaybackEngine.start]，按新目标重发：窗口尺寸不随目标改变，只有视图矩形变化才重设。
      */
     private fun reloadTarget(media: MediaFile, phase: LoadPhase) {
         engine.discardInFlightLoads()
@@ -2948,7 +2959,7 @@ class PlaybackController(
     }
 
     /**
-     * 播放核心重设视口：屏上已有的帧按旧几何渲染，不再算撤黑判据。
+     * 视图矩形变化、窗口几何即将重设：屏上已有的帧按旧矩形渲染，不再算撤黑判据。
      * 只作废撤黑判据，不改黑底与屏上呈现。
      */
     override fun onViewportGeometrySet(loadToken: Int) {

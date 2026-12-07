@@ -169,8 +169,8 @@ class PlaybackControllerPresentedFrameTest {
         controller.next()
         engine.reportMediaLoaded()
         val discards = controller.frameDiscards.value
-        // 播放核心判比例相同、不重设几何：不发几何设定通知，只报尺寸。
-        engine.reportVideoReconfigured(1280, 720, geometrySet = false)
+        // 播放核心只报视频显示尺寸：窗口尺寸不随分辨率改写。
+        engine.reportVideoSizeChanged(1280, 720)
         assertEquals(discards, controller.frameDiscards.value)
         engine.presentAsLaidOut(controller)
         assertTrue(controller.picturePlacement.value.showsPicture)
