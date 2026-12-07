@@ -178,6 +178,16 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
     private var videoView: MpvTextureView? = null
 
     /**
+     * 画面视图矩形的像素尺寸：挂载时随 Surface 交给引擎，作为窗口尺寸；
+     * 挂载可能排在播放服务连上之后，尺寸留在这里，重挂时按当前值下发。
+     */
+    @Volatile
+    private var viewRectWidth = 0
+
+    @Volatile
+    private var viewRectHeight = 0
+
+    /**
      * Surface 挂载恢复：三态、队列、超时、重挂与可渲染事实都归它。
      * 队列负责视频输出线程与计时，恢复策略在恢复模块里；播放核心视口由引擎在挂载时下发。
      */
@@ -189,7 +199,9 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
                 },
                 onDiagnostic = { message -> diagnostics.log { message } },
             ),
-            mount = { surface -> playback?.engine?.attachSurface(surface) ?: false },
+            mount = { surface ->
+                playback?.engine?.attachSurface(surface, viewRectWidth, viewRectHeight) ?: false
+            },
             detachOutput = { playback?.engine?.detachSurface() },
             openOutput = { playback?.engine?.startVideoOutput() },
             // 挂载可能落在视频输出线程上：控制层的渲染可用性仍在主线程收。
@@ -360,7 +372,7 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
                 LaunchedEffect(playerScreen.picturePlacement) {
                     sessionOrientation.onVideoAspectRatio(playerScreen.picturePlacement.aspectRatio)
                 }
-                // 屏上没有可显示画面或播放核心重设了视口：载体作废已有帧，等下一帧才可能重新成立「画面已就位」。
+                // 屏上没有可显示画面或窗口几何重设了：载体作废已有帧，等下一帧才可能重新成立「画面已就位」。
                 LaunchedEffect(playerScreen.frameDiscards) {
                     videoView?.discardFrame()
                 }
@@ -905,13 +917,22 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
         )
     }
 
-    override fun onSurfaceReady(surface: Surface) {
+    override fun onSurfaceReady(surface: Surface, laidOutWidth: Int, laidOutHeight: Int) {
+        viewRectWidth = laidOutWidth
+        viewRectHeight = laidOutHeight
         surfaceSession.onSurfaceCreated(surface)
         attemptOpenHandover()
     }
 
     override fun onViewAttached(view: MpvTextureView) {
         videoView = view
+    }
+
+    /** 画面视图矩形变化：转给播放控制层，由它让播放核心重设窗口尺寸。 */
+    override fun onViewRectChanged(laidOutWidth: Int, laidOutHeight: Int) {
+        viewRectWidth = laidOutWidth
+        viewRectHeight = laidOutHeight
+        playback?.controller?.onViewRectChanged(laidOutWidth, laidOutHeight)
     }
 
     /**

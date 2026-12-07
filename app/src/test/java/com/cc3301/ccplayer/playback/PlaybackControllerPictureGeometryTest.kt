@@ -13,9 +13,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 画面容器尺寸变化：当场提交几何，不等待、不补重绘。
+ * 画面容器尺寸变化：当场提交几何，不等待。
  *
- * 播放核心视口固定为视频显示尺寸，容器尺寸变化只改画面视图矩形，缩放由画面载体采样完成。
+ * 容器尺寸变化只改画面视图矩形；窗口尺寸由画面载体按视图布局另报一次，暂停态补一次位置中性刷新。
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class PlaybackControllerPictureGeometryTest {
@@ -61,6 +61,29 @@ class PlaybackControllerPictureGeometryTest {
         controller.onPicturePlacementFacts(CONTAINER_WIDTH, CONTAINER_HEIGHT, orientationPending = false)
 
         assertEquals(0, engine.refreshFrameCalls)
+        assertTrue(engine.seekPositions.isEmpty())
+    }
+
+    @Test
+    fun `视图矩形变化按新尺寸重设窗口`() = runTest {
+        val controller = playingController()
+
+        controller.onViewRectChanged(RESIZED_WIDTH, RESIZED_HEIGHT)
+
+        assertEquals(listOf(VideoDisplaySize(RESIZED_WIDTH, RESIZED_HEIGHT)), engine.surfaceSizeCalls)
+        // 播放态还有后续新帧，播放核心自己会按新尺寸重绘。
+        assertEquals(0, engine.refreshFrameCalls)
+    }
+
+    @Test
+    fun `暂停态视图矩形变化补一次位置中性刷新`() = runTest {
+        val controller = pausedController()
+
+        controller.onViewRectChanged(RESIZED_WIDTH, RESIZED_HEIGHT)
+
+        assertEquals(listOf(VideoDisplaySize(RESIZED_WIDTH, RESIZED_HEIGHT)), engine.surfaceSizeCalls)
+        // 暂停态播放核心不重绘：发一次位置中性刷新取帧，不改播放位置。
+        assertEquals(1, engine.refreshFrameCalls)
         assertTrue(engine.seekPositions.isEmpty())
     }
 

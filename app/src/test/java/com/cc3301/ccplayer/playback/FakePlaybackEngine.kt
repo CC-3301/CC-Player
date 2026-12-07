@@ -269,10 +269,17 @@ class FakePlaybackEngine : PlaybackEngine {
     var flipVideoOutputCalls = 0
         private set
 
-    override fun attachSurface(surface: Surface): Boolean {
+    override fun attachSurface(surface: Surface, viewWidth: Int, viewHeight: Int): Boolean {
         if (attachedSurface === surface) return true
         attachedSurface = surface
         return true
+    }
+
+    /** 控制层交给播放核心的窗口尺寸：画面视图矩形的像素尺寸。 */
+    val surfaceSizeCalls = mutableListOf<VideoDisplaySize>()
+
+    override fun setSurfaceSize(width: Int, height: Int) {
+        surfaceSizeCalls += VideoDisplaySize(width, height)
     }
 
     override fun startVideoOutput() = Unit
@@ -463,14 +470,4 @@ class FakePlaybackEngine : PlaybackEngine {
     fun reportVideoSizeChanged(width: Int, height: Int, loadToken: Int = currentLoadToken) =
         listener?.onVideoSizeChanged(width, height, loadToken)
 
-    /** 重配后的一段尺寸上报：本目标要重设几何时，播放核心先发几何设定通知，再报尺寸。 */
-    fun reportVideoReconfigured(
-        width: Int,
-        height: Int,
-        geometrySet: Boolean,
-        loadToken: Int = currentLoadToken,
-    ) {
-        if (geometrySet) listener?.onViewportGeometrySet(loadToken)
-        listener?.onVideoSizeChanged(width, height, loadToken)
-    }
 }
