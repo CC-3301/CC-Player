@@ -15,6 +15,7 @@
 - **这几类变化由应用自己处理**：清单声明 `keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize`，这类变化不重建界面。界面是固定深色主题（没有 `values-night`、不读系统深色模式），声明 `uiMode` 不产生未处理的界面刷新。
 - **必须重建的几类不声明**：`fontScale|density|locale|layoutDirection` 变化时界面必须重建才能按新配置重新排版，不声明，保持系统重建；这类重建由下一条兜住。
 - **播放页显示状态由播放页 ViewModel 持有**：播放页是否显示、播放页视图是否常驻都跟着 ViewModel 走，配置变更重建后仍停在播放页，播放会话不重启。
+- **配置变更重建不结束播放服务**：界面销毁时按 `isChangingConfigurations` 区分——配置变更只解绑、不停止播放服务，新界面重新绑定同一服务并恢复画面；用户真正离开或退出时照旧停止服务、释放播放核心。
 - **进程回收仍不恢复播放页**：沿用 ADR-0026，进程被系统回收后恢复浏览界面，不恢复播放会话。
 - **重建后的画面重建照旧**：画面载体随界面销毁，Surface 随之销毁，视频输出必须重建；重建期间铺黑底等新帧，允许 0.5~1 秒黑屏，恢复逻辑不消除这一代价。
 
