@@ -48,6 +48,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import com.cc3301.ccplayer.diagnostics.Diagnostics
 import com.cc3301.ccplayer.diagnostics.DiagnosticsExporter
+import com.cc3301.ccplayer.diagnostics.LastConfigurationSnapshot
+import com.cc3301.ccplayer.diagnostics.configurationChangeLine
+import com.cc3301.ccplayer.diagnostics.configurationChanges
+import com.cc3301.ccplayer.diagnostics.configurationSnapshot
 import com.cc3301.ccplayer.diagnostics.connectionLogLine
 import com.cc3301.ccplayer.diagnostics.logLibraryNavigation
 import com.cc3301.ccplayer.diagnostics.screenOrientationChangeLine
@@ -322,6 +326,7 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        recordConfigurationChange(rebuilt = savedInstanceState != null, resources.configuration)
         screenOrientation = currentScreenOrientation()
         lastScreenOrientation = screenOrientation
         lifecycleScope.launch {
@@ -1198,6 +1203,7 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
      */
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        recordConfigurationChange(rebuilt = false, newConfig)
         screenOrientation = currentScreenOrientation()
         recordScreenOrientation(screenOrientation)
     }
@@ -1212,6 +1218,19 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
                 from = screenOrientationLabel(previous),
                 to = screenOrientationLabel(orientation),
             )
+        }
+    }
+
+    /**
+     * 记录界面创建或系统配置变化：界面重建时带上是哪几项配置变了。
+     * 快照跟随进程，进程重启后没有上一次快照，不比较。
+     */
+    private fun recordConfigurationChange(rebuilt: Boolean, config: Configuration) {
+        val previous = LastConfigurationSnapshot.value
+        val current = configurationSnapshot(config)
+        LastConfigurationSnapshot.value = current
+        diagnostics.log {
+            configurationChangeLine(rebuilt = rebuilt, changes = configurationChanges(previous, current))
         }
     }
 
