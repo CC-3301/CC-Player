@@ -917,9 +917,9 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
         )
     }
 
-    override fun onSurfaceReady(surface: Surface, laidOutWidth: Int, laidOutHeight: Int) {
-        viewRectWidth = laidOutWidth
-        viewRectHeight = laidOutHeight
+    override fun onSurfaceReady(surface: Surface, viewRectWidth: Int, viewRectHeight: Int) {
+        this.viewRectWidth = viewRectWidth
+        this.viewRectHeight = viewRectHeight
         surfaceSession.onSurfaceCreated(surface)
         attemptOpenHandover()
     }
@@ -929,17 +929,17 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
     }
 
     /** 画面视图矩形变化：转给播放控制层，由它让播放核心重设窗口尺寸。 */
-    override fun onViewRectChanged(laidOutWidth: Int, laidOutHeight: Int) {
-        viewRectWidth = laidOutWidth
-        viewRectHeight = laidOutHeight
-        playback?.controller?.onViewRectChanged(laidOutWidth, laidOutHeight)
+    override fun onViewRectChanged(viewRectWidth: Int, viewRectHeight: Int) {
+        this.viewRectWidth = viewRectWidth
+        this.viewRectHeight = viewRectHeight
+        playback?.controller?.onViewRectChanged(viewRectWidth, viewRectHeight)
     }
 
     /**
-     * 画面载体产出「画面已就位」：带上视图当前的布局宽高转给播放控制层，作为撤黑判据。
+     * 画面载体产出「画面已就位」：带上视图当前的矩形转给播放控制层，作为撤黑判据。
      */
-    override fun onPicturePresented(laidOutWidth: Int, laidOutHeight: Int) {
-        playback?.controller?.onPicturePresented(laidOutWidth, laidOutHeight)
+    override fun onPicturePresented(viewRectWidth: Int, viewRectHeight: Int) {
+        playback?.controller?.onPicturePresented(viewRectWidth, viewRectHeight)
     }
 
     /** 播放页加载事实：入口事实与控制层事实合到一处，返回与顶栏共用。 */

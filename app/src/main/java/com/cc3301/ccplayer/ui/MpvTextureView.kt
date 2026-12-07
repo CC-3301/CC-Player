@@ -17,7 +17,7 @@ import com.cc3301.ccplayer.playback.CarrierPictureFacts
  * 本视图只把这些尺寸事实转给宿主，自己不改缓冲。
  *
  * 「画面已就位」的帧事实由本视图产出（[CarrierPictureFacts]）：纹理里有帧时回报，带上自己当前的
- * 布局宽高；矩形是否已按当前比例提交由宿主按自己那份摆放结论判，本视图不保存摆放的副本。
+ * 视图矩形；矩形是否已按当前比例提交由宿主按自己那份摆放结论判，本视图不保存摆放的副本。
  */
 class MpvTextureView(context: Context, attrs: AttributeSet? = null) :
     TextureView(context, attrs), TextureView.SurfaceTextureListener {
@@ -40,10 +40,14 @@ class MpvTextureView(context: Context, attrs: AttributeSet? = null) :
         facts.discardFrame()
     }
 
-    override fun onSurfaceTextureAvailable(surfaceTexture: SurfaceTexture, width: Int, height: Int) {
+    override fun onSurfaceTextureAvailable(
+        surfaceTexture: SurfaceTexture,
+        viewRectWidth: Int,
+        viewRectHeight: Int,
+    ) {
         // 新建的纹理里还没有帧：挂上后要等下一帧。
         facts.discardFrame()
-        callback?.onSurfaceReady(surfaceOf(surfaceTexture), width, height)
+        callback?.onSurfaceReady(surfaceOf(surfaceTexture), viewRectWidth, viewRectHeight)
     }
 
     override fun onAttachedToWindow() {
@@ -53,11 +57,16 @@ class MpvTextureView(context: Context, attrs: AttributeSet? = null) :
     }
 
     /**
-     * 布局变化：父类已按新视图尺寸设好默认缓冲并更新图层，这里把新矩形转给宿主。
-     * 矩形变了，窗口尺寸要按它重设一次，旧矩形下渲染的帧作废（ADR-0055、ADR-0058）。
+     * 布局变化：父类已按新视图尺寸设好默认缓冲并更新图层，这里先作废旧矩形下渲染的帧，再把新矩形转给宿主。
+     * 作废发生在宿主写新窗口尺寸之前，重绘的帧才不会被一并作废（ADR-0055、ADR-0058）。
      */
-    override fun onSurfaceTextureSizeChanged(surfaceTexture: SurfaceTexture, width: Int, height: Int) {
-        callback?.onViewRectChanged(width, height)
+    override fun onSurfaceTextureSizeChanged(
+        surfaceTexture: SurfaceTexture,
+        viewRectWidth: Int,
+        viewRectHeight: Int,
+    ) {
+        facts.discardFrame()
+        callback?.onViewRectChanged(viewRectWidth, viewRectHeight)
     }
 
     /** 每来一帧都重算一次「画面已就位」：作废之后的第一帧就是撤黑的那一帧。 */
@@ -78,7 +87,7 @@ class MpvTextureView(context: Context, attrs: AttributeSet? = null) :
     }
 
     /**
-     * 有帧就回报宿主，带上视图此刻的布局宽高。
+     * 有帧就回报宿主，带上视图此刻的矩形。
      * 只在有帧时回报：黑底是默认状态，没有帧不需要宿主知道。
      */
     private fun publishPresented() {
@@ -101,11 +110,11 @@ class MpvTextureView(context: Context, attrs: AttributeSet? = null) :
     }
 
     interface Callback {
-        /** Surface 就绪：[laidOutWidth]/[laidOutHeight] 是视图此刻的布局宽高，窗口尺寸按它下发一次。 */
-        fun onSurfaceReady(surface: Surface, laidOutWidth: Int, laidOutHeight: Int)
+        /** Surface 就绪：[viewRectWidth]/[viewRectHeight] 是视图此刻的矩形，窗口尺寸按它下发一次。 */
+        fun onSurfaceReady(surface: Surface, viewRectWidth: Int, viewRectHeight: Int)
 
         /** 画面视图矩形（像素）变化：窗口尺寸要按新矩形重设一次。 */
-        fun onViewRectChanged(laidOutWidth: Int, laidOutHeight: Int)
+        fun onViewRectChanged(viewRectWidth: Int, viewRectHeight: Int)
 
         fun onSurfaceReleased()
 
@@ -113,9 +122,9 @@ class MpvTextureView(context: Context, attrs: AttributeSet? = null) :
         fun onViewAttached(view: MpvTextureView)
 
         /**
-         * 画面已就位：纹理里有帧；[laidOutWidth]/[laidOutHeight] 是视图此刻的布局宽高，
-         * 矩形是否已按当前比例提交由宿主判。每出一个帧、每次布局变化都回报一次；宿主据此撤黑。
+         * 画面已就位：纹理里有帧；[viewRectWidth]/[viewRectHeight] 是视图此刻的矩形，
+         * 矩形是否已按当前比例提交由宿主判。每出一个帧都回报一次；宿主据此撤黑。
          */
-        fun onPicturePresented(laidOutWidth: Int, laidOutHeight: Int)
+        fun onPicturePresented(viewRectWidth: Int, viewRectHeight: Int)
     }
 }
