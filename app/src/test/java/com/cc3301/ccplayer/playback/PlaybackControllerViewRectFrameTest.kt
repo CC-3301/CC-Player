@@ -129,6 +129,22 @@ class PlaybackControllerViewRectFrameTest {
     }
 
     @Test
+    fun `睡眠定时在集尾暂停后重设窗口不撤帧`() = runTest {
+        val controller = playingController()
+        // 睡眠定时「本集结束」：播完时停在末帧并按暂停收尾。
+        controller.startSleepTimer(SleepTimerOption.EndOfEpisode)
+        engine.reportPlaybackEnded()
+        assertTrue(controller.atEpisodeEnd)
+        assertTrue(controller.picturePlacement.value.showsPicture)
+
+        resizeTo(controller, RESIZED_WIDTH, RESIZED_HEIGHT)
+
+        // 停住的末帧没有后续新帧可等：撤了就再也撤不回黑底。
+        assertTrue(controller.picturePlacement.value.showsPicture)
+        assertFalse(controller.picturePlacement.value.blackLayer)
+    }
+
+    @Test
     fun `会话结束后重设窗口不撤帧`() = runTest {
         val controller = playingController()
         controller.setAutoPlayNext(false)

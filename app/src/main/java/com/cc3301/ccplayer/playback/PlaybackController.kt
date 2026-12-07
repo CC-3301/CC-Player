@@ -214,7 +214,7 @@ class PlaybackController(
         get() = generation?.holdBlack ?: false
 
     /**
-     * 黑屏期间不显示缓冲提示：后台切集、播放态回前台撤帧与打开另一个目标这三类黑屏。
+     * 黑屏期间不显示缓冲提示：后台切集、播放态回前台撤帧与视图矩形重设撤帧这三类黑屏。
      * 出画面、回退原片、新加载与会话结束时清除。
      */
     private val generationQuietBlack: Boolean
