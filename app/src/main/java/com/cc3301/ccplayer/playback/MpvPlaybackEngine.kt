@@ -601,6 +601,7 @@ class MpvPlaybackEngine(
     private fun writePlaybackViewport(size: VideoDisplaySize) {
         if (released) return
         MPVLib.setPropertyString(ANDROID_SURFACE_SIZE_PROPERTY, "${size.width}x${size.height}")
+        android.util.Log.i("CC97", "writeViewport=${size.width}x${size.height}")
     }
 
     /**
@@ -802,6 +803,7 @@ class MpvPlaybackEngine(
             width = width,
             height = height,
         ) ?: return
+        android.util.Log.i("CC97", "videoSize dw=${width} dh=${height} issue=${read.issueViewport}")
         if (read.issueViewport) {
             // 先作废重设之前到达的帧，再上报尺寸：控制层不能拿旧几何下那一帧在尺寸到达时撤黑。
             listener?.onViewportGeometrySet(target.token)

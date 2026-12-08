@@ -3,9 +3,12 @@ package com.cc3301.ccplayer.ui
 import android.content.Context
 import android.graphics.SurfaceTexture
 import android.util.AttributeSet
+import android.util.Log
 import android.view.Surface
 import android.view.TextureView
 import com.cc3301.ccplayer.playback.CarrierPictureFacts
+
+private const val DIAG_TAG = "CC97"
 
 /**
  * 播放画面载体：把 TextureView 的 Surface 生命周期转给播放引擎，本身不做渲染。
@@ -34,6 +37,8 @@ class MpvTextureView(context: Context, attrs: AttributeSet? = null) :
     /** 本视图自己持有的帧事实。 */
     private val facts = CarrierPictureFacts()
 
+    private var diagFrames = 0
+
     init {
         surfaceTextureListener = this
     }
@@ -47,6 +52,7 @@ class MpvTextureView(context: Context, attrs: AttributeSet? = null) :
         // 新建的纹理里还没有帧：挂上后要等下一帧。
         facts.discardFrame()
         applyInitialBufferSize(surfaceTexture, width, height)
+        Log.i(DIAG_TAG, "available view=${width}x$height sized=$initialBufferSized")
         callback?.onSurfaceReady(surfaceOf(surfaceTexture))
     }
 
@@ -58,6 +64,7 @@ class MpvTextureView(context: Context, attrs: AttributeSet? = null) :
      */
     override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
         texture?.let { applyInitialBufferSize(it, width, height) }
+        Log.i(DIAG_TAG, "sizeChanged view=${width}x$height old=${oldWidth}x$oldHeight sized=$initialBufferSized")
         invalidate()
         forceLayerRefresh()
         // 视图尺寸换了：矩形是否已按摆放给出的比例提交要重判一次。
@@ -91,6 +98,7 @@ class MpvTextureView(context: Context, attrs: AttributeSet? = null) :
 
     /** 每来一帧都重算一次「画面已就位」：作废之后的第一帧就是撤黑的那一帧。 */
     override fun onSurfaceTextureUpdated(surfaceTexture: SurfaceTexture) {
+        if (diagFrames++ < 40) Log.i(DIAG_TAG, "frame#$diagFrames view=${width}x$height")
         facts.markFrame()
         publishPresented()
     }
@@ -139,6 +147,7 @@ class MpvTextureView(context: Context, attrs: AttributeSet? = null) :
         surfaceTexture.setDefaultBufferSize(width, height)
         initialBufferSized = true
         facts.discardFrame()
+        Log.i(DIAG_TAG, "setInitialBuffer=${width}x$height")
     }
 
     private fun releaseSurface() {

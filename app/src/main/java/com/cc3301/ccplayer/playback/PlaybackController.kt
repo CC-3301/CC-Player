@@ -875,7 +875,16 @@ class PlaybackController(
                 current
             }
         val next = geometry.withOrientationPending(orientationPending)
-        if (next != current) _picturePlacement.value = next
+        if (next != current) {
+            _picturePlacement.value = next
+            val vp = next.viewport
+            android.util.Log.i(
+                "CC97",
+                "placement container=${next.containerWidth}x${next.containerHeight}" +
+                    " rect=${vp.width.toInt()}x${vp.height.toInt()} at=${vp.left.toInt()},${vp.top.toInt()}" +
+                    " aspect=${next.aspectRatio} black=${next.blackLayer}",
+            )
+        }
     }
 
     /**
