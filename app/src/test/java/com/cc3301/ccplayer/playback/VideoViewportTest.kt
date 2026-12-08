@@ -6,7 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 播放核心视口：尺寸成对读入，一个目标只下发一次，比例变了才重设。 */
+/** 播放核心视口：尺寸成对读入，同一尺寸不重复上报，比例变了才重设。 */
 class VideoViewportTest {
 
     private val viewport = VideoViewport()
@@ -39,8 +39,8 @@ class VideoViewportTest {
         assertEquals(VideoDisplaySize(1280, 720), read?.size)
         assertFalse(read!!.issueViewport)
 
-        // 同一目标内的后续尺寸只记录：比例再变也不改写已下发的几何。
-        assertFalse(
+        // 比例再变必须重设：沿用旧几何会把新画面缩进旧比例，屏上被压扁。
+        assertTrue(
             viewport.onVideoReconfigured(path = NEXT_TARGET, target = NEXT_TARGET, width = 1440, height = 1080)!!
                 .issueViewport,
         )
@@ -65,9 +65,8 @@ class VideoViewportTest {
         viewport.onVideoReconfigured(path = TARGET, target = TARGET, width = 1920, height = 1080)
 
         assertEquals(VideoDisplaySize(1920, 1080), viewport.onSurfaceMounted())
-        assertFalse(
-            viewport.onVideoReconfigured(path = TARGET, target = TARGET, width = 1920, height = 1080)!!.issueViewport,
-        )
+        // 挂载时已按这个尺寸写过一次，重配读到同一尺寸不重复上报。
+        assertNull(viewport.onVideoReconfigured(path = TARGET, target = TARGET, width = 1920, height = 1080))
     }
 
     @Test

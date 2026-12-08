@@ -166,6 +166,10 @@ class PlaybackController(
     private val _frameDiscards = MutableStateFlow(0L)
     val frameDiscards: StateFlow<Long> = _frameDiscards.asStateFlow()
 
+    /** 播放核心重设视口：载体要把旧几何那一帧藏起来，等新帧上屏再显示。 */
+    private val _viewportGeometrySets = MutableStateFlow(0L)
+    val viewportGeometrySets: StateFlow<Long> = _viewportGeometrySets.asStateFlow()
+
     /**
      * 载体已回报「画面已就位」，但那一刻没有可用比例：帧先到、比例后到。
      * 记下来等比例到达直接采纳，不要求再出一帧；屏上没有画面时随作废一起清掉。
@@ -847,6 +851,8 @@ class PlaybackController(
         }
         // 视图矩形还没提交时不算已就位：布局跟上后载体再回报一次，那时才放行。
         if (!carrierRectCommitted()) return
+        // 窗口几何还没生效时放行会露出旧几何那一帧：宁可黑底等，也不显示被拉伸的画面。
+        if (!engine.isViewportApplied()) return
         adoptTargetFrame()
     }
 
@@ -877,13 +883,6 @@ class PlaybackController(
         val next = geometry.withOrientationPending(orientationPending)
         if (next != current) {
             _picturePlacement.value = next
-            val vp = next.viewport
-            android.util.Log.i(
-                "CC97",
-                "placement container=${next.containerWidth}x${next.containerHeight}" +
-                    " rect=${vp.width.toInt()}x${vp.height.toInt()} at=${vp.left.toInt()},${vp.top.toInt()}" +
-                    " aspect=${next.aspectRatio} black=${next.blackLayer}",
-            )
         }
     }
 
@@ -2967,6 +2966,7 @@ class PlaybackController(
         // 比例晚于帧到达时记下的那次确认属于重设之前那一帧，一并作废。
         carrierFrameAwaitingAspect = false
         _frameDiscards.value += 1
+        _viewportGeometrySets.value += 1
     }
 
     override fun onVideoSizeChanged(width: Int, height: Int, loadToken: Int) {
@@ -2981,7 +2981,13 @@ class PlaybackController(
         // 矩形还没跟上就等载体下一次回报布局，那一次同样不要求出新帧。
         val awaitingCarrierFrame = carrierFrameAwaitingAspect
         settlePresentation()
-        if (awaitingCarrierFrame && mediaLoaded && screenFrame == ScreenFrame.None && carrierRectCommitted()) {
+        if (
+            awaitingCarrierFrame &&
+            mediaLoaded &&
+            screenFrame == ScreenFrame.None &&
+            carrierRectCommitted() &&
+            engine.isViewportApplied()
+        ) {
             adoptTargetFrame()
         }
     }

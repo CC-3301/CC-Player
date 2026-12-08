@@ -375,6 +375,10 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
                 LaunchedEffect(playerScreen.frameDiscards) {
                     videoView?.discardFrame()
                 }
+                // 播放核心重设视口：旧几何那一帧先藏起来，等下一帧真正上屏再显示。
+                LaunchedEffect(playerScreen.viewportGeometrySets) {
+                    videoView?.hideUntilNextFrame()
+                }
                 // 加载失败：提示并按入口代际决定要不要退回浏览页。
                 LaunchedEffect(Unit) {
                     playerScreen.failures.collect { failure ->

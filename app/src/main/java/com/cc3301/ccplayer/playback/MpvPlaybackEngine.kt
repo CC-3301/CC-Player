@@ -42,6 +42,10 @@ class MpvPlaybackEngine(
     @Volatile
     private var surfaceMounted = false
 
+    /** 最近一次写进 `android-surface-size` 的视口；撤黑等播放核心窗口几何追上它。 */
+    @Volatile
+    private var appliedViewport: VideoDisplaySize? = null
+
     /** 挂载后等待播放位置再次前进，作为画面已重新输出到 Surface 的信号。 */
     @Volatile
     private var awaitingSurfaceFrame = false
@@ -600,21 +604,19 @@ class MpvPlaybackEngine(
      */
     private fun writePlaybackViewport(size: VideoDisplaySize) {
         if (released) return
+        appliedViewport = size
         MPVLib.setPropertyString(ANDROID_SURFACE_SIZE_PROPERTY, "${size.width}x${size.height}")
-        android.util.Log.i("CC97", "writeViewport=${size.width}x${size.height}")
     }
 
     /**
-     * 尺寸到达时的视口下发：投递到视频输出线程，已挂载才写。
-     *
-     * 属性设置与挂载、分离同在视频输出线程上按投递顺序执行，不插入分离序列：
-     * 排队落在分离之后时跳过，下一次挂载会按当时的尺寸重下一遍。
+     * 播放核心窗口几何是否已经等于最近一次下发的视口：按比例比对，窗口宽高为 0 时视为未生效。
      */
-    private fun postPlaybackViewport(size: VideoDisplaySize) {
-        postVideoOutput {
-            if (!surfaceMounted) return@postVideoOutput
-            writePlaybackViewport(size)
-        }
+    override fun isViewportApplied(): Boolean {
+        val target = appliedViewport ?: return true
+        val width = readMpvProperty { MPVLib.getPropertyInt(OSD_WIDTH_PROPERTY) } ?: return false
+        val height = readMpvProperty { MPVLib.getPropertyInt(OSD_HEIGHT_PROPERTY) } ?: return false
+        if (width <= 0 || height <= 0) return false
+        return width.toLong() * target.height == height.toLong() * target.width
     }
 
     /**
@@ -803,13 +805,18 @@ class MpvPlaybackEngine(
             width = width,
             height = height,
         ) ?: return
-        android.util.Log.i("CC97", "videoSize dw=${width} dh=${height} issue=${read.issueViewport}")
-        if (read.issueViewport) {
-            // 先作废重设之前到达的帧，再上报尺寸：控制层不能拿旧几何下那一帧在尺寸到达时撤黑。
-            listener?.onViewportGeometrySet(target.token)
+        val reportSize = { listener?.onVideoSizeChanged(read.size.width, read.size.height, target.token) }
+        if (!read.issueViewport || !surfaceMounted) {
+            reportSize()
+            return
         }
-        listener?.onVideoSizeChanged(read.size.width, read.size.height, target.token)
-        if (read.issueViewport) postPlaybackViewport(read.size)
+        // 顺序：写几何 → 作废旧帧 → 上报尺寸。三条都在视频输出线程上按此顺序执行，
+        // 控制层拿到比例时窗口尺寸已经生效，视图矩形不会早于几何提交。
+        postVideoOutput {
+            writePlaybackViewport(read.size)
+            listener?.onViewportGeometrySet(target.token)
+            reportSize()
+        }
     }
 
     private fun isPaused(): Boolean = MPVLib.getPropertyBoolean(PAUSE_PROPERTY) == true
@@ -1047,6 +1054,8 @@ class MpvPlaybackEngine(
         const val MUTE_PROPERTY = "mute"
         const val AID_PROPERTY = "aid"
         /** 视频显示尺寸：已按旋转元数据校正的宽高，重配后成对读取。 */
+        const val OSD_WIDTH_PROPERTY = "osd-width"
+        const val OSD_HEIGHT_PROPERTY = "osd-height"
         const val DWIDTH_PROPERTY = "video-out-params/dw"
         const val DHEIGHT_PROPERTY = "video-out-params/dh"
 

@@ -10,6 +10,14 @@ interface PlaybackEngine {
     fun setListener(listener: Listener)
 
     /**
+     * 播放核心窗口几何是否已经等于最近一次下发的视口。
+     *
+     * 撤黑要等它成立：窗口尺寸写下去到播放核心按新几何出帧之间，屏上残留的是旧几何那一帧，
+     * 此时放行会露出被拉伸的画面。没有下发过几何（音轨、还没写）时为真。
+     */
+    fun isViewportApplied(): Boolean = true
+
+    /**
      * 打开媒体；[paused] 为真时新文件加载后保持暂停，等控制层放行才出声。
      * [startPositionMillis] 为正时从该位置打开，首帧就是目标位置的画面。
      * 每次开始都显式设置暂停状态，避免上一次会话的暂停残留。
