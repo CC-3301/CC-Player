@@ -24,9 +24,6 @@ internal class VideoViewport {
     /** 播放核心当前使用的几何；还没下发过时为 null。 */
     private var issuedSize: VideoDisplaySize? = null
 
-    /** 本目标的唯一一次下发判定已经做过。 */
-    private var issuedInTarget = false
-
     /** Surface 挂载时本目标尺寸未到：尺寸到了要补写一次，不受比例相同约束。 */
     private var writeOnNextSize = false
 
@@ -34,7 +31,6 @@ internal class VideoViewport {
     @Synchronized
     fun beginSession() {
         targetSize = null
-        issuedInTarget = false
     }
 
     /**
@@ -46,16 +42,13 @@ internal class VideoViewport {
         if (!isTargetPath(target, path)) return null
         if (width <= 0 || height <= 0) return null
         val next = VideoDisplaySize(width, height)
+        // 同一尺寸的重复重配不重复上报：上报会立刻提交视图矩形，抢在写几何与作废帧之前。
+        if (next == targetSize && !writeOnNextSize) return null
         targetSize = next
-        val issue = when {
-            // 挂载时尺寸未到：新几何已经重置过，这一次必须补写。
-            writeOnNextSize -> true
-            issuedInTarget -> false
-            // 本目标只判定一次：比例相同沿用旧几何，比例不同才重设。
-            else -> !sameAspectRatio(next, issuedSize)
-        }
+        // 挂载时尺寸未到：新几何已经重置过，这一次必须补写；其余按比例判：比例相同沿用旧几何，
+        // 比例不同必须重设，否则播放核心会把新画面缩进旧几何，屏上被压扁。
+        val issue = writeOnNextSize || !sameAspectRatio(next, issuedSize)
         writeOnNextSize = false
-        issuedInTarget = true
         if (issue) issuedSize = next
         return VideoViewportRead(next, issue)
     }
@@ -68,7 +61,6 @@ internal class VideoViewport {
             writeOnNextSize = true
             return null
         }
-        issuedInTarget = true
         issuedSize = current
         return current
     }

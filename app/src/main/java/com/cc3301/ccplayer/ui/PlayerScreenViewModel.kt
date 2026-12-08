@@ -55,6 +55,7 @@ class PlayerScreenViewModel(
     private var quietBlackValue by mutableStateOf(false)
     private var targetHasVideoValue by mutableStateOf(true)
     private var frameDiscardsValue by mutableStateOf(0L)
+    private var viewportGeometrySetsValue by mutableStateOf(0L)
     private var menuFacts by mutableStateOf(PlayerMenuFacts())
     private var contentState by mutableStateOf(PlayerScreenContent())
     private var switchingValue by mutableStateOf(false)
@@ -96,6 +97,9 @@ class PlayerScreenViewModel(
 
     /** 载体已有帧的作废次数：屏上没有可显示画面时递增，界面据此让载体忘掉已有帧。 */
     val frameDiscards: Long get() = frameDiscardsValue
+
+    /** 播放核心重设视口的次数；界面据此让画面载体先藏起旧几何那一帧。 */
+    val viewportGeometrySets: Long get() = viewportGeometrySetsValue
 
     /** 加载失败事件：界面按它提示，并决定首次加载失败是否退回浏览页。 */
     val failures: SharedFlow<PlaybackFailure> = _failures.asSharedFlow()
@@ -142,6 +146,7 @@ class PlayerScreenViewModel(
             launch { controller.quietBlack.collect { value -> quietBlackValue = value } }
             launch { controller.targetHasVideo.collect { value -> targetHasVideoValue = value } }
             launch { controller.frameDiscards.collect { value -> frameDiscardsValue = value } }
+            launch { controller.viewportGeometrySets.collect { value -> viewportGeometrySetsValue = value } }
             launch {
                 controller.subtitleTracks.collect { value ->
                     contentState = contentState.copy(subtitleTracks = value)
@@ -170,6 +175,7 @@ class PlayerScreenViewModel(
         quietBlackValue = false
         targetHasVideoValue = true
         frameDiscardsValue = 0
+        viewportGeometrySetsValue = 0
         menuFacts = PlayerMenuFacts()
         contentState = PlayerScreenContent()
         switchingValue = false
@@ -232,6 +238,7 @@ class PlayerScreenViewModel(
         quietBlackValue = controller.quietBlack.value
         targetHasVideoValue = controller.targetHasVideo.value
         frameDiscardsValue = controller.frameDiscards.value
+        viewportGeometrySetsValue = controller.viewportGeometrySets.value
         menuFacts = menuFacts.copy(
             decodeMode = controller.decodeMode.value,
             loopMode = controller.loopMode.value,
