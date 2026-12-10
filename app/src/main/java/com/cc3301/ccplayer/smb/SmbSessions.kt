@@ -309,7 +309,9 @@ class SmbSessions(
      * 就等于把已失效的传输留在共享表里等下一次取用。
      */
     private fun discardAfterFailure(held: SessionLease, failure: Throwable) {
-        when (smbFailureScope(failure)) {
+        // 会话已作废或已交出关闭：残留在途读的失败只作废会话，不再淘汰共享传输。
+        val scope = if (held.invalidated()) SmbFailureScope.Session else smbFailureScope(failure)
+        when (scope) {
             SmbFailureScope.None -> Unit
             SmbFailureScope.Session -> held.discardSession()
             SmbFailureScope.Transport ->
@@ -602,6 +604,9 @@ class SmbSessions(
         val connection: SmbConnection get() = session.connection
 
         private val released = AtomicBoolean(false)
+
+        /** 会话是否已作废或已交出关闭；这类会话上的后续读失败只作废会话。 */
+        fun invalidated(): Boolean = synchronized(lock) { session.invalidated || session.taken }
 
         /** 本地传输失效时能否换掉这条传输：播放自己的故障流程可以，浏览操作只在没有播放读取租约时可以。 */
         fun mayReplaceTransport(): Boolean = lease != null || !session.transport.playbackLeaseHeld

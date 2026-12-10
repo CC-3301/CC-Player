@@ -15,6 +15,7 @@ import java.io.IOException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeoutException
 
 class SmbFailuresTest {
@@ -132,6 +133,17 @@ class SmbFailuresTest {
         assertFalse(smbLocalTransportLost(apiException(NtStatus.STATUS_NETWORK_SESSION_EXPIRED)))
         assertFalse(smbLocalTransportLost(apiException(NtStatus.STATUS_USER_SESSION_DELETED)))
         assertTrue(smbLocalTransportLost(apiException(NtStatus.STATUS_CONNECTION_RESET)))
+    }
+
+    @Test
+    fun `读等待被调用方打断只作废会话`() {
+        val interrupted = SMBRuntimeException(
+            TransportException(ExecutionException(InterruptedException("关闭句柄"))),
+        )
+
+        assertEquals(SmbFailureScope.Session, smbFailureScope(interrupted))
+        assertFalse(smbLocalTransportLost(interrupted))
+        assertFalse(smbAliveCheckTransportLost(interrupted))
     }
 
     @Test
