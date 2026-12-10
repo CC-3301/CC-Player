@@ -11,6 +11,8 @@ import org.junit.Test
 
 class ThumbnailFramePolicyTest {
 
+    private val networkVideo = MediaFile(name = "a.mp4", location = "http://example/a.mp4")
+
     @Test
     fun `本地视频按比例抽两帧并含三分之一兜底`() {
         val positions = framePositions(100_000, LOCAL_FRAME_COUNT)
@@ -24,10 +26,17 @@ class ThumbnailFramePolicyTest {
 
     @Test
     fun `网络候选为片头固定位置 3 秒 5 秒 10 秒，最多三个`() {
-        val positions = networkFrameCandidates()
+        val positions = networkFrameCandidates(networkVideo)
 
         assertEquals(listOf(3_000_000L, 5_000_000L, 10_000_000L), positions)
         assertEquals(3, positions.size)
+    }
+
+    @Test
+    fun `Matroska 只取片头 10 秒一个候选`() {
+        val matroska = MediaFile(name = "a.MKV", location = "http://example/a.MKV")
+
+        assertEquals(listOf(10_000_000L), networkFrameCandidates(matroska))
     }
 
     @Test
@@ -35,7 +44,7 @@ class ThumbnailFramePolicyTest {
         val asked = mutableListOf<Long>()
 
         val frame = extractNetworkFrame(
-            positions = networkFrameCandidates(),
+            positions = networkFrameCandidates(networkVideo),
             decode = { micros ->
                 asked += micros
                 "正常帧"
@@ -53,7 +62,7 @@ class ThumbnailFramePolicyTest {
         var released = 0
 
         val frame = extractNetworkFrame(
-            positions = networkFrameCandidates(),
+            positions = networkFrameCandidates(networkVideo),
             decode = { micros ->
                 asked += micros
                 if (micros == 3_000_000L) "纯色帧" else "正常帧"
@@ -73,7 +82,7 @@ class ThumbnailFramePolicyTest {
         var released = 0
 
         val frame = extractNetworkFrame(
-            positions = networkFrameCandidates(),
+            positions = networkFrameCandidates(networkVideo),
             decode = { micros ->
                 asked += micros
                 "纯色帧"
@@ -94,7 +103,7 @@ class ThumbnailFramePolicyTest {
         var asked: Long? = null
 
         val frame = extractNetworkFrame<String>(
-            positions = networkFrameCandidates(),
+            positions = networkFrameCandidates(networkVideo),
             decode = { micros ->
                 decodes++
                 asked = micros
@@ -190,7 +199,7 @@ class ThumbnailFramePolicyTest {
         val asked = mutableListOf<Long>()
 
         val frame = extractNetworkFrame(
-            positions = networkFrameCandidates(),
+            positions = networkFrameCandidates(networkVideo),
             decode = { micros -> asked += micros; micros },
             isSolid = { false },
             isDark = { micros -> micros != 5_000_000L },
