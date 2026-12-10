@@ -119,7 +119,7 @@ internal class LoadGeneration(
     var screenFrame: ScreenFrame = ScreenFrame.None
         private set
 
-    /** 屏上那一帧的比例；只有 [ScreenFrame.Origin] 时使用。 */
+    /** 屏上那一帧的比例；保留给 [ScreenFrame.Origin]，当前没有写入路径。 */
     var originAspectRatio: Double? = null
         private set
 
