@@ -8,6 +8,7 @@ import com.hierynomus.mserref.NtStatus
 import com.hierynomus.mssmb2.SMB2MessageCommandCode
 import com.hierynomus.mssmb2.SMBApiException
 import com.hierynomus.protocol.transport.TransportException
+import com.hierynomus.smbj.common.SMBRuntimeException
 import java.io.IOException
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.CountDownLatch
@@ -94,6 +95,26 @@ class SmbSessionsTest {
         assertEquals("不再有第二次握手", 1, connector.shares.size)
         assertEquals("只作废这一条会话", listOf("media"), connector.closedShares)
         assertEquals("只打开过一个句柄", 1, connector.allHandles.size)
+    }
+
+    @Test
+    fun `已作废会话上的后续读失败不再作废共享传输`() = runTest {
+        connector.addFile("media", "电影.mkv", payload)
+        val sessions = SmbSessions(connector)
+        val first = sessions.openRead(target)
+        val second = sessions.openRead(target)
+
+        // 第一条会话级失败：只作废会话，传输不动。
+        connector.readFailure = TransportException(TimeoutException("读超时"))
+        runCatching { first.readAt(0, ByteArray(16), 0, 16) }
+        assertTrue("会话级失败不动共享传输", connector.closedTransports.isEmpty())
+
+        // 已作废会话上的后续读失败：仍只作废会话。
+        connector.readFailure = SMBRuntimeException("DiskShare has already been closed")
+        runCatching { second.readAt(0, ByteArray(16), 0, 16) }
+        first.close()
+        second.close()
+        assertTrue("已作废会话上的后续读不再动共享传输", connector.closedTransports.isEmpty())
     }
 
     @Test
