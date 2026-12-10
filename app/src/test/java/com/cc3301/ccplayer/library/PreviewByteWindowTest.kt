@@ -81,9 +81,10 @@ class PreviewByteWindowTest {
         assertEquals(0L to PREVIEW_METADATA_HEAD_BYTES, origin.reads.first())
         val tailStart = size - PREVIEW_METADATA_TAIL_BYTES.toLong()
         val tail = origin.reads.drop(1)
+        val tailChunks = (PREVIEW_METADATA_TAIL_BYTES + PREVIEW_READ_CHUNK_BYTES - 1) / PREVIEW_READ_CHUNK_BYTES
         assertEquals(
             "尾部按读取块补齐：$tail",
-            (0 until 4).map { tailStart + it * PREVIEW_READ_CHUNK_BYTES.toLong() },
+            (0 until tailChunks).map { tailStart + it * PREVIEW_READ_CHUNK_BYTES.toLong() },
             tail.map { it.first },
         )
         assertTrue("尾部每块不超过读取块上限：$tail", tail.all { it.second == PREVIEW_READ_CHUNK_BYTES })
