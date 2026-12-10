@@ -9,7 +9,7 @@ import java.util.concurrent.atomic.AtomicInteger
 internal const val PREVIEW_READ_WINDOW_BYTES = 8L * 1024 * 1024
 
 /** 读取块上限：一次补齐的字节数；底层协商上限更小时按协商上限收窄。 */
-internal const val PREVIEW_READ_CHUNK_BYTES = 1024 * 1024
+internal const val PREVIEW_READ_CHUNK_BYTES = 256 * 1024
 
 /** 元数据阶段的头部定点读：容器头在文件开头。 */
 internal const val PREVIEW_METADATA_HEAD_BYTES = 64 * 1024
