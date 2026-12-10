@@ -254,7 +254,7 @@ internal class LoadGeneration(
     }
 
     /**
-     * 恢复原片：沿用出错前的屏上画面与比例，[holdBlack] 为真时按黑底等原片重新出帧。
+     * 恢复原片：屏上画面与比例取传入值，[holdBlack] 为真时按黑底等原片重新出帧。
      * 恢复一律以暂停开始，出声由引擎状态决定。
      */
     fun beginRestore(
@@ -364,7 +364,7 @@ internal class LoadGeneration(
     fun resetReadyForLoad(resumeLookupDone: Boolean) {
         clearLoadEvidence()
         outputLive = false
-        // 上一轮加载自己的画面不再算数；切集起点的原片画面仍然沿用。
+        // 上一轮加载自己的画面不再算数：屏上停着目标画面时撤成黑底。
         if (screenFrame == ScreenFrame.Target) screenFrame = ScreenFrame.None
         requiredSeekSerial = 0
         this.resumeLookupDone = resumeLookupDone

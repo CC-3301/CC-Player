@@ -4,8 +4,11 @@ import com.cc3301.ccplayer.library.MediaFile
 import com.cc3301.ccplayer.progress.FakePlaybackProgressRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -339,5 +342,43 @@ class PlaybackControllerPresentedFrameTest {
 
         assertFalse(controller.picturePlacement.value.showsPicture)
         assertTrue(controller.frameDiscards.value > discards)
+    }
+
+    @Test
+    fun `暂停态切集唯一一帧早于确认到达也撤黑，不按无帧失败回退原片`() = runTest {
+        val controller = playingController()
+        val failures = collectFailures(controller)
+
+        controller.next()
+        engine.reportFileLoaded()
+        controller.pause()
+
+        // 目标只有这一帧，它在引擎重配之前上屏：确认到达之前不撤黑。
+        engine.presentAsLaidOut(controller)
+        assertFalse(controller.picturePlacement.value.showsPicture)
+        assertTrue(controller.picturePlacement.value.blackLayer)
+
+        // 引擎随后重配并确认本次加载会出画面；暂停态之后不再有第二帧。
+        engine.reportVideoSizeChanged(1920, 1080)
+        engine.reportVideoReconfigured()
+
+        assertTrue(controller.picturePlacement.value.showsPicture)
+        assertFalse(controller.picturePlacement.value.blackLayer)
+
+        advanceTimeBy(PlaybackController.NO_FRAME_WINDOW_MILLIS * 2)
+        runCurrent()
+
+        // 目标确实出了帧：等新帧窗口不能把它判成无帧失败。
+        assertTrue(failures.isEmpty())
+        assertEquals(1, controller.currentIndex.value)
+        assertFalse(controller.restoring.value)
+    }
+
+    private fun TestScope.collectFailures(controller: PlaybackController): List<PlaybackFailure> {
+        val failures = mutableListOf<PlaybackFailure>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            controller.playbackFailures.collect { failures += it }
+        }
+        return failures
     }
 }
