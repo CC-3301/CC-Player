@@ -216,7 +216,7 @@ class PlaybackController(
     /**
      * 本次加载的目标是否已确认会出画面（收到过重配、首帧信号或引擎回报的出帧）。
      * 载体在它成立之前回报的帧不算归属本次加载：上一条视频残留的缓冲可能在那时上屏。
-     * 它也在无帧兜底时区分「旧帧可能已不在屏上」与「旧帧还在屏上」。
+     * 切集阶段早到的帧先记下，确认成立时再按暂停态判一次。
      */
     private val switchOutputLive: Boolean
         get() = generation?.outputLive ?: false
@@ -2569,7 +2569,7 @@ class PlaybackController(
         pausedAtEpisodeEnd = restoreAtEndOfEpisode
         loadGeneration++
         _restoring.value = true
-        // 进入恢复阶段后再派生：恢复期的黑底与沿用旧帧按这一阶段的规则判定。
+        // 进入恢复阶段后再派生：恢复期同样铺黑，撤黑只认归属本次加载的帧。
         settlePresentation()
         // 恢复原片也走加载看护：读失败重发一次，10 秒无进展判失败。
         beginLoadGuard(newSwitch = true)
@@ -2595,7 +2595,7 @@ class PlaybackController(
         val restoredAtEnd = restoreAtEndOfEpisode
         val restartFromStart = restartFromStartAfterRestore && restoreAtEndOfEpisode && !paused
         restartFromStartAfterRestore = false
-        // 只有自然播完触发的自动切集才按黑底等待；手动切集的失败回退沿用屏幕上的旧帧。
+        // 自动与手动切集都按黑底等目标帧；失败回退时同样等原片自己的帧。
         // 恢复到片尾时用户按过播放就从 0 重开，黑底随之解除。
         val blackHold = switchOriginEnded && paused
         generation?.markReady()
