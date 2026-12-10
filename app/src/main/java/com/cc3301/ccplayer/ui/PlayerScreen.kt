@@ -78,6 +78,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -109,10 +110,14 @@ import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.areAnyPressed
+import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -231,15 +236,38 @@ private fun Modifier.mouseDragScroll(state: LazyListState): Modifier = pointerIn
     }
 }
 
-/** 吞掉区域内触摸，避免落到下层手势层；不建立可点击语义。 */
+/**
+ * 吞掉区域内触摸，避免落到下层手势层；不建立可点击语义。
+ * 只吞没被子控件接走的按下：这次按下已被按钮接走时不再消费它的移动，按钮的点击不因移动被取消。
+ */
 private fun Modifier.blockPlayerGestures(): Modifier = pointerInput(Unit) {
+    val blocker = PlayerControlBarBlocker()
     awaitPointerEventScope {
         while (true) {
             awaitPointerEvent().changes.forEach { change ->
-                if (change.pressed) change.consume()
+                if (
+                    blocker.shouldConsume(
+                        pointerId = change.id.value,
+                        pressed = change.pressed,
+                        changedToDown = change.changedToDown(),
+                        consumed = change.isConsumed,
+                    )
+                ) {
+                    change.consume()
+                }
             }
         }
     }
+}
+
+/** 上报控制条热区：栏在场时登记自己的矩形，离场时摘掉。 */
+@Composable
+private fun Modifier.controlBarHotZone(
+    zones: PlayerControlBarHotZones,
+    bar: PlayerControlBar,
+): Modifier {
+    DisposableEffect(zones, bar) { onDispose { zones.clear(bar) } }
+    return this.onGloballyPositioned { zones.report(bar, it.boundsInRoot()) }
 }
 
 /**
@@ -623,6 +651,8 @@ fun PlayerScreen(
         PointerIcon(android.view.PointerIcon.getSystemIcon(context, android.view.PointerIcon.TYPE_NULL))
     }
     val pointer = remember { PlayerPointerVisibility() }
+    // 顶/底栏上报自己的矩形：按下落在其中时手势层不起步拖动、不消费移动。
+    val controlBarHotZones = remember { PlayerControlBarHotZones() }
     LaunchedEffect(barsPresent) {
         pointerFollowsBars(barsPresent, pointer)
     }
@@ -743,6 +773,7 @@ fun PlayerScreen(
             onGesturePress = { pressed -> controls.onGesturePress(pressed) },
             onVolumeHint = { volumeHint = it },
             onSeekHint = { seekHint = it },
+            controlBarHotZones = controlBarHotZones,
             modifier = Modifier.fillMaxSize(),
         )
         // 手势提示元素由控制层在场状态与手势类型决定：已隐藏时留跳转提示与双击 ±10 秒的该侧箭头与累计秒数。
@@ -890,9 +921,11 @@ fun PlayerScreen(
                     panels.toggle(PlayerPanel.More)
                 },
                 onBlankTap = blankTap,
-                modifier = Modifier.holdControlsVisible { pressed ->
-                    if (pressed) controls.onPressDown() else controls.onPressUp()
-                },
+                modifier = Modifier
+                    .holdControlsVisible { pressed ->
+                        if (pressed) controls.onPressDown() else controls.onPressUp()
+                    }
+                    .controlBarHotZone(controlBarHotZones, PlayerControlBar.Top),
             )
         }
         AnimatedVisibility(
@@ -953,9 +986,11 @@ fun PlayerScreen(
                 onLock = { lock.tapLockButton() },
                 onSelectSubtitle = onSelectSubtitle,
                 onBlankTap = blankTap,
-                modifier = Modifier.holdControlsVisible { pressed ->
-                    if (pressed) controls.onPressDown() else controls.onPressUp()
-                },
+                modifier = Modifier
+                    .holdControlsVisible { pressed ->
+                        if (pressed) controls.onPressDown() else controls.onPressUp()
+                    }
+                    .controlBarHotZone(controlBarHotZones, PlayerControlBar.Bottom),
             )
         }
         // 解锁按钮随解锁动作立即离开组合；定时隐藏后仍保留组合，重新出现走 200 毫秒淡入。
@@ -1070,6 +1105,7 @@ private fun PlayerGestureLayer(
     onGesturePress: (Boolean) -> Unit,
     onVolumeHint: (Float?) -> Unit,
     onSeekHint: (SeekHint?) -> Unit,
+    controlBarHotZones: PlayerControlBarHotZones,
     modifier: Modifier = Modifier,
 ) {
     val enabled = gesturesAllowed(locked, panelOpen)
@@ -1100,6 +1136,9 @@ private fun PlayerGestureLayer(
     val latestDuration = rememberUpdatedState(durationMillis)
     // 控制层可能在手势层注册之后才隐藏：读状态而不是闭包里的旧值。
     val latestControlsPresent = rememberUpdatedState(controlsPresent)
+    // 控制条热区按根坐标上报：手势层记下自己的根坐标，把按下位置换算过去再判是否落在热区内。
+    val latestHotZones = rememberUpdatedState(controlBarHotZones)
+    val layerOrigin = remember { mutableStateOf(Offset.Zero) }
     val tapGesture = remember { PlayerTapGesture() }
     val dispatchTap: (TapGestureAction) -> Unit = { action ->
         when (action) {
@@ -1150,6 +1189,7 @@ private fun PlayerGestureLayer(
 
     Box(
         modifier = modifier
+            .onGloballyPositioned { layerOrigin.value = it.positionInRoot() }
             .pointerInput(gesturesEnabled, playPauseAllowed, seekAllowed) {
                 tapGesture.cancel()
                 if (!gesturesEnabled) return@pointerInput
@@ -1185,7 +1225,11 @@ private fun PlayerGestureLayer(
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val pointerId = down.id
                     val drag = PlayerDragGesture(threshold, touchSlop)
-                    drag.start(gestureZone(down.position.x, size.width))
+                    // 按下落进控制条热区：不起步拖动、不消费移动，按钮自己的点击照常执行。
+                    drag.start(
+                        zone = gestureZone(down.position.x, size.width),
+                        inControlBar = latestHotZones.value.contains(down.position + layerOrigin.value),
+                    )
                     var seekDrag: PlayerSeekDrag? = null
                     // 最后一次真正下发 seek 的位移与目标；只有越过死区才前进。
                     var lastSeekIssuedX: Float? = null

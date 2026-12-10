@@ -90,6 +90,7 @@ data class DragUpdate(
 /**
  * 拖动状态机：累计位移超过 [thresholdPx] 后按分区识别音量或跳转。
  * 音量与跳转都只累计识别后的位移；未识别方向超过 [touchSlopPx] 后也吞事件，避免被当成单击。
+ * 按下落在控制条热区内时不起步拖动，也不消费移动。
  */
 class PlayerDragGesture(
     private val thresholdPx: Float,
@@ -99,12 +100,15 @@ class PlayerDragGesture(
         private set
 
     private var zone = GestureZone.Center
+    private var inControlBar = false
     private var totalX = 0f
     private var totalY = 0f
     private var appliedX = 0f
 
-    fun start(zone: GestureZone) {
+    /** [inControlBar]：按下位置落在控制条热区内，判据只看位置、不看这次按下是否已被控件消费。 */
+    fun start(zone: GestureZone, inControlBar: Boolean = false) {
         this.zone = zone
+        this.inControlBar = inControlBar
         gesture = null
         totalX = 0f
         totalY = 0f
@@ -112,6 +116,9 @@ class PlayerDragGesture(
     }
 
     fun update(dx: Float, dy: Float): DragUpdate {
+        if (inControlBar) {
+            return DragUpdate(gesture = null, seekDragX = 0f, volumeDragY = 0f, consume = false)
+        }
         totalX += dx
         totalY += dy
         if (gesture == null) {
@@ -126,6 +133,36 @@ class PlayerDragGesture(
             volumeDragY = if (current == DragGesture.Volume) dy else 0f,
             consume = current != null || movedBeyondSlop,
         )
+    }
+}
+
+/**
+ * 控制条吞事件的判定：只吞没被子控件接走的按下；这次按下已被按钮接走时不再消费它的移动，
+ * 按钮的点击不因移动被取消。控制条空白处的按下照旧吞住，不漏到下层手势层。
+ */
+class PlayerControlBarBlocker {
+
+    private val takenPointers = mutableSetOf<Long>()
+
+    /** 这次变更是否由控制条吞掉；抬起即结束这次按下的归属，下一次按下重新判定。 */
+    fun shouldConsume(
+        pointerId: Long,
+        pressed: Boolean,
+        changedToDown: Boolean,
+        consumed: Boolean,
+    ): Boolean {
+        if (!pressed) {
+            takenPointers.remove(pointerId)
+            return false
+        }
+        if (changedToDown) {
+            if (consumed) {
+                takenPointers.add(pointerId)
+                return false
+            }
+            return true
+        }
+        return pointerId !in takenPointers
     }
 }
 
