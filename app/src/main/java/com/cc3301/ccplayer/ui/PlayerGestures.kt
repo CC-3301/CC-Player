@@ -1,5 +1,7 @@
 package com.cc3301.ccplayer.ui
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import kotlin.math.abs
 import kotlin.math.roundToLong
 
@@ -132,6 +134,28 @@ fun gestureZone(x: Float, width: Int): GestureZone {
         x >= width - edge -> GestureZone.RightVolume
         else -> GestureZone.Center
     }
+}
+
+/** 控制条热区所在的栏。 */
+enum class PlayerControlBar { Top, Bottom }
+
+/**
+ * 控制条热区：顶/底栏上报自己的矩形，按下位置落在其中时手势层不起步拖动、不消费移动。
+ * 判据只看按下位置是否落在热区内，不看这次按下是否已被控件消费。
+ */
+class PlayerControlBarHotZones {
+
+    private val rects = mutableMapOf<PlayerControlBar, Rect>()
+
+    fun report(bar: PlayerControlBar, rect: Rect) {
+        rects[bar] = rect
+    }
+
+    fun clear(bar: PlayerControlBar) {
+        rects.remove(bar)
+    }
+
+    fun contains(position: Offset): Boolean = rects.values.any { it.contains(position) }
 }
 
 /** 双击落点对应的动作：左侧 15% 倒退 10 秒，中间暂停/继续，右侧 15% 前进 10 秒。 */
