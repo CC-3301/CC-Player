@@ -23,37 +23,19 @@ class ThumbnailFramePolicyTest {
     }
 
     @Test
-    fun `网络抽帧位置为百分之一时长并封顶 30 秒`() {
-        assertEquals(1_000_000L, networkFramePosition(90_000))
-        assertEquals(3_000_000L, networkFramePosition(300_000))
-        // 1% 超过 30 秒时按 30 秒封顶，几个 GB 的文件不做远距离寻址。
-        assertEquals(30_000_000L, networkFramePosition(10_000_000))
+    fun `网络候选为片头固定位置 3 秒 5 秒 10 秒，最多三个`() {
+        val positions = networkFrameCandidates()
+
+        assertEquals(listOf(3_000_000L, 5_000_000L, 10_000_000L), positions)
+        assertEquals(3, positions.size)
     }
 
     @Test
-    fun `网络时长未知时取 1 秒且不取 0 秒`() {
-        assertEquals(1_000_000L, networkFramePosition(null))
-        assertEquals(1_000_000L, networkFramePosition(0))
-        assertEquals(1_000_000L, networkFramePosition(-1))
-    }
-
-    @Test
-    fun `网络候选为主候选加 60 秒兜底，最多两个`() {
-        assertEquals(
-            listOf(1_000_000L, 60_000_000L),
-            networkFrameCandidates(90_000),
-        )
-        assertEquals(2, networkFrameCandidates(10_000_000).size)
-        assertEquals(listOf(30_000_000L, 60_000_000L), networkFrameCandidates(10_000_000))
-        assertEquals(1_000_000L, networkFrameCandidates(null).first())
-    }
-
-    @Test
-    fun `网络主候选非纯色时返回该帧且不试退避候选`() = runTest {
+    fun `网络第一个候选非纯色时返回该帧且不试后面的候选`() = runTest {
         val asked = mutableListOf<Long>()
 
         val frame = extractNetworkFrame(
-            positions = networkFrameCandidates(300_000),
+            positions = networkFrameCandidates(),
             decode = { micros ->
                 asked += micros
                 "正常帧"
@@ -66,32 +48,32 @@ class ThumbnailFramePolicyTest {
     }
 
     @Test
-    fun `网络主候选纯色时退到 60 秒兜底`() = runTest {
+    fun `网络第一个候选纯色时退到下一个候选`() = runTest {
         val asked = mutableListOf<Long>()
         var released = 0
 
         val frame = extractNetworkFrame(
-            positions = networkFrameCandidates(90_000),
+            positions = networkFrameCandidates(),
             decode = { micros ->
                 asked += micros
-                if (micros == 60_000_000L) "正常帧" else "纯色帧"
+                if (micros == 3_000_000L) "纯色帧" else "正常帧"
             },
             isSolid = { frame -> frame == "纯色帧" },
             release = { released++ },
         )
 
         assertEquals("正常帧", frame)
-        assertEquals(listOf(1_000_000L, 60_000_000L), asked)
+        assertEquals(listOf(3_000_000L, 5_000_000L), asked)
         assertEquals(1, released)
     }
 
     @Test
-    fun `网络两个候选都纯色时直接用已解出的帧`() = runTest {
+    fun `网络候选都不合格时直接用已解出的帧`() = runTest {
         val asked = mutableListOf<Long>()
         var released = 0
 
         val frame = extractNetworkFrame(
-            positions = networkFrameCandidates(90_000),
+            positions = networkFrameCandidates(),
             decode = { micros ->
                 asked += micros
                 "纯色帧"
@@ -100,19 +82,19 @@ class ThumbnailFramePolicyTest {
             release = { released++ },
         )
 
-        // 宁可偏暗也不为躲黑帧多一次网络寻址：只解两个候选，交出最后那一帧。
+        // 宁可偏暗也不为躲黑帧多一次网络寻址：候选解完就交出最后那一帧。
         assertEquals("纯色帧", frame)
-        assertEquals(listOf(1_000_000L, 60_000_000L), asked)
-        assertEquals(1, released)
+        assertEquals(listOf(3_000_000L, 5_000_000L, 10_000_000L), asked)
+        assertEquals(2, released)
     }
 
     @Test
-    fun `网络主候选解不出时保持占位图且不试退避候选`() = runTest {
+    fun `网络第一个候选解不出时保持占位图且不试后面的候选`() = runTest {
         var decodes = 0
         var asked: Long? = null
 
         val frame = extractNetworkFrame<String>(
-            positions = networkFrameCandidates(null),
+            positions = networkFrameCandidates(),
             decode = { micros ->
                 decodes++
                 asked = micros
@@ -123,7 +105,7 @@ class ThumbnailFramePolicyTest {
 
         assertNull(frame)
         assertEquals(1, decodes)
-        assertEquals(1_000_000L, asked)
+        assertEquals(3_000_000L, asked)
     }
 
     @Test
@@ -208,14 +190,14 @@ class ThumbnailFramePolicyTest {
         val asked = mutableListOf<Long>()
 
         val frame = extractNetworkFrame(
-            positions = networkFrameCandidates(90_000),
+            positions = networkFrameCandidates(),
             decode = { micros -> asked += micros; micros },
             isSolid = { false },
-            isDark = { micros -> micros != 60_000_000L },
+            isDark = { micros -> micros != 5_000_000L },
         )
 
-        assertEquals(60_000_000L, frame)
-        assertEquals(listOf(1_000_000L, 60_000_000L), asked)
+        assertEquals(5_000_000L, frame)
+        assertEquals(listOf(3_000_000L, 5_000_000L), asked)
     }
 
     @Test
