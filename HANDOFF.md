@@ -1,7 +1,7 @@
 # 交接文档
 
 ## 当前任务
-三张工单已实现并合并进 `mvp`（合并提交 `5036c7f`，批次 PR #121 已合）：
+三张工单已实现并合并进 `mvp`（合并提交 `5036c7f`，批次 PR #121 已合；随后合入 `ScreenFrame.Origin` 死代码清理 `f5d6dbc`）：
 - #118 鼠标未停稳时点击控制条按钮失效：控制条不吞按钮接走的按下；手势层在控制条热区内不起步拖动、不消费移动（ADR-0014）。
 - #119 切换或打开视频时闪过旧画面：换片与打开统一铺黑，撤黑只认归属本次加载的帧（ADR-0058、0024、0033、0053、0055）。
 - #120 网络视频封面取片头候选帧：解码内核仍是 Media3 的 `FrameExtractor`，候选改 3 秒、5 秒、10 秒，不再为挑选候选读时长；抽帧策略版本 5 → 6（ADR-0061）。
@@ -16,8 +16,9 @@
 - 结束条件：复现并确认触发配置项即删；一直不复现则装包起两周后删。
 
 ## 状态
-- `mvp` 最新 `5036c7f`（PR #121 合并），工作区干净。
+- `mvp` 最新 `f5d6dbc`（清理 `ScreenFrame.Origin` 死代码后合并），工作区干净，已推 `origin/mvp`。
 - 门禁：`cleanTestDebugUnitTest :app:testDebugUnitTest :app:lintDebug` → 145 类 / 1880 用例 / 0 失败 / 0 错误 / 0 跳过；lint 0 error / 6 warning / 5 hints。
+- 本轮产物见下方「产物」。
 - 本轮产物：`app/build/outputs/apk/release/CC-Player-v0.1.13.apk`，49,581,475 字节，SHA-256 `826ad1b95776a462472e06adcad0299eba3238fcaecdd9190ed3978acd6757ce`；版本号未升，未上传 GitHub release。
 
 ## 清理状态
