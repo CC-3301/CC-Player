@@ -299,7 +299,7 @@ private suspend fun networkVideoFrameBytes(
     targetWidth: Int,
     systemCover: Boolean = false,
 ): ByteArray? = decodeStage("视频抽帧失败") {
-    media3.networkImage(file, source, networkFrameCandidates(), targetWidth, systemCover)
+    media3.networkImage(file, source, networkFrameCandidates(file), targetWidth, systemCover)
 }
 
 /** 内嵌封面按与视频帧相同的规则处理；解码失败按「解码」阶段收尾。 */
