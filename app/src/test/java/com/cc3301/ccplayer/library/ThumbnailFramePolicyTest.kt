@@ -33,10 +33,10 @@ class ThumbnailFramePolicyTest {
     }
 
     @Test
-    fun `Matroska 只取片头 10 秒一个候选`() {
+    fun `Matroska 只取片头 3 秒一个候选`() {
         val matroska = MediaFile(name = "a.MKV", location = "http://example/a.MKV")
 
-        assertEquals(listOf(10_000_000L), networkFrameCandidates(matroska))
+        assertEquals(listOf(3_000_000L), networkFrameCandidates(matroska))
     }
 
     @Test
