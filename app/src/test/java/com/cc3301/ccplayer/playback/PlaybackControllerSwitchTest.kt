@@ -129,7 +129,7 @@ class PlaybackControllerSwitchTest {
     }
 
     @Test
-    fun `a manual switch keeps the surface frame`() = runTest {
+    fun `a manual switch drops the surface frame and goes black`() = runTest {
         val controller = playingController()
 
         controller.next()
@@ -137,15 +137,15 @@ class PlaybackControllerSwitchTest {
         assertEquals(PlaybackState.Loading, controller.state.value)
         assertEquals(1, controller.currentIndex.value)
         assertEquals(listOf("root/ep1.mkv", "root/ep2.mkv"), engine.startedUrls)
-        // 先停下原视频，再直接加载目标：屏幕上停住的旧帧就是等待画面。
+        // 先停下原视频，再直接加载目标。
         assertEquals(listOf("pause", "start"), engine.actions.takeLast(2))
         assertEquals(1, engine.pauseCalls)
         assertEquals(true, engine.startedPaused.last())
         assertEquals(0, engine.resumeCalls)
         assertTrue(controller.switching.value)
-        // 与片尾自动切集同一条路：沿用屏幕上停住的旧帧，不铺黑底。
-        assertTrue(showsPicture(controller))
-        assertFalse(blackLayer(controller))
+        // 与片尾自动切集同一条路：撤掉屏上旧画面、铺黑等目标自己的帧。
+        assertFalse(showsPicture(controller))
+        assertTrue(blackLayer(controller))
     }
 
     @Test
@@ -157,39 +157,45 @@ class PlaybackControllerSwitchTest {
 
         engine.reportPlaybackEnded()
 
-        // 目标立刻开始加载，屏幕上停住的末帧继续显示。
+        // 目标立刻开始加载。
         assertEquals(listOf("root/ep1.mkv", "root/ep2.mkv"), engine.startedUrls)
         assertEquals(listOf("pause", "start"), engine.actions.takeLast(2))
         assertTrue(controller.switching.value)
-        // 旧画面仍在屏上：沿用末帧，不铺黑底。
-        assertTrue(showsPicture(controller))
-        assertFalse(blackLayer(controller))
+        // 换片统一铺黑：片尾自动切集同样撤掉末帧。
+        assertFalse(showsPicture(controller))
+        assertTrue(blackLayer(controller))
     }
 
     @Test
-    fun `a switch stops keeping the surface frame once the frame shows`() = runTest {
+    fun `a switch stays black until the target's own frame shows`() = runTest {
         val controller = playingController()
         engine.reportVideoSizeChanged(1920, 1080)
         engine.reportFramePresented()
 
         engine.reportPlaybackEnded()
-        assertTrue(showsPicture(controller))
-        assertFalse(blackLayer(controller))
-        assertEquals(1920.0 / 1080.0, controller.picturePlacement.value.aspectRatio!!, RATIO_TOLERANCE)
+        // 换片统一铺黑：片尾自动切集同样撤掉末帧。
+        assertFalse(showsPicture(controller))
+        assertTrue(blackLayer(controller))
 
         engine.reportFileLoaded()
         engine.reportVideoSizeChanged(1080, 1920)
         engine.reportFirstFrameReady()
 
         assertFalse(controller.switching.value)
-        // 首帧已可显示：撤掉旧帧，屏上是新画面与新文件比例，不铺黑底。
+        // 内容信号只到就绪：矩形按目标比例先放好，黑底盖着。
+        assertFalse(showsPicture(controller))
+        assertTrue(blackLayer(controller))
+        assertEquals(1080.0 / 1920.0, controller.picturePlacement.value.aspectRatio!!, RATIO_TOLERANCE)
+
+        // 载体回报归属本次加载的帧：撤黑。
+        engine.layOut(506, 900)
+        engine.presentAsLaidOut(controller)
         assertTrue(showsPicture(controller))
         assertFalse(blackLayer(controller))
-        assertEquals(1080.0 / 1920.0, controller.picturePlacement.value.aspectRatio!!, RATIO_TOLERANCE)
     }
 
     @Test
-    fun `a weak frame signal does not withdraw the frame on screen`() = runTest {
+    fun `a weak frame signal does not withdraw the black layer`() = runTest {
         val controller = playingController()
         engine.reportVideoSizeChanged(1920, 1080)
         engine.reportFramePresented()
@@ -198,17 +204,17 @@ class PlaybackControllerSwitchTest {
         engine.reportFileLoaded()
         engine.reportVideoSizeChanged(1080, 1920)
 
-        // 需要确认的重配只说明目标接管了视频输出，画面可能还没上屏：屏上的原片画面与比例都不动。
+        // 需要确认的重配只说明目标接管了视频输出，画面可能还没上屏：黑底保持。
         engine.reportVideoReconfigured()
 
         assertTrue(controller.switching.value)
-        assertTrue(showsPicture(controller))
-        assertFalse(blackLayer(controller))
-        assertEquals(1920.0 / 1080.0, controller.picturePlacement.value.aspectRatio!!, RATIO_TOLERANCE)
+        assertFalse(showsPicture(controller))
+        assertTrue(blackLayer(controller))
+        assertEquals(1080.0 / 1920.0, controller.picturePlacement.value.aspectRatio!!, RATIO_TOLERANCE)
     }
 
     @Test
-    fun `a rejected late receipt does not withdraw the frame on screen`() = runTest {
+    fun `a rejected late receipt does not withdraw the black layer`() = runTest {
         progress.records["root/ep2.mkv"] = MediaProgress("root/ep2.mkv", 20_000, 600_000, 0)
         val controller = playingController()
         engine.reportVideoSizeChanged(1920, 1080)
@@ -222,23 +228,24 @@ class PlaybackControllerSwitchTest {
         engine.reportFirstFrameReady(fromSeek = false)
 
         assertTrue(controller.switching.value)
-        assertTrue(showsPicture(controller))
-        assertFalse(blackLayer(controller))
-        // 屏上已经是目标画面：比例跟着它换，不再等续播那一跳。
+        assertFalse(showsPicture(controller))
+        assertTrue(blackLayer(controller))
+        // 矩形按目标比例先放好，黑底盖着，不再等续播那一跳。
         assertEquals(1080.0 / 1920.0, controller.picturePlacement.value.aspectRatio!!, RATIO_TOLERANCE)
     }
 
     @Test
-    fun `a switch to a file without video stops keeping the surface frame`() = runTest {
+    fun `a switch to a file without video stays black`() = runTest {
         val controller = playingController()
 
         engine.reportPlaybackEnded()
-        assertTrue(showsPicture(controller))
+        // 换片统一铺黑：片尾自动切集同样撤掉末帧。
+        assertFalse(showsPicture(controller))
 
         engine.hasVideoTrack = false
         engine.reportMediaLoaded()
 
-        // 目标没有视频轨：切集结束即撤掉沿用标记，黑底按原有规则处理。
+        // 目标没有视频轨：没有可显示的画面，黑底保持。
         assertFalse(controller.targetHasVideo.value)
         assertFalse(controller.switching.value)
         assertFalse(showsPicture(controller))
@@ -323,16 +330,16 @@ class PlaybackControllerSwitchTest {
         engine.reportVideoReconfigured()
         assertTrue(controller.switching.value)
         assertEquals(1, engine.resumeCalls)
-        assertEquals(1920.0 / 1080.0, controller.picturePlacement.value.aspectRatio!!, RATIO_TOLERANCE)
+        assertEquals(1080.0 / 1920.0, controller.picturePlacement.value.aspectRatio!!, RATIO_TOLERANCE)
 
         // 就绪后又暂停：不能再等位置前进，直接按已就绪暂停收尾。
         controller.pause()
 
-        // 暂停态没有更靠后的出帧信号：收尾即撤旧帧，屏上是新集首帧与新文件比例，不铺黑底。
+        // 撤黑只认载体归属本次加载的帧：暂停收尾不撤黑。
         assertFalse(controller.switching.value)
         assertEquals(PlaybackState.Paused, controller.state.value)
-        assertTrue(showsPicture(controller))
-        assertFalse(blackLayer(controller))
+        assertFalse(showsPicture(controller))
+        assertTrue(blackLayer(controller))
         assertEquals(1080.0 / 1920.0, controller.picturePlacement.value.aspectRatio!!, RATIO_TOLERANCE)
     }
 
@@ -375,8 +382,8 @@ class PlaybackControllerSwitchTest {
         assertEquals("root/ep3.mkv", engine.startedUrls.last())
         assertEquals(true, engine.startedPaused.last())
         assertTrue(controller.switching.value)
-        // 重定目标不清屏，屏幕上停住的旧帧继续沿用。
-        assertTrue(showsPicture(controller))
+        // 重定目标同样铺黑：屏上不出现上一条视频的画面。
+        assertFalse(showsPicture(controller))
 
         // 被跳过的第 2 集迟到的就绪不能结束切换。
         engine.reportFirstFrameReady(targetUrl = "root/ep2.mkv")
@@ -437,9 +444,9 @@ class PlaybackControllerSwitchTest {
         assertEquals(pauseCallsBefore + 1, engine.pauseCalls)
         assertEquals(true, engine.startedPaused.last())
         assertEquals(0, engine.resumeCalls)
-        // 自然播完不清屏：屏幕上停住的末帧继续显示，不铺黑底。
-        assertTrue(showsPicture(controller))
-        assertFalse(blackLayer(controller))
+        // 自然播完同样铺黑：撤掉末帧等目标自己的帧。
+        assertFalse(showsPicture(controller))
+        assertTrue(blackLayer(controller))
     }
 
     @Test
@@ -570,7 +577,7 @@ class PlaybackControllerSwitchTest {
     }
 
     @Test
-    fun `a manual switch at the end keeps the old frame while the origin is restored`() = runTest {
+    fun `a manual switch at the end restores black while the origin is reloaded`() = runTest {
         val controller = playingController()
         engine.reportPositionChanged(600_000, 600_000)
 
@@ -579,17 +586,19 @@ class PlaybackControllerSwitchTest {
         runCurrent()
         engine.reportPlaybackFailed()
 
-        // 手动切集的失败回退沿用屏幕上停住的旧帧，不落到片尾黑底那条规则里。
+        // 手动切集的失败回退按黑底等原片自己的帧，不落到片尾黑底那条规则里。
         assertEquals(PlaybackState.Paused, controller.state.value)
         assertTrue(controller.restoring.value)
-        assertTrue(showsPicture(controller))
-        assertFalse(blackLayer(controller))
+        assertFalse(showsPicture(controller))
+        assertTrue(blackLayer(controller))
 
         engine.reportFileLoaded()
         assertFalse(controller.switching.value)
         assertEquals(PlaybackState.Paused, controller.state.value)
 
         // 原片重新出帧后画面回来，不落到片尾黑底那条规则里。
+        engine.reportVideoReconfigured()
+        engine.reportVideoSizeChanged(1920, 1080)
         engine.reportFramePresented()
         assertTrue(showsPicture(controller))
     }
@@ -628,7 +637,9 @@ class PlaybackControllerSwitchTest {
         controller.commitSeekPreview()
 
         assertEquals(0L, engine.seekPositions.last())
-        // 落定 seek 后重新出帧：画面回来，不再是片尾黑底。
+        // 落定 seek 后原片重新出帧：载体确认归属本次加载的帧才撤黑。
+        engine.reportVideoReconfigured()
+        engine.reportVideoSizeChanged(1920, 1080)
         engine.reportFramePresented()
         assertTrue(showsPicture(controller))
     }
@@ -820,12 +831,13 @@ class PlaybackControllerSwitchTest {
         val controller = playingController()
 
         controller.next()
-        assertTrue(showsPicture(controller))
+        // 换片统一铺黑：切集起点已撤掉旧画面。
+        assertFalse(showsPicture(controller))
 
         engine.hasVideoTrack = false
         engine.reportMediaLoaded()
 
-        // 纯音频没有新视频帧可等，不再沿用旧画面，切完保持黑底。
+        // 纯音频没有新视频帧可等，切完保持黑底。
         assertFalse(controller.switching.value)
         assertFalse(showsPicture(controller))
         assertEquals(PlaybackState.Playing, controller.state.value)
@@ -833,11 +845,11 @@ class PlaybackControllerSwitchTest {
     }
 
     @Test
-    fun `retargeting after a target without video keeps the surface frame again`() = runTest {
+    fun `retargeting after a target without video stays black`() = runTest {
         val controller = playingController("ep1.mkv", "ep2.mkv", "ep3.mkv")
         controller.next()
 
-        // 目标没有视频轨，但文件刚加载、还没就绪：这一次切集内不再沿用旧画面。
+        // 目标没有视频轨，但文件刚加载、还没就绪。
         engine.hasVideoTrack = false
         engine.reportFileLoaded()
         assertTrue(controller.switching.value)
@@ -847,10 +859,10 @@ class PlaybackControllerSwitchTest {
         engine.hasVideoTrack = true
         controller.next()
 
-        // 重定目标到有视频轨的集：按新的目标恢复沿用屏幕上停住的旧帧。
+        // 重定目标到有视频轨的集：仍是同一次切集的铺黑，等最终目标自己的帧。
         assertEquals(2, controller.currentIndex.value)
-        assertTrue(showsPicture(controller))
-        assertFalse(blackLayer(controller))
+        assertFalse(showsPicture(controller))
+        assertTrue(blackLayer(controller))
     }
 
     @Test
@@ -887,7 +899,7 @@ class PlaybackControllerSwitchTest {
     }
 
     @Test
-    fun `next during a restore that still keeps the old frame does not go black`() = runTest {
+    fun `next during a restore stays black`() = runTest {
         val controller = playingController("ep1.mkv", "ep2.mkv", "ep3.mkv")
         engine.reportPositionChanged(40_000, 600_000)
         controller.next()
@@ -895,14 +907,14 @@ class PlaybackControllerSwitchTest {
         runCurrent()
         engine.reportPlaybackFailed()
         assertTrue(controller.restoring.value)
-        assertTrue(showsPicture(controller))
+        assertFalse(showsPicture(controller))
 
         controller.next()
 
-        // 恢复期屏幕上仍是原片画面（沿用旧帧）：这一段切集接着沿用，不铺黑底。
+        // 恢复期屏上已没有可沿用的画面：这一段切集同样铺黑等目标自己的帧。
         assertEquals(1, controller.currentIndex.value)
-        assertTrue(showsPicture(controller))
-        assertFalse(blackLayer(controller))
+        assertFalse(showsPicture(controller))
+        assertTrue(blackLayer(controller))
     }
 
     @Test
@@ -921,9 +933,9 @@ class PlaybackControllerSwitchTest {
         assertEquals(true, engine.startedPaused.last())
         assertTrue(controller.switching.value)
         assertEquals(PlaybackState.Loading, controller.state.value)
-        // 恢复期屏幕上仍是原片画面：这一路继续沿用，不铺黑底。
-        assertTrue(showsPicture(controller))
-        assertFalse(blackLayer(controller))
+        // 这一路同样铺黑：屏上那一帧属于上一轮加载。
+        assertFalse(showsPicture(controller))
+        assertTrue(blackLayer(controller))
 
         engine.reportFileLoaded()
         engine.reportFirstFrameReady()
@@ -949,16 +961,18 @@ class PlaybackControllerSwitchTest {
         assertEquals("root/ep1.mkv", engine.startedUrls.last())
         assertEquals(true, engine.startedPaused.last())
         assertEquals(40_000L, engine.startedPositions.last())
-        // 手动切集失败：过渡期继续沿用屏幕上停住的旧帧，不铺黑底。
-        assertTrue(showsPicture(controller))
-        assertFalse(blackLayer(controller))
+        // 回退原片按黑底等它自己的帧：屏上那一帧属于上一轮加载。
+        assertFalse(showsPicture(controller))
+        assertTrue(blackLayer(controller))
 
         engine.reportFileLoaded()
         assertTrue(controller.switching.value)
 
+        engine.reportVideoSizeChanged(1920, 1080)
         engine.reportFirstFrameReady()
         assertFalse(controller.switching.value)
         assertEquals(PlaybackState.Paused, controller.state.value)
+        // 原片自己的帧上屏后撤黑。
         assertFalse(blackLayer(controller))
     }
 
@@ -967,11 +981,12 @@ class PlaybackControllerSwitchTest {
         val controller = playingController()
 
         engine.reportPlaybackEnded()
-        assertTrue(showsPicture(controller))
+        // 换片统一铺黑：片尾自动切集同样撤掉末帧。
+        assertFalse(showsPicture(controller))
 
         assertTrue(controller.cancelSwitch())
 
-        // 取消后不再沿用末帧：恢复原片期间按黑底等待它重新出帧。
+        // 取消后恢复原片期间按黑底等待它重新出帧。
         assertTrue(controller.restoring.value)
         assertFalse(showsPicture(controller))
         assertTrue(blackLayer(controller))
@@ -992,17 +1007,18 @@ class PlaybackControllerSwitchTest {
         assertFalse(controller.cancelSwitch())
         assertEquals(12_000L, engine.startedPositions.last())
 
-        // 取消同样沿用屏幕上停住的旧帧，恢复原片期间不铺黑底。
-        assertTrue(showsPicture(controller))
-        assertFalse(blackLayer(controller))
+        // 取消后按黑底等原片自己的帧：屏上那一帧属于上一轮加载。
+        assertFalse(showsPicture(controller))
+        assertTrue(blackLayer(controller))
 
         engine.reportFileLoaded()
         engine.reportVideoReconfigured()
         assertFalse(controller.switching.value)
-        // 重配只说明视频输出重建了，画面可能还没上屏：屏上的旧帧不撤，等真正出帧再换。
-        assertTrue(showsPicture(controller))
-        assertFalse(blackLayer(controller))
+        // 重配只说明视频输出重建了，画面可能还没上屏：黑底保持。
+        assertFalse(showsPicture(controller))
+        assertTrue(blackLayer(controller))
 
+        engine.reportVideoSizeChanged(1920, 1080)
         engine.reportFramePresented()
         assertTrue(showsPicture(controller))
         assertFalse(blackLayer(controller))
@@ -1047,12 +1063,12 @@ class PlaybackControllerSwitchTest {
 
         controller.next()
         engine.reportFileLoaded()
-        // 加载完成不是进展：旧画面还留在屏上，不铺黑底。
-        assertFalse(blackLayer(controller))
+        // 加载完成不是进展：黑底一直盖着。
+        assertTrue(blackLayer(controller))
 
         advanceTimeBy(PlaybackController.LOAD_FAIL_DELAY_MILLIS - 1)
         runCurrent()
-        assertFalse(blackLayer(controller))
+        assertTrue(blackLayer(controller))
         assertTrue(failures.isEmpty())
 
         advanceTimeBy(1)
@@ -1063,9 +1079,9 @@ class PlaybackControllerSwitchTest {
         assertEquals(PlaybackState.Paused, controller.state.value)
         assertTrue(controller.restoring.value)
         assertEquals(1, failures.size)
-        // 一直没有目标画面的证据：屏幕仍是原片画面，回退继续沿用，不铺黑底。
-        assertTrue(showsPicture(controller))
-        assertFalse(blackLayer(controller))
+        // 回退原片同样按黑底等它自己的帧。
+        assertFalse(showsPicture(controller))
+        assertTrue(blackLayer(controller))
         assertEquals("root/ep1.mkv", engine.startedUrls.last())
         assertEquals(40_000L, engine.startedPositions.last())
     }
@@ -1099,11 +1115,12 @@ class PlaybackControllerSwitchTest {
         controller.next()
         engine.reportFileLoaded()
         controller.pause()
-        // 暂停态没有后续位置事件：收到画面信号即按暂停收尾，直接露新集首帧。
+        // 暂停态没有后续位置事件：收到画面信号即按暂停收尾，撤黑等载体归属本次加载的帧。
         engine.reportVideoReconfigured()
         assertFalse(controller.switching.value)
         assertEquals(PlaybackState.Paused, controller.state.value)
-        assertTrue(showsPicture(controller))
+        assertFalse(showsPicture(controller))
+        assertTrue(blackLayer(controller))
 
         // 状态已就绪但帧没上屏：等新帧窗口照常走，暂停不挂起它。
         advanceTimeBy(PlaybackController.NO_FRAME_WINDOW_MILLIS - 1)
@@ -1309,11 +1326,12 @@ class PlaybackControllerSwitchTest {
 
         engine.reportPausedRestart()
 
-        // 就绪即露新集首帧，不铺黑底。
+        // 就绪只结束加载阶段：撤黑等载体归属本次加载的帧。
         assertFalse(controller.switching.value)
         assertEquals(PlaybackState.Paused, controller.state.value)
         assertEquals(0, engine.resumeCalls)
-        assertTrue(showsPicture(controller))
+        assertFalse(showsPicture(controller))
+        assertTrue(blackLayer(controller))
     }
 
     @Test
@@ -1339,7 +1357,7 @@ class PlaybackControllerSwitchTest {
     }
 
     @Test
-    fun `a switch without a presented frame keeps the old picture and fails at ten seconds`() = runTest {
+    fun `a switch without a presented frame stays black and fails at ten seconds`() = runTest {
         val controller = playingController()
         val failures = collectFailures(controller)
 
@@ -1347,11 +1365,11 @@ class PlaybackControllerSwitchTest {
         engine.reportFileLoaded()
         engine.reportVideoReconfigured()
 
-        // 没有首帧上屏也没有位置前进：旧画面继续沿用，到 10 秒才收尾。
+        // 没有首帧上屏也没有位置前进：黑底保持，到 10 秒才收尾。
         advanceTimeBy(PlaybackController.LOAD_FAIL_DELAY_MILLIS - 1)
         runCurrent()
         assertTrue(controller.switching.value)
-        assertFalse(blackLayer(controller))
+        assertTrue(blackLayer(controller))
         assertTrue(failures.isEmpty())
 
         advanceTimeBy(1)
@@ -1359,7 +1377,7 @@ class PlaybackControllerSwitchTest {
         assertTrue(controller.restoring.value)
         assertEquals(PlaybackState.Paused, controller.state.value)
         assertEquals(1, failures.size)
-        // 视频输出已重配：回退按黑底等原片重新出帧。
+        // 回退按黑底等原片重新出帧。
         assertFalse(showsPicture(controller))
         assertTrue(blackLayer(controller))
     }
@@ -2012,7 +2030,7 @@ class PlaybackControllerSwitchTest {
     }
 
     @Test
-    fun `a paused switch shows the new frame and ratio on ready`() = runTest {
+    fun `a paused switch keeps the black layer until its own frame`() = runTest {
         val controller = playingController()
         engine.reportVideoSizeChanged(1920, 1080)
         engine.reportFramePresented()
@@ -2022,17 +2040,17 @@ class PlaybackControllerSwitchTest {
         engine.reportFileLoaded()
         engine.reportVideoSizeChanged(1080, 1920)
 
-        // 屏上仍是原片画面：比例不跟着新文件换。
-        assertTrue(showsPicture(controller))
-        assertEquals(1920.0 / 1080.0, controller.picturePlacement.value.aspectRatio!!, RATIO_TOLERANCE)
+        // 切集铺黑：矩形按目标比例先放好，屏上没有上一条视频的画面。
+        assertFalse(showsPicture(controller))
+        assertEquals(1080.0 / 1920.0, controller.picturePlacement.value.aspectRatio!!, RATIO_TOLERANCE)
 
         controller.pause()
         engine.reportVideoReconfigured()
 
-        // 暂停态就绪：同一次派生里撤掉旧帧、换成新文件比例，直接露新集首帧，不铺黑底。
+        // 暂停态就绪只结束加载阶段：撤黑等载体归属本次加载的帧。
         assertFalse(controller.switching.value)
-        assertTrue(showsPicture(controller))
-        assertFalse(blackLayer(controller))
+        assertFalse(showsPicture(controller))
+        assertTrue(blackLayer(controller))
         assertEquals(1080.0 / 1920.0, controller.picturePlacement.value.aspectRatio!!, RATIO_TOLERANCE)
     }
 
@@ -2062,7 +2080,8 @@ class PlaybackControllerSwitchTest {
         runCurrent()
         engine.reportPlaybackFailed()
         assertTrue(controller.restoring.value)
-        assertTrue(showsPicture(controller))
+        // 回退原片按黑底等它自己的帧。
+        assertFalse(showsPicture(controller))
 
         // 退后台再回来：Surface 重建，屏上原有的画面不再可信。
         controller.setRenderSurfaceAvailable(false)
@@ -2077,7 +2096,7 @@ class PlaybackControllerSwitchTest {
     }
 
     @Test
-    fun `a presented frame withdraws the old frame and takes the new ratio`() = runTest {
+    fun `a presented frame withdraws the black layer and takes the new ratio`() = runTest {
         val controller = playingController()
         engine.reportVideoSizeChanged(1920, 1080)
         engine.reportFramePresented()
@@ -2085,10 +2104,13 @@ class PlaybackControllerSwitchTest {
         controller.next()
         engine.reportFileLoaded()
         engine.reportVideoSizeChanged(1080, 1920)
-        // 还没有真正的出帧：屏上是原片画面与原片比例。
-        assertEquals(1920.0 / 1080.0, controller.picturePlacement.value.aspectRatio!!, RATIO_TOLERANCE)
+        // 切集铺黑：矩形按目标比例先放好，屏上没有上一条视频的画面。
+        assertEquals(1080.0 / 1920.0, controller.picturePlacement.value.aspectRatio!!, RATIO_TOLERANCE)
+        assertFalse(showsPicture(controller))
 
-        // 播放位置前进：新帧真的上屏，撤旧帧并换成新文件比例；出帧即完成切集。
+        // 播放位置前进：目标确认会出画面，切集结束；载体回报归属本次加载的帧才撤黑。
+        engine.reportFirstFrameReady()
+        engine.layOut(506, 900)
         engine.reportFramePresented()
 
         assertFalse(controller.switching.value)
@@ -2098,7 +2120,7 @@ class PlaybackControllerSwitchTest {
     }
 
     @Test
-    fun `a paused natural end switch shows the target frame instead of black`() = runTest {
+    fun `a paused natural end switch keeps the black layer until its own frame`() = runTest {
         val controller = playingController()
         engine.reportVideoSizeChanged(1920, 1080)
         engine.reportFramePresented()
@@ -2114,11 +2136,11 @@ class PlaybackControllerSwitchTest {
         // 就绪后暂停：退后台与音频输出中断走同一条收尾路径。
         controller.pauseForBackground()
 
-        // 片尾标记不能把暂停态刚露出的新集首帧盖成黑底。
+        // 片尾标记不改变撤黑判据：撤黑只认载体归属本次加载的帧。
         assertFalse(controller.switching.value)
         assertEquals(PlaybackState.Paused, controller.state.value)
-        assertTrue(showsPicture(controller))
-        assertFalse(blackLayer(controller))
+        assertFalse(showsPicture(controller))
+        assertTrue(blackLayer(controller))
         assertEquals(1080.0 / 1920.0, controller.picturePlacement.value.aspectRatio!!, RATIO_TOLERANCE)
     }
 
@@ -2134,7 +2156,7 @@ class PlaybackControllerSwitchTest {
         engine.reportFileLoaded()
         engine.reportVideoReconfigured()
         controller.pauseForBackground()
-        assertTrue(showsPicture(controller))
+        assertFalse(showsPicture(controller))
 
         // 继续播放后仍等不到帧：60 秒兜底回退原片，片尾恢复不再沿用旧帧。
         controller.resume()

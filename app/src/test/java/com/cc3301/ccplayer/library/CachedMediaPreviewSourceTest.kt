@@ -1984,7 +1984,7 @@ private class SolidNetworkPreviewExtractor : MediaPreviewExtractor, NetworkPrevi
 
     override suspend fun imageBytes(file: MediaFile, targetWidth: Int): ByteArray? =
         extractNetworkFrame(
-            positions = networkFrameCandidates(90_000L),
+            positions = networkFrameCandidates(),
             decode = {
                 decodes++
                 byteArrayOf(1)
