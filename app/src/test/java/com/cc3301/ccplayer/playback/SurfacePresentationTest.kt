@@ -22,10 +22,6 @@ class SurfacePresentationTest {
         Row(ScreenFrame.None, targetHasVideo = true, holdBlack = false, showsPicture = false, aspectRatio = TARGET_RATIO),
         Row(ScreenFrame.None, targetHasVideo = true, holdBlack = true, showsPicture = false, aspectRatio = TARGET_RATIO),
         Row(ScreenFrame.None, targetHasVideo = false, holdBlack = false, showsPicture = false, aspectRatio = TARGET_RATIO),
-        // 屏上是原片画面：比例锁在原片。
-        Row(ScreenFrame.Origin, targetHasVideo = true, holdBlack = false, showsPicture = true, aspectRatio = ORIGIN_RATIO),
-        Row(ScreenFrame.Origin, targetHasVideo = true, holdBlack = true, showsPicture = false, aspectRatio = ORIGIN_RATIO),
-        Row(ScreenFrame.Origin, targetHasVideo = false, holdBlack = false, showsPicture = false, aspectRatio = ORIGIN_RATIO),
         // 屏上是当前加载的画面：比例换成新文件。
         Row(ScreenFrame.Target, targetHasVideo = true, holdBlack = false, showsPicture = true, aspectRatio = TARGET_RATIO),
         Row(ScreenFrame.Target, targetHasVideo = true, holdBlack = true, showsPicture = false, aspectRatio = TARGET_RATIO),
@@ -39,7 +35,6 @@ class SurfacePresentationTest {
                 screenFrame = row.screenFrame,
                 targetHasVideo = row.targetHasVideo,
                 holdBlack = row.holdBlack,
-                originAspectRatio = ORIGIN_RATIO,
                 targetAspectRatio = TARGET_RATIO,
             )
             assertEquals(row.toString(), row.showsPicture, presentation.showsPicture)
@@ -49,20 +44,10 @@ class SurfacePresentationTest {
 
     @Test
     fun `比例未知时保持未知，不回退另一个比例`() {
-        val origin = deriveSurfacePresentation(
-            screenFrame = ScreenFrame.Origin,
-            targetHasVideo = true,
-            holdBlack = false,
-            originAspectRatio = null,
-            targetAspectRatio = TARGET_RATIO,
-        )
-        assertNull(origin.aspectRatio)
-
         val target = deriveSurfacePresentation(
             screenFrame = ScreenFrame.Target,
             targetHasVideo = true,
             holdBlack = false,
-            originAspectRatio = ORIGIN_RATIO,
             targetAspectRatio = null,
         )
         assertNull(target.aspectRatio)
@@ -74,7 +59,6 @@ class SurfacePresentationTest {
             screenFrame = ScreenFrame.None,
             targetHasVideo = true,
             holdBlack = false,
-            originAspectRatio = null,
             targetAspectRatio = TARGET_RATIO,
             quietBlack = true,
         )
@@ -85,7 +69,6 @@ class SurfacePresentationTest {
             screenFrame = ScreenFrame.Target,
             targetHasVideo = true,
             holdBlack = false,
-            originAspectRatio = null,
             targetAspectRatio = TARGET_RATIO,
             quietBlack = true,
         )
@@ -94,7 +77,6 @@ class SurfacePresentationTest {
     }
 
     private companion object {
-        const val ORIGIN_RATIO = 16.0 / 9.0
         const val TARGET_RATIO = 9.0 / 16.0
     }
 }
