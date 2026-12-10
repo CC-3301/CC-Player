@@ -6,6 +6,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -76,7 +77,7 @@ class PlaybackControllerVideoSizeTest {
     }
 
     @Test
-    fun `the new media ratio waits until the switch finishes`() {
+    fun `切集铺黑期间矩形按目标比例先放好`() {
         open("ep1.mkv", "ep2.mkv")
         engine.reportVideoSizeChanged(1920, 1080)
         engine.reportMediaLoaded()
@@ -85,17 +86,13 @@ class PlaybackControllerVideoSizeTest {
         controller.next()
         engine.reportVideoSizeChanged(1080, 1920)
 
-        // 切集沿用屏幕上的旧帧：视频区继续用原片比例，屏上旧画面才不会被拉伸。
-        assertEquals(1920.0 / 1080.0, controller.picturePlacement.value.aspectRatio!!, TOLERANCE)
-
-        engine.reportMediaLoaded()
-
-        // 首帧已可显示：撤旧帧与换比例在同一次派生里一起生效。
+        // 切集起点没有可沿用的画面：黑底盖着，矩形按目标比例先放对。
         assertEquals(0.5625, controller.picturePlacement.value.aspectRatio!!, TOLERANCE)
+        assertFalse(controller.picturePlacement.value.showsPicture)
     }
 
     @Test
-    fun `a size report after the switch applies normally`() {
+    fun `切集起点不沿用原片比例，目标尺寸到了就按目标摆矩形`() {
         open("ep1.mkv", "ep2.mkv")
         engine.reportVideoSizeChanged(1920, 1080)
         engine.reportMediaLoaded()
@@ -103,11 +100,11 @@ class PlaybackControllerVideoSizeTest {
 
         controller.next()
 
-        // 切集期间屏上还是原片画面：视频区按原片比例，目标比例到了也不提前换。
-        assertEquals(1920.0 / 1080.0, controller.picturePlacement.value.aspectRatio!!, TOLERANCE)
+        // 切集起点撤掉屏上旧画面：不拿原片比例顶替，矩形铺满容器由黑底盖住。
+        assertNull(controller.picturePlacement.value.aspectRatio)
 
         engine.reportVideoSizeChanged(1080, 1920)
-        assertEquals(1920.0 / 1080.0, controller.picturePlacement.value.aspectRatio!!, TOLERANCE)
+        assertEquals(0.5625, controller.picturePlacement.value.aspectRatio!!, TOLERANCE)
 
         engine.reportMediaLoaded()
 
