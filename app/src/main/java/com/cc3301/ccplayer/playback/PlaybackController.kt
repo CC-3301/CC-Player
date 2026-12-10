@@ -272,10 +272,6 @@ class PlaybackController(
     private val _videoAspectRatio = MutableStateFlow<Double?>(null)
     val videoAspectRatio: StateFlow<Double?> = _videoAspectRatio.asStateFlow()
 
-    /** 切集起点屏幕上的原片比例；原片画面还在时视频区按它绘制。 */
-    private val originAspectRatio: Double?
-        get() = generation?.originAspectRatio
-
     /** 起播位置设置，默认播放上次位置。 */
     private val _resumeMode = MutableStateFlow(ResumeMode.LastPosition)
     val resumeMode: StateFlow<ResumeMode> = _resumeMode.asStateFlow()
@@ -553,7 +549,6 @@ class PlaybackController(
             HandoverSnapshot(
                 kind = current.kind,
                 screenFrame = current.screenFrame,
-                originAspectRatio = current.originAspectRatio,
                 holdBlack = current.holdBlack,
                 quietBlack = current.quietBlack,
                 audioOwner = current.audioOwner,
@@ -1139,7 +1134,6 @@ class PlaybackController(
             screenFrame = screenFrame,
             targetHasVideo = generationTargetHasVideo,
             holdBlack = holdBlack,
-            originAspectRatio = originAspectRatio,
             targetAspectRatio = _videoAspectRatio.value,
             quietBlack = generationQuietBlack,
         )
@@ -1711,10 +1705,6 @@ class PlaybackController(
         settleCarrierFrameAwaitingOutput()
         val phase = loadPhase
         if (phase == LoadPhase.None) return
-        // 撤帧只发生在确认接管的 [handleReadySignal] 强信号与 [confirmFrame]。
-        // 目标首帧已可显示：切集比例当场换新，
-        // 不等续播位置查明与续播 seek 的就绪门控，否则新帧会先按旧矩形出现一下。
-        if (!needsFrameConfirmation && phase == LoadPhase.Switching) adoptTargetFrameOnContentSignal()
         if (!resumeLookupDone) {
             // 期间若已收到无需确认的首帧，它是更强的信号，不能被后续重配覆盖。
             if (deferredReadyNeedsFrame != false) current.deferReady(needsFrameConfirmation)
@@ -1746,8 +1736,6 @@ class PlaybackController(
      */
     private fun handleReadySignal(phase: LoadPhase, needsFrameConfirmation: Boolean) {
         if (!needsFrameConfirmation) {
-            // 首帧已可显示：切集起点的旧帧到此撤掉、比例同时换新。
-            adoptTargetFrameOnContentSignal()
             // 强信号本身就是一条进展，也是「帧已上屏」的证据：不再排等新帧窗口。
             noteLoadProgress(LoadProgress.FirstFrame)
             finishReady(phase, frameConfirmed = true)
@@ -1843,18 +1831,8 @@ class PlaybackController(
      * 切集仍在进行时这就够了，直接按就绪收尾。
      */
     private fun confirmTargetFrame() {
-        adoptTargetFrameOnContentSignal()
         if (switchFramePending) clearPendingSwitchFrame()
         if (loadPhase == LoadPhase.Switching) finishReady(LoadPhase.Switching, frameConfirmed = true)
-    }
-
-    /**
-     * 内容信号推进屏上的画面：只在屏上已有可沿用的旧画面时换成目标画面。
-     * 屏上还没有画面（黑底等首帧）时不在这里撤黑，撤黑只认画面载体的「画面已就位」。
-     */
-    private fun adoptTargetFrameOnContentSignal() {
-        if (screenFrame != ScreenFrame.Origin) return
-        adoptTargetFrame()
     }
 
     /**
@@ -2351,7 +2329,6 @@ class PlaybackController(
             targetIndex = targetIndex,
             targetUrl = media.playbackLocation,
             screenFrame = previous?.screenFrame ?: ScreenFrame.None,
-            originAspectRatio = previous?.originAspectRatio,
             holdBlack = keepBlack,
         )
         syncAudioMute()
@@ -2557,7 +2534,6 @@ class PlaybackController(
             targetIndex = originIndex,
             targetUrl = origin.playbackLocation,
             screenFrame = ScreenFrame.None,
-            originAspectRatio = null,
             holdBlack = keepBlack,
         )
         syncAudioMute()
