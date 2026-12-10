@@ -19,7 +19,7 @@
 - `mvp` 最新 `f5d6dbc`（清理 `ScreenFrame.Origin` 死代码后合并），工作区干净，已推 `origin/mvp`。
 - 门禁：`cleanTestDebugUnitTest :app:testDebugUnitTest :app:lintDebug` → 145 类 / 1880 用例 / 0 失败 / 0 错误 / 0 跳过；lint 0 error / 6 warning / 5 hints。
 - 本轮产物见下方「产物」。
-- 本轮产物：`app/build/outputs/apk/release/CC-Player-v0.1.13.apk`，49,581,475 字节，SHA-256 `826ad1b95776a462472e06adcad0299eba3238fcaecdd9190ed3978acd6757ce`；版本号未升，未上传 GitHub release。
+- 本轮产物：`app/build/outputs/apk/release/CC-Player-v0.1.13.apk`，49,581,475 字节，SHA-256 `edea811a5804ad7da9e6a1c93df89062ac325d8297b285ea79b028989169f79e`；版本号未升，未上传 GitHub release。
 
 ## 清理状态
 - 主仓工作区干净。
