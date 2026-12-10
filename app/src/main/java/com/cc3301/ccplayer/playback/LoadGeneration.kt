@@ -64,7 +64,6 @@ internal enum class AudioOwner {
 internal data class HandoverSnapshot(
     val kind: LoadKind,
     val screenFrame: ScreenFrame,
-    val originAspectRatio: Double?,
     val holdBlack: Boolean,
     val quietBlack: Boolean,
     val audioOwner: AudioOwner,
@@ -78,7 +77,7 @@ internal data class HandoverSnapshot(
  *
  * 每次新的加载意图（首次、打开、切集、恢复）建立一个代际；改目标与重发沿用同一代际，
  * 只更新代际内部的目标与这次引擎加载的令牌。所有引擎回调先按 [accepts] 校验是不是当前代际，
- * 旧代际的完成、出帧与失败一律丢弃。代际在目标就绪后继续持有屏上画面与比例，
+ * 旧代际的完成、出帧与失败一律丢弃。代际在目标就绪后继续持有屏上画面，
  * 直到下一次加载意图替换它或会话结束把它作废。
  *
  * 上面这些事实只能由本类的迁移方法修改：调用方只读事实，不逐字段组装。
@@ -117,10 +116,6 @@ internal class LoadGeneration(
 
     /** 屏上停着哪一帧；换片与回前台播放态都撤成 [ScreenFrame.None]。 */
     var screenFrame: ScreenFrame = ScreenFrame.None
-        private set
-
-    /** 屏上那一帧的比例；保留给 [ScreenFrame.Origin]，当前没有写入路径。 */
-    var originAspectRatio: Double? = null
         private set
 
     /** 片尾黑底；直到用户操作或新加载才解除。 */
@@ -227,7 +222,6 @@ internal class LoadGeneration(
         handoverEndedAtEpisode = false
         outputLive = false
         screenFrame = ScreenFrame.None
-        originAspectRatio = null
         holdBlack = false
     }
 
@@ -239,7 +233,6 @@ internal class LoadGeneration(
         this.targetUrl = targetUrl
         audioOwner = AudioOwner.None
         screenFrame = ScreenFrame.None
-        originAspectRatio = null
         holdBlack = false
         quietBlack = true
         outputLive = false
@@ -254,14 +247,13 @@ internal class LoadGeneration(
     }
 
     /**
-     * 恢复原片：屏上画面与比例取传入值，[holdBlack] 为真时按黑底等原片重新出帧。
+     * 恢复原片：屏上画面取传入值，[holdBlack] 为真时按黑底等原片重新出帧。
      * 恢复一律以暂停开始，出声由引擎状态决定。
      */
     fun beginRestore(
         targetIndex: Int,
         targetUrl: String?,
         screenFrame: ScreenFrame,
-        originAspectRatio: Double?,
         holdBlack: Boolean,
     ) {
         kind = LoadKind.Restore
@@ -270,7 +262,6 @@ internal class LoadGeneration(
         this.targetUrl = targetUrl
         audioOwner = AudioOwner.None
         this.screenFrame = screenFrame
-        this.originAspectRatio = originAspectRatio
         this.holdBlack = holdBlack
         quietBlack = false
         outputLive = false
@@ -314,7 +305,6 @@ internal class LoadGeneration(
         forgetLoad()
         audioOwner = AudioOwner.Opening
         screenFrame = ScreenFrame.None
-        originAspectRatio = null
         holdBlack = false
         quietBlack = true
         handover = snapshot
@@ -334,7 +324,6 @@ internal class LoadGeneration(
         phase = LoadPhase.None
         audioOwner = snapshot.audioOwner
         screenFrame = snapshot.screenFrame
-        originAspectRatio = snapshot.originAspectRatio
         holdBlack = snapshot.holdBlack
         quietBlack = snapshot.quietBlack
         loadToken = snapshot.loadToken
@@ -418,13 +407,12 @@ internal class LoadGeneration(
         quietBlack = false
     }
 
-    /** 撤掉屏上的帧与比例；这次黑屏是否显示提示保持不变。 */
+    /** 撤掉屏上的帧；这次黑屏是否显示提示保持不变。 */
     fun dropFrame() {
         screenFrame = ScreenFrame.None
-        originAspectRatio = null
     }
 
-    /** 撤掉屏上的帧与比例，并让这次黑屏不显示缓冲提示。 */
+    /** 撤掉屏上的帧，并让这次黑屏不显示缓冲提示。 */
     fun dropFrameQuietly() {
         dropFrame()
         quietBlack = true

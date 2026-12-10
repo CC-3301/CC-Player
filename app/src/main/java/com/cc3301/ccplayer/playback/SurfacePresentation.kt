@@ -5,9 +5,6 @@ enum class ScreenFrame {
     /** 屏幕上没有可沿用的画面：首次打开还没出帧、Surface 重建、目标接管后仍无帧。 */
     None,
 
-    /** 保留取值：切集前那次播放的画面。换片统一铺黑，当前没有写入路径。 */
-    Origin,
-
     /** 当前加载自己的画面，已确认接管视频输出。 */
     Target,
 }
@@ -41,7 +38,6 @@ internal fun deriveSurfacePresentation(
     screenFrame: ScreenFrame,
     targetHasVideo: Boolean,
     holdBlack: Boolean,
-    originAspectRatio: Double?,
     targetAspectRatio: Double?,
     quietBlack: Boolean = false,
 ): SurfacePresentation {
@@ -52,7 +48,6 @@ internal fun deriveSurfacePresentation(
     }
     val aspectRatio = when (screenFrame) {
         ScreenFrame.Target -> targetAspectRatio
-        ScreenFrame.Origin -> originAspectRatio
         // 还没有画面：黑底盖着按目标比例把矩形先放对，撤黑那一帧不出现版式跳变。
         ScreenFrame.None -> targetAspectRatio
     }

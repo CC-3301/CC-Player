@@ -19,7 +19,6 @@ class LoadGenerationTest {
     private fun readySnapshot(): HandoverSnapshot = HandoverSnapshot(
         kind = LoadKind.First,
         screenFrame = ScreenFrame.Target,
-        originAspectRatio = 16.0 / 9.0,
         holdBlack = false,
         quietBlack = false,
         audioOwner = AudioOwner.Target,
@@ -37,7 +36,6 @@ class LoadGenerationTest {
         assertEquals("root/a.mkv", generation.targetUrl)
         assertEquals(AudioOwner.Target, generation.audioOwner)
         assertEquals(ScreenFrame.None, generation.screenFrame)
-        assertNull(generation.originAspectRatio)
         assertFalse(generation.holdBlack)
         assertFalse(generation.quietBlack)
     }
@@ -56,7 +54,6 @@ class LoadGenerationTest {
         assertTrue(generation.isHandoverPending)
         assertEquals(AudioOwner.Opening, generation.audioOwner)
         assertEquals(ScreenFrame.None, generation.screenFrame)
-        assertNull(generation.originAspectRatio)
         assertTrue(generation.quietBlack)
     }
 
@@ -164,7 +161,6 @@ class LoadGenerationTest {
         assertEquals(LoadKind.Switch, generation.kind)
         assertEquals(LoadPhase.Switching, generation.phase)
         assertEquals(ScreenFrame.None, generation.screenFrame)
-        assertNull(generation.originAspectRatio)
         assertEquals(AudioOwner.None, generation.audioOwner)
         assertFalse(generation.holdBlack)
         assertTrue(generation.quietBlack)
@@ -177,8 +173,7 @@ class LoadGenerationTest {
         generation.beginRestore(
             targetIndex = 0,
             targetUrl = "root/a.mkv",
-            screenFrame = ScreenFrame.Origin,
-            originAspectRatio = 4.0 / 3.0,
+            screenFrame = ScreenFrame.Target,
             holdBlack = true,
         )
 
@@ -186,8 +181,7 @@ class LoadGenerationTest {
         assertEquals(LoadPhase.Restoring, generation.phase)
         assertEquals(0, generation.targetIndex)
         assertEquals("root/a.mkv", generation.targetUrl)
-        assertEquals(ScreenFrame.Origin, generation.screenFrame)
-        assertEquals(4.0 / 3.0, generation.originAspectRatio!!, 0.0001)
+        assertEquals(ScreenFrame.Target, generation.screenFrame)
         assertTrue(generation.holdBlack)
         assertEquals(AudioOwner.None, generation.audioOwner)
         assertFalse(generation.quietBlack)
@@ -288,7 +282,6 @@ class LoadGenerationTest {
         // 撤帧不改变这次黑屏是否显示提示。
         generation.dropFrame()
         assertEquals(ScreenFrame.None, generation.screenFrame)
-        assertNull(generation.originAspectRatio)
         assertFalse(generation.quietBlack)
 
         generation.dropFrameQuietly()
@@ -332,7 +325,6 @@ class LoadGenerationTest {
         assertEquals(LoadKind.First, generation.kind)
         assertEquals(LoadPhase.None, generation.phase)
         assertEquals(ScreenFrame.Target, generation.screenFrame)
-        assertEquals(16.0 / 9.0, generation.originAspectRatio!!, 0.0001)
         assertEquals(AudioOwner.Target, generation.audioOwner)
         assertFalse(generation.quietBlack)
         assertNull(generation.handover)
