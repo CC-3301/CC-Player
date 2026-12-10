@@ -3,7 +3,7 @@ package com.cc3301.ccplayer.library
 import java.io.IOException
 
 /** 抽帧策略版本；只在抽帧算法变化时递增，缓存键随之变化，旧版本的缓存文件在启动清理时删掉。 */
-internal const val THUMBNAIL_POLICY_VERSION = 5
+internal const val THUMBNAIL_POLICY_VERSION = 6
 
 /** 目标宽度（像素）：抽到的帧缩放到该宽度再压 JPEG。 */
 internal const val THUMBNAIL_TARGET_WIDTH = 512
@@ -22,12 +22,6 @@ internal const val THUMBNAIL_JPEG_QUALITY = 85
 
 /** 本地视频最多抽取的帧数。 */
 internal const val LOCAL_FRAME_COUNT = 2
-
-/** 网络单帧的最早位置：1 秒。 */
-internal const val NETWORK_MIN_FRAME_POSITION_MICROS = 1_000_000L
-
-/** 网络单帧的最晚位置：30 秒；再往后要跨很远做网络寻址，单帧会拖到十秒级。 */
-internal const val NETWORK_MAX_FRAME_POSITION_MICROS = 30_000_000L
 
 /** 全部候选都不合格时退回的比例位置。 */
 internal const val FALLBACK_FRAME_FRACTION = 1.0 / 3.0
@@ -70,22 +64,11 @@ internal fun framePositions(durationMillis: Long, frameCount: Int): List<FramePo
     }.distinctBy { it.micros }
 }
 
-/** 主候选不合格时退到的位置（微秒）：60 秒。 */
-private val NETWORK_FALLBACK_FRAME_POSITION_MICROS = listOf(60_000_000L)
+/** 网络候选位置（微秒）：片头固定 3 秒、5 秒、10 秒；与时长无关，只读文件头一段。 */
+private val NETWORK_FRAME_CANDIDATES_MICROS = listOf(3_000_000L, 5_000_000L, 10_000_000L)
 
-/**
- * 网络主候选位置（微秒）：`min(max(1% 时长, 1 秒), 30 秒)`；时长未知时取 1 秒，不取片头。
- */
-internal fun networkFramePosition(durationMillis: Long?): Long {
-    val durationMicros = durationMillis?.takeIf { it > 0 }?.times(1_000)
-    return durationMicros
-        ?.let { (it / 100).coerceIn(NETWORK_MIN_FRAME_POSITION_MICROS, NETWORK_MAX_FRAME_POSITION_MICROS) }
-        ?: NETWORK_MIN_FRAME_POSITION_MICROS
-}
-
-/** 网络抽帧候选位置（微秒）：主候选之后退到 60 秒，最多两个。 */
-internal fun networkFrameCandidates(durationMillis: Long?): List<Long> =
-    listOf(networkFramePosition(durationMillis)) + NETWORK_FALLBACK_FRAME_POSITION_MICROS
+/** 网络抽帧候选位置（微秒）：片头固定位置，最多三个。 */
+internal fun networkFrameCandidates(): List<Long> = NETWORK_FRAME_CANDIDATES_MICROS
 
 /**
  * 网络抽帧：按候选位置依次解码，取第一个可用帧。
