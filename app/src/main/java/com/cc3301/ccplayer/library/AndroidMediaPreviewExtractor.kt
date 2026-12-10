@@ -291,7 +291,7 @@ private suspend fun localVideoBytes(
     return decodeStage("视频抽帧失败") { media3.localImage(file, positions, targetWidth, systemCover) }
 }
 
-/** 网络视频：时长用于挑候选位置；抽帧走 Media3，候选全不合格时保持占位图。 */
+/** 网络视频：候选取片头固定位置，不读时长；抽帧走 Media3，候选全不合格时用已解出的那一帧。 */
 private suspend fun networkVideoFrameBytes(
     media3: Media3VideoFrameExtractor,
     source: ByteSource,
@@ -299,31 +299,7 @@ private suspend fun networkVideoFrameBytes(
     targetWidth: Int,
     systemCover: Boolean = false,
 ): ByteArray? = decodeStage("视频抽帧失败") {
-    media3.networkImage(file, source, networkFrameCandidates(readNetworkDuration(source)), targetWidth, systemCover)
-}
-
-/** 只读网络时长；读不到时返回 null，候选位置退回 1 秒。 */
-private fun readNetworkDuration(source: ByteSource): Long? {
-    val retriever = MediaMetadataRetriever()
-    return try {
-        retriever.setDataSource(NonClosingMediaDataSource(source))
-        readDurationOrNull(retriever)
-    } catch (cancellation: CancellationException) {
-        throw cancellation
-    } catch (failure: Exception) {
-        null
-    } finally {
-        retriever.release()
-    }
-}
-
-/** 读取时长；读不到时返回 null，由调用方决定兜底位置。 */
-private fun readDurationOrNull(retriever: MediaMetadataRetriever): Long? = try {
-    durationMillis(retriever)
-} catch (cancellation: CancellationException) {
-    throw cancellation
-} catch (unreadable: Exception) {
-    null
+    media3.networkImage(file, source, networkFrameCandidates(), targetWidth, systemCover)
 }
 
 /** 内嵌封面按与视频帧相同的规则处理；解码失败按「解码」阶段收尾。 */
