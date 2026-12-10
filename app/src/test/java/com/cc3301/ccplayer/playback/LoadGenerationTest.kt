@@ -142,13 +142,7 @@ class LoadGenerationTest {
     @Test
     fun `改目标沿用同一代际，旧令牌作废`() {
         val generation = generation()
-        generation.beginSwitch(
-            targetIndex = 1,
-            targetUrl = "root/b.mkv",
-            inheritOrigin = false,
-            originAspectRatio = null,
-            quietBlack = false,
-        )
+        generation.beginSwitch(targetIndex = 1, targetUrl = "root/b.mkv")
         generation.beginAttempt(1)
 
         generation.retarget(targetIndex = 2, targetUrl = "root/c.mkv")
@@ -162,40 +156,17 @@ class LoadGenerationTest {
     }
 
     @Test
-    fun `切集沿用原片画面与比例，出声由引擎决定`() {
+    fun `切集撤掉屏上旧画面铺黑，黑屏期间不显示缓冲提示`() {
         val generation = generation()
 
-        generation.beginSwitch(
-            targetIndex = 1,
-            targetUrl = "root/b.mkv",
-            inheritOrigin = true,
-            originAspectRatio = 16.0 / 9.0,
-            quietBlack = false,
-        )
+        generation.beginSwitch(targetIndex = 1, targetUrl = "root/b.mkv")
 
         assertEquals(LoadKind.Switch, generation.kind)
         assertEquals(LoadPhase.Switching, generation.phase)
-        assertEquals(ScreenFrame.Origin, generation.screenFrame)
-        assertEquals(16.0 / 9.0, generation.originAspectRatio!!, 0.0001)
-        assertEquals(AudioOwner.None, generation.audioOwner)
-        assertFalse(generation.holdBlack)
-        assertFalse(generation.quietBlack)
-    }
-
-    @Test
-    fun `后台切集不沿用画面并静默黑屏`() {
-        val generation = generation()
-
-        generation.beginSwitch(
-            targetIndex = 1,
-            targetUrl = "root/b.mkv",
-            inheritOrigin = false,
-            originAspectRatio = null,
-            quietBlack = true,
-        )
-
         assertEquals(ScreenFrame.None, generation.screenFrame)
         assertNull(generation.originAspectRatio)
+        assertEquals(AudioOwner.None, generation.audioOwner)
+        assertFalse(generation.holdBlack)
         assertTrue(generation.quietBlack)
     }
 
@@ -300,13 +271,7 @@ class LoadGenerationTest {
     @Test
     fun `新帧上屏才把画面交给本代际`() {
         val generation = generation()
-        generation.beginSwitch(
-            targetIndex = 1,
-            targetUrl = "root/b.mkv",
-            inheritOrigin = true,
-            originAspectRatio = 16.0 / 9.0,
-            quietBlack = true,
-        )
+        generation.beginSwitch(targetIndex = 1, targetUrl = "root/b.mkv")
 
         generation.showTargetFrame()
 
@@ -317,13 +282,8 @@ class LoadGenerationTest {
     @Test
     fun `撤帧、挂黑底与静默黑屏都由代际记`() {
         val generation = generation()
-        generation.beginSwitch(
-            targetIndex = 1,
-            targetUrl = "root/b.mkv",
-            inheritOrigin = true,
-            originAspectRatio = 16.0 / 9.0,
-            quietBlack = false,
-        )
+        generation.beginSwitch(targetIndex = 1, targetUrl = "root/b.mkv")
+        generation.setQuietBlack(false)
 
         // 撤帧不改变这次黑屏是否显示提示。
         generation.dropFrame()
@@ -352,13 +312,7 @@ class LoadGenerationTest {
     @Test
     fun `接管视频输出由代际记下`() {
         val generation = generation()
-        generation.beginSwitch(
-            targetIndex = 1,
-            targetUrl = "root/b.mkv",
-            inheritOrigin = false,
-            originAspectRatio = null,
-            quietBlack = true,
-        )
+        generation.beginSwitch(targetIndex = 1, targetUrl = "root/b.mkv")
 
         generation.noteOutputLive(atMillis = 100)
 
@@ -445,7 +399,7 @@ class LoadGenerationTest {
     @Test
     fun `目标前移保留事件时间线而新的一次加载清空它`() {
         val generation = generation()
-        generation.beginSwitch(0, "root/a.mkv", inheritOrigin = false, originAspectRatio = null, quietBlack = false)
+        generation.beginSwitch(0, "root/a.mkv")
         generation.noteRetarget("b.mkv", atMillis = 10)
         generation.noteSourceDiscarded(discarded = true)
         generation.noteRetryIssued(atMillis = 20)

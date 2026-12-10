@@ -1,5 +1,7 @@
 package com.cc3301.ccplayer.ui
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import com.cc3301.ccplayer.playback.PlaybackState
 import com.cc3301.ccplayer.playback.isInitialLoading
 import org.junit.Assert.assertEquals
@@ -12,6 +14,35 @@ class PlayerGesturesTest {
 
     private val width = 900
     private val threshold = 9f
+
+    @Test
+    fun `按下落在控制条热区内，栏离场后不再算热区`() {
+        val zones = PlayerControlBarHotZones()
+        zones.report(PlayerControlBar.Bottom, Rect(0f, 900f, 1080f, 1000f))
+
+        assertTrue(zones.contains(Offset(100f, 950f)))
+        assertFalse(zones.contains(Offset(100f, 400f)))
+
+        zones.clear(PlayerControlBar.Bottom)
+
+        assertFalse(zones.contains(Offset(100f, 950f)))
+    }
+
+    @Test
+    fun `顶栏与底栏的热区各自上报各自摘掉`() {
+        val zones = PlayerControlBarHotZones()
+        zones.report(PlayerControlBar.Top, Rect(0f, 0f, 1080f, 100f))
+        zones.report(PlayerControlBar.Bottom, Rect(0f, 900f, 1080f, 1000f))
+
+        assertTrue(zones.contains(Offset(100f, 50f)))
+        assertTrue(zones.contains(Offset(100f, 950f)))
+        assertFalse(zones.contains(Offset(100f, 500f)))
+
+        zones.clear(PlayerControlBar.Top)
+
+        assertFalse(zones.contains(Offset(100f, 50f)))
+        assertTrue(zones.contains(Offset(100f, 950f)))
+    }
 
     @Test
     fun `左右两侧音量区各占一成，中间为跳转区`() {
