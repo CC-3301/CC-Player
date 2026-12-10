@@ -161,6 +161,18 @@ class PlaybackControllerPresentedFrameTest {
     }
 
     @Test
+    fun `切集先撤掉屏上旧画面铺黑，屏上不出现上一条视频的画面`() = runTest {
+        val controller = playingController()
+        assertTrue(controller.picturePlacement.value.showsPicture)
+
+        controller.next()
+
+        // 换片统一铺黑：切集起点不沿用上一条视频的画面，载体里那一帧同时作废。
+        assertFalse(controller.picturePlacement.value.showsPicture)
+        assertTrue(controller.picturePlacement.value.blackLayer)
+    }
+
+    @Test
     fun `同比例换目标不重设几何，新帧到了就撤黑`() = runTest {
         val controller = playingController()
         engine.presentAsLaidOut(controller)
@@ -177,6 +189,29 @@ class PlaybackControllerPresentedFrameTest {
         assertFalse(controller.picturePlacement.value.blackLayer)
         assertEquals(1280.0 / 720.0, controller.picturePlacement.value.aspectRatio!!, 0.0001)
     }
+    @Test
+    fun `同比例换片时旧片残留缓冲上屏不撤黑`() = runTest {
+        val controller = playingController()
+
+        controller.next()
+        engine.reportFileLoaded()
+        // 播放核心判比例相同、不重设几何：只报尺寸。
+        engine.reportVideoReconfigured(1280, 720, geometrySet = false)
+        // 上一条视频残留的缓冲此刻上屏：本次加载还没确认会出画面，不算本次加载的帧。
+        engine.presentAsLaidOut(controller)
+
+        assertFalse(controller.picturePlacement.value.showsPicture)
+        assertTrue(controller.picturePlacement.value.blackLayer)
+
+        // 本次加载确认会出画面之后到达的帧才撤黑。
+        engine.reportVideoReconfigured()
+        engine.presentAsLaidOut(controller)
+
+        assertTrue(controller.picturePlacement.value.showsPicture)
+        assertFalse(controller.picturePlacement.value.blackLayer)
+        assertEquals(1280.0 / 720.0, controller.picturePlacement.value.aspectRatio!!, 0.0001)
+    }
+
     @Test
     fun `视口重设作废重设之前到达的帧`() = runTest {
         val controller = controller()
@@ -243,6 +278,8 @@ class PlaybackControllerPresentedFrameTest {
         assertFalse(controller.picturePlacement.value.showsPicture)
 
         engine.reportFileLoaded()
+        // 本次加载确认会出画面之后到达的帧才算归属本次加载。
+        engine.reportFirstFrameReady()
         engine.presentAsLaidOut(controller)
 
         // 载体确认帧之后才撤黑。
@@ -251,22 +288,21 @@ class PlaybackControllerPresentedFrameTest {
     }
 
     @Test
-    fun `切集沿用旧画面，内容信号到达就换比例`() = runTest {
+    fun `切集铺黑，内容信号只换比例不撤黑`() = runTest {
         val controller = playingController()
         assertTrue(controller.picturePlacement.value.showsPicture)
 
         controller.next()
-
-        // 切集期间屏上仍是旧画面：不铺黑。
-        assertTrue(controller.picturePlacement.value.showsPicture)
+        assertFalse(controller.picturePlacement.value.showsPicture)
 
         engine.reportFileLoaded()
         engine.reportVideoSizeChanged(1080, 1920)
         engine.reportFirstFrameReady()
 
-        // 切集路径不变：目标首帧可显示就换成目标比例。
+        // 内容信号只到就绪：矩形按目标比例先放好，黑底盖着，撤黑只认画面载体归属本次加载的帧。
         assertEquals(1080.0 / 1920.0, controller.picturePlacement.value.aspectRatio!!, 0.0001)
-        assertTrue(controller.picturePlacement.value.showsPicture)
+        assertFalse(controller.picturePlacement.value.showsPicture)
+        assertTrue(controller.picturePlacement.value.blackLayer)
     }
 
     @Test

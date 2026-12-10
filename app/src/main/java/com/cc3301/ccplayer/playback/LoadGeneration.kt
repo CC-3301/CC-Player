@@ -14,7 +14,7 @@ internal enum class LoadKind {
     /** 从浏览界面打开另一个目标：撤旧画面、旧片立停出声，新目标就绪后才放声。 */
     Open,
 
-    /** 切集：上一集、下一集、播放列表选集与片尾自动；旧画面留到目标首帧。 */
+    /** 切集：上一集、下一集、播放列表选集与片尾自动；撤掉屏上旧画面、铺黑等目标自己的帧。 */
     Switch,
 
     /** 恢复原片：切集失败或取消后回到切集前的目标。 */
@@ -115,7 +115,7 @@ internal class LoadGeneration(
     var audioOwner: AudioOwner = AudioOwner.None
         private set
 
-    /** 屏上停着哪一帧；[ScreenFrame.Origin] 表示切集期间沿用上一代的画面。 */
+    /** 屏上停着哪一帧；换片与回前台播放态都撤成 [ScreenFrame.None]。 */
     var screenFrame: ScreenFrame = ScreenFrame.None
         private set
 
@@ -231,27 +231,17 @@ internal class LoadGeneration(
         holdBlack = false
     }
 
-    /**
-     * 切集：目标画面就绪前沿用切集起点的原片画面与比例。
-     * [inheritOrigin] 为假（后台切集、打开交接之后的切集）时铺黑等新帧；
-     * [quietBlack] 为真表示这次黑屏不显示缓冲提示。
-     */
-    fun beginSwitch(
-        targetIndex: Int,
-        targetUrl: String?,
-        inheritOrigin: Boolean,
-        originAspectRatio: Double?,
-        quietBlack: Boolean,
-    ) {
+    /** 切集：撤掉屏上旧画面、铺黑等新帧，撤黑只认归属本次加载的帧；这段黑屏不显示缓冲提示。 */
+    fun beginSwitch(targetIndex: Int, targetUrl: String?) {
         kind = LoadKind.Switch
         phase = LoadPhase.Switching
         this.targetIndex = targetIndex
         this.targetUrl = targetUrl
         audioOwner = AudioOwner.None
-        screenFrame = if (inheritOrigin) ScreenFrame.Origin else ScreenFrame.None
-        this.originAspectRatio = originAspectRatio
+        screenFrame = ScreenFrame.None
+        originAspectRatio = null
         holdBlack = false
-        this.quietBlack = quietBlack
+        quietBlack = true
         outputLive = false
     }
 
@@ -361,7 +351,10 @@ internal class LoadGeneration(
         deferredReadyNeedsFrame = null
     }
 
-    /** 目标接管视频输出：记录这次加载已经开始出画面与接管时刻。 */
+    /**
+     * 目标已确认会出画面（重配、首帧信号或引擎回报的出帧）：记下时刻，
+     * 载体在此之后回报的帧才算归属本次加载。
+     */
     fun noteOutputLive(atMillis: Long) {
         outputLive = true
         if (outputLiveAtMillis == null) outputLiveAtMillis = atMillis

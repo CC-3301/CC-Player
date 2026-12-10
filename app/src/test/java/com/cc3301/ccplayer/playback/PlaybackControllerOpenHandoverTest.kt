@@ -17,7 +17,7 @@ import org.junit.Test
 
 /**
  * 打开另一个目标的交接：旧片立即停止出声、屏上旧画面撤掉铺黑，方向与比例按新目标判定；
- * 旧代际迟到的完成、出帧与失败一律丢弃；切集维持旧画面保留到目标首帧。
+ * 旧代际迟到的完成、出帧与失败一律丢弃；切集与打开同一套铺黑规则。
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class PlaybackControllerOpenHandoverTest {
@@ -230,14 +230,15 @@ class PlaybackControllerOpenHandoverTest {
     }
 
     @Test
-    fun `取消切集不留静音与黑屏`() = runTest {
+    fun `取消切集不留静音与静默黑屏`() = runTest {
         val controller = playingController()
         controller.next()
 
         assertTrue(controller.cancelSwitch())
 
+        // 取消后回到恢复原片：按黑底等原片自己的帧，这段黑屏照常显示缓冲提示。
         assertTrue(engine.muteCalls.isEmpty())
-        assertTrue(controller.picturePlacement.value.showsPicture)
+        assertFalse(controller.picturePlacement.value.showsPicture)
         assertFalse(controller.quietBlack.value)
     }
 
@@ -296,15 +297,15 @@ class PlaybackControllerOpenHandoverTest {
     }
 
     @Test
-    fun `切集仍保留屏上旧画面`() = runTest {
+    fun `切集与打开同一套铺黑规则`() = runTest {
         val controller = playingController()
 
         controller.next()
 
-        // 切集维持现状：旧画面留到目标首帧，且不是静默黑屏。
-        assertTrue(controller.picturePlacement.value.showsPicture)
-        assertFalse(controller.quietBlack.value)
-        assertEquals(1920.0 / 1080.0, controller.picturePlacement.value.aspectRatio!!, 0.0001)
+        // 切集撤掉屏上旧画面、铺黑等目标自己的帧；这段黑屏不显示缓冲提示，比例按新目标判定。
+        assertFalse(controller.picturePlacement.value.showsPicture)
+        assertTrue(controller.quietBlack.value)
+        assertNull(controller.picturePlacement.value.aspectRatio)
     }
 
     @Test
