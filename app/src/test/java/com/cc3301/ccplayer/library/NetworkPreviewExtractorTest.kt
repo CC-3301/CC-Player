@@ -260,7 +260,7 @@ class NetworkPreviewExtractorTest {
     @Test
     fun `准备失败按失败分类收尾：本地失败只关句柄，会话失败作废`() = runTest {
         // 预读池拒单是本地调度失败，会话没坏：只关句柄。
-        val localReads = RecordingReads(ByteArray(1 shl 20))
+        val localReads = RecordingReads(ByteArray(4 shl 20))
         val localExecutor = RejectingExecutor(failAt = 2)
         val local = NetworkPreviewExtractor(
             localReads,
@@ -286,7 +286,7 @@ class NetworkPreviewExtractorTest {
         )
 
         // 会话类失败：作废已打开的句柄，下一次准备换新会话。
-        val lostReads = RecordingReads(ByteArray(1 shl 20))
+        val lostReads = RecordingReads(ByteArray(4 shl 20))
         val lost = NetworkPreviewExtractor(
             lostReads,
             decoder = NetworkPreviewDecoder { _, _, _ -> ByteArray(1) },
