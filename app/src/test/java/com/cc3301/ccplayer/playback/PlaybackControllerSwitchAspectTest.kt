@@ -125,20 +125,20 @@ class PlaybackControllerSwitchAspectTest {
     }
 
     @Test
-    fun `目标未接管时失败回退保持屏上旧画面与旧比例`() = runTest {
+    fun `目标未接管时失败回退按黑底等原片自己的帧`() = runTest {
         val controller = playingController()
         controller.next()
         engine.reportFileLoaded()
         engine.reportVideoSizeChanged(1080, 1920)
-        // 目标还没出帧：屏上仍是切集起点的旧画面。
+        // 目标还没出帧：屏上已撤掉切集起点的旧画面。
         engine.reportPlaybackFailed()
         runCurrent()
         engine.reportPlaybackFailed()
         runCurrent()
 
         assertTrue(controller.restoring.value)
-        assertTrue(controller.picturePlacement.value.showsPicture)
-        assertEquals(1920.0 / 1080.0, controller.picturePlacement.value.aspectRatio!!, TOLERANCE)
+        assertFalse(controller.picturePlacement.value.showsPicture)
+        assertNull(controller.picturePlacement.value.aspectRatio)
     }
 
     @Test
