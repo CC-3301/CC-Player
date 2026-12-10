@@ -1,7 +1,7 @@
 # ADR-0061 网络封面由 libmpv 抽帧
 状态：已接受
 ## 背景
-网络共享上的 mkv 抽帧有一处绕不开的限制：mkv 没有全局采样表，寻址依赖文件尾部的 Cues；Media3 的 `FrameExtractor` 找不到 Cues 时把媒体标记为 `SeekMap.Unseekable`（只允许播放、不允许寻址），抽帧拿不到任何一帧，每次尝试都跑到 `NETWORK_DECODE_TIMEOUT_MILLIS` 上限后被取消。mp4 读一次 moov 就够，不受影响。要让 mkv 也出封面，就得换一个能自己解析 Cues 的解码内核。
+网络共享上的 mkv 抽帧有一处绕不开的限制：mkv 没有全局采样表，寻址依赖文件尾部的 Cues；Media3 的 `FrameExtractor` 找不到 Cues 时把媒体标记为 `SeekMap.Unseekable`（只允许播放、不允许寻址），抽帧拿不到任何一帧。mp4 读一次 moov 就够，不受影响。要让 mkv 也出封面，就得换一个能自己解析 Cues 的解码内核。
 
 封面要和播放画面一致，就得用同一个解码内核出图。
 
