@@ -3,7 +3,7 @@ package com.cc3301.ccplayer.library
 import java.io.IOException
 
 /** 抽帧策略版本；只在抽帧算法变化时递增，缓存键随之变化，旧版本的缓存文件在启动清理时删掉。 */
-internal const val THUMBNAIL_POLICY_VERSION = 8
+internal const val THUMBNAIL_POLICY_VERSION = 9
 
 /** 目标宽度（像素）：抽到的帧缩放到该宽度再压 JPEG。 */
 internal const val THUMBNAIL_TARGET_WIDTH = 512
@@ -68,9 +68,9 @@ internal fun framePositions(durationMillis: Long, frameCount: Int): List<FramePo
 private val NETWORK_FRAME_CANDIDATES_MICROS = listOf(3_000_000L, 5_000_000L, 10_000_000L)
 
 /** Matroska 候选位置（微秒）：无 Cues 时寻址折叠到片头，多候选解出同一帧，只保留一个。 */
-private val MATROSKA_FRAME_CANDIDATES_MICROS = listOf(10_000_000L)
+private val MATROSKA_FRAME_CANDIDATES_MICROS = listOf(3_000_000L)
 
-/** 网络抽帧候选位置（微秒）：Matroska 只取 10 秒一个；其它容器片头 3 秒、5 秒、10 秒。 */
+/** 网络抽帧候选位置（微秒）：Matroska 只取 3 秒一个；其它容器片头 3 秒、5 秒、10 秒。 */
 internal fun networkFrameCandidates(file: MediaFile): List<Long> =
     if (isMatroska(file.name)) MATROSKA_FRAME_CANDIDATES_MICROS else NETWORK_FRAME_CANDIDATES_MICROS
 
