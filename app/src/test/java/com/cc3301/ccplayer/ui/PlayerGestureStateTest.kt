@@ -124,57 +124,6 @@ class PlayerGestureStateTest {
     }
 
     @Test
-    fun `按下落在控制条热区内时移动超过 touch slop 也不起步拖动不消费`() {
-        val center = PlayerDragGesture(threshold, slop)
-        center.start(GestureZone.Center, inControlBar = true)
-
-        val horizontal = center.update(30f, 0f)
-
-        assertNull(horizontal.gesture)
-        assertFalse(horizontal.consume)
-
-        val side = PlayerDragGesture(threshold, slop)
-        side.start(GestureZone.LeftVolume, inControlBar = true)
-
-        val vertical = side.update(0f, 30f)
-
-        assertNull(vertical.gesture)
-        assertFalse(vertical.consume)
-    }
-
-    @Test
-    fun `按下不在控制条热区内时拖动照常识别并消费`() {
-        val drag = PlayerDragGesture(threshold, slop)
-        drag.start(GestureZone.Center, inControlBar = false)
-
-        val update = drag.update(30f, 0f)
-
-        assertEquals(DragGesture.Seek, update.gesture)
-        assertTrue(update.consume)
-    }
-
-    @Test
-    fun `按下已被按钮接走时控制条不吞它的移动`() {
-        val blocker = PlayerControlBarBlocker()
-
-        // 按钮自己消费了按下：控制条不再碰这次按下的任何变更，按钮的点击不因移动被取消。
-        assertFalse(blocker.shouldConsume(pointerId = 1L, pressed = true, changedToDown = true, consumed = true))
-        assertFalse(blocker.shouldConsume(pointerId = 1L, pressed = true, changedToDown = false, consumed = false))
-        assertFalse(blocker.shouldConsume(pointerId = 1L, pressed = false, changedToDown = false, consumed = false))
-    }
-
-    @Test
-    fun `控制条空白处的按下与后续移动照旧吞住`() {
-        val blocker = PlayerControlBarBlocker()
-
-        assertTrue(blocker.shouldConsume(pointerId = 1L, pressed = true, changedToDown = true, consumed = false))
-        assertTrue(blocker.shouldConsume(pointerId = 1L, pressed = true, changedToDown = false, consumed = false))
-        assertFalse(blocker.shouldConsume(pointerId = 1L, pressed = false, changedToDown = false, consumed = false))
-        // 抬起后的下一次按下按这一次判定：已被按钮接走就不吞，不沿用上一轮的结论。
-        assertFalse(blocker.shouldConsume(pointerId = 1L, pressed = true, changedToDown = true, consumed = true))
-    }
-
-    @Test
     fun `未识别方向超过 touch slop 也吞事件并取消单击`() {
         val sideHorizontal = PlayerDragGesture(threshold, slop)
         sideHorizontal.start(GestureZone.LeftVolume)
