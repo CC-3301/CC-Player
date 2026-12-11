@@ -37,7 +37,7 @@ enum class SmbFailureScope {
  * 这次失败是否说明已连上的共享传输不可用（写不出去或连接已断）。
  *
  * 只看失败发生的位置：连不上服务器没有可换的旧传输，不算；认证、路径与业务失败也不算；
- * 读等待被调用方打断（`InterruptedException`）只说明会话不能复用，不算。
+ * 读等待被调用方打断（`InterruptedException`）只是这次读被关掉，会话仍健康，不算。
  * 只有状态码指向传输范围、或异常链上没有等回包超时的本地 IO 失败才换传输；会话级状态码与
  * 等回包超时都只说明这条会话不能复用。
  */
@@ -66,7 +66,7 @@ fun smbLocalTransportLost(failure: Throwable): Boolean {
  * 存活确认失败是否说明共享传输不可用。
  *
  * 只有写不出去或连接已断算传输级。返回非成功状态码、等不到回包（ECHO 读超时）与读等待被调用方
- * 打断（`InterruptedException`）都只是这条会话不能复用，仍按会话级处理，避免误杀健康传输。
+ * 打断（`InterruptedException`）都不算，避免误杀健康传输。
  */
 fun smbAliveCheckTransportLost(failure: Throwable): Boolean {
     var current: Throwable? = failure
@@ -90,7 +90,8 @@ fun smbAliveCheckTransportLost(failure: Throwable): Boolean {
  * 判定一次失败该作废到哪一层。
  *
  * 会话失效由服务器报的状态码指出；写不出去或连接已断的 IO 异常按本地传输失效判。
- * 等回包超时只说会话不能复用，作废到会话层；读等待被调用方打断（`InterruptedException`）同样只作废会话。
+ * 等回包超时只说会话不能复用，作废到会话层；读等待被调用方打断（`InterruptedException`）只关闭本次读的句柄，
+ * 会话与传输都不作废。
  * 认证、路径与业务失败不作废。建连失败没有旧传输可换，由调用方按网络／服务器终态报给使用者，
  * 不参与这里的分类。
  */
@@ -111,8 +112,8 @@ fun smbFailureScope(failure: Throwable): SmbFailureScope {
             is SMBApiException -> return statusScope(current.status)
             // 等回包超时可能被包进传输异常：它只说会话不能复用，不换传输。
             is TimeoutException -> return SmbFailureScope.Session
-            // 读等待被调用方打断：只作废会话，不换传输。
-            is InterruptedException -> return SmbFailureScope.Session
+            // 读等待被调用方打断：只是这次读被我们关掉了，会话本身仍健康，两层都不作废。
+            is InterruptedException -> return SmbFailureScope.None
             is IOException, is SMBRuntimeException -> transport = true
         }
         current = current.cause
