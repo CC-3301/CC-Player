@@ -12,6 +12,7 @@ import com.hierynomus.smbj.common.SMBRuntimeException
 import java.io.IOException
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlinx.coroutines.CompletableDeferred
@@ -115,6 +116,25 @@ class SmbSessionsTest {
         first.close()
         second.close()
         assertTrue("已作废会话上的后续读不再动共享传输", connector.closedTransports.isEmpty())
+    }
+
+    @Test
+    fun `读被打断不摘掉共享会话`() = runTest {
+        connector.addFile("media", "电影.mkv", payload)
+        val sessions = SmbSessions(connector)
+        val source = sessions.openRead(target)
+        val interrupted = SMBRuntimeException(
+            TransportException(ExecutionException(InterruptedException("关闭句柄"))),
+        )
+        connector.readFailure = interrupted
+
+        val failure = runCatching { source.readAt(0, ByteArray(16), 0, 16) }.exceptionOrNull()
+        source.close()
+
+        assertEquals("原失败原样抛出", interrupted, failure)
+        assertTrue("打断不是会话失效", connector.closedShares.isEmpty())
+        assertTrue("也不换传输", connector.closedTransports.isEmpty())
+        assertEquals("只握过一次手", 1, connector.shares.size)
     }
 
     @Test

@@ -136,12 +136,12 @@ class SmbFailuresTest {
     }
 
     @Test
-    fun `读等待被调用方打断只作废会话`() {
+    fun `读等待被调用方打断不判作废`() {
         val interrupted = SMBRuntimeException(
             TransportException(ExecutionException(InterruptedException("关闭句柄"))),
         )
 
-        assertEquals(SmbFailureScope.Session, smbFailureScope(interrupted))
+        assertEquals(SmbFailureScope.None, smbFailureScope(interrupted))
         assertFalse(smbLocalTransportLost(interrupted))
         assertFalse(smbAliveCheckTransportLost(interrupted))
     }
