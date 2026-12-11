@@ -28,9 +28,9 @@
 - 修复后同目录复测（14 个 mkv）：0 个占位，3 条片头黑帧保持黑图。
 
 ## 状态
-- `mvp` 最新 `1408839`（`bf2242f` 文档回退、`1408839` 代码回退；此前 `f2014b8` 封面修复），未推送。
-- 门禁：本轮全量门禁未跑（`testDebugUnitTest`/`lintDebug` 卡死，待修）；定向 `SmbSessionsTest`、`SmbFailuresTest` 全通过。
-- 本轮产物：`app/build/outputs/apk/release/CC-Player-v0.1.13.apk`，49,581,475 字节，SHA-256 `1e2401b76b5cdffe525375ef01180c76a2ffd5ee7ffbd7c8070f5022b1c58cba`；版本号未升，未上传 GitHub release。
+- `mvp` 最新 `c330863`（`bf2242f` 文档回退、`1408839` 代码回退、`c330863` 交接；此前 `f2014b8` 封面修复），已推送，`origin/mvp` 同步。
+- 门禁：本轮全量门禁未跑（`testDebugUnitTest`/`lintDebug` 卡死，待修）；定向 `SmbSessionsTest`、`SmbFailuresTest`、`PlayerGestureStateTest`、`PlayerGesturesTest` 全通过。
+- 本轮产物：`app/build/outputs/apk/release/CC-Player-v0.1.13.apk`，49,565,091 字节，SHA-256 `be4b063e1fb9b25da9c184047988335af24aeabebdffe563680b70b33b3cd20d`；已覆盖 GitHub release `v0.1.13` 的 `CC-Player-v0.1.13.apk` 资产（远端 digest 与本地一致）。
 
 ## 清理状态
 - 主仓工作区干净。
