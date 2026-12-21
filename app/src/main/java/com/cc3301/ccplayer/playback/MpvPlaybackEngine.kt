@@ -286,7 +286,8 @@ class MpvPlaybackEngine(
                 }
                 registered = seekDiagnostics.register(targetMillis, serial)
                 issued = targetMillis to serial
-                MPVLib.command(arrayOf("seek", formatSeconds(targetMillis), "absolute"))
+                // 落点取不晚于目标的最近关键帧，不再从关键帧精确解码到目标（ADR-0062）。
+                MPVLib.command(keyframeSeekCommand(targetMillis))
                 serial
             } ?: return
             issued?.let { (targetMillis, serial) -> logSeekIssued(targetMillis, serial) }
@@ -1272,6 +1273,10 @@ internal class PositionProgressGate {
 /** 只有目标与 mpv 当前 path 都存在且一致，才承认这次加载；其余都按旧代际事件丢弃。 */
 internal fun isTargetPath(target: String?, path: String?): Boolean =
     target != null && path == target
+
+/** 绝对跳转命令：落点取不晚于目标的最近关键帧（ADR-0062）。 */
+internal fun keyframeSeekCommand(targetMillis: Long): Array<String> =
+    arrayOf("seek", String.format(Locale.US, "%.3f", targetMillis / 1000.0), "absolute+keyframes")
 
 /**
  * seek 归属状态：下发前在锁内登记，SEEK 事件按 FIFO 消费队首。
