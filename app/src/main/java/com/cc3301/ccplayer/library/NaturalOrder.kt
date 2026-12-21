@@ -1,14 +1,34 @@
 package com.cc3301.ccplayer.library
 
+import java.text.Collator
+import java.util.Locale
+
+private val chineseCollator = object : ThreadLocal<Collator>() {
+    override fun initialValue(): Collator = Collator.getInstance(Locale.CHINA)
+}
+
 /**
- * Windows `StrCmpLogicalW` 等价的自然排序：数字段按数值比较，字母不区分大小写。
+ * 名称自然排序：数字段按数值比较，字母不区分大小写，汉字按拼音，非汉字排在汉字前。
  *
- * 结果是全序：数字段数值相同时（`ep2` / `ep02`）前导零少的在前，整串只差大小写时按原始码点序兜底。
+ * 连续的汉字串按中文区域排序比较，其它字符按小写后的 UTF-16 码点比较。结果是全序：数字段数值相同时
+ * （`ep2` / `ep02`）前导零少的在前，整串只差大小写时按原始码点序兜底。
  */
 fun compareNatural(left: String, right: String): Int {
     var leftIndex = 0
     var rightIndex = 0
     while (leftIndex < left.length && rightIndex < right.length) {
+        val leftIsHan = left.isHanAt(leftIndex)
+        val rightIsHan = right.isHanAt(rightIndex)
+        if (leftIsHan && rightIsHan) {
+            val leftEnd = left.hanRunEnd(leftIndex)
+            val rightEnd = right.hanRunEnd(rightIndex)
+            val comparison = compareHanRuns(left, leftIndex, leftEnd, right, rightIndex, rightEnd)
+            if (comparison != 0) return comparison
+            leftIndex = leftEnd
+            rightIndex = rightEnd
+            continue
+        }
+        if (leftIsHan != rightIsHan) return if (leftIsHan) 1 else -1
         if (left[leftIndex].isAsciiDigit() && right[rightIndex].isAsciiDigit()) {
             val leftEnd = digitRunEnd(left, leftIndex)
             val rightEnd = digitRunEnd(right, rightIndex)
@@ -26,6 +46,35 @@ fun compareNatural(left: String, right: String): Int {
     if (leftIndex < left.length) return 1
     if (rightIndex < right.length) return -1
     return left.compareTo(right)
+}
+
+/** 两段汉字按拼音比较；排序权重相同再按原始码点兜底，保证次序确定。 */
+private fun compareHanRuns(
+    left: String,
+    leftStart: Int,
+    leftEnd: Int,
+    right: String,
+    rightStart: Int,
+    rightEnd: Int,
+): Int {
+    val leftRun = left.substring(leftStart, leftEnd)
+    val rightRun = right.substring(rightStart, rightEnd)
+    val comparison = chineseCollator.get().compare(leftRun, rightRun)
+    if (comparison != 0) return comparison
+    return leftRun.compareTo(rightRun)
+}
+
+private fun String.isHanAt(index: Int): Boolean =
+    Character.UnicodeScript.of(Character.codePointAt(this, index)) == Character.UnicodeScript.HAN
+
+private fun String.hanRunEnd(start: Int): Int {
+    var end = start
+    while (end < length) {
+        val codePoint = Character.codePointAt(this, end)
+        if (Character.UnicodeScript.of(codePoint) != Character.UnicodeScript.HAN) break
+        end += Character.charCount(codePoint)
+    }
+    return end
 }
 
 /** 数字段按数值比较：去掉前导零后先比位数，位数相同再逐位比；数值相同时前导零少的在前。 */
