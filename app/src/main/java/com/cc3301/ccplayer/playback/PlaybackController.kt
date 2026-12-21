@@ -1525,8 +1525,6 @@ class PlaybackController(
         pausedAtEpisodeEnd = false
         // 外部跳转改写这一代加载的落点：就绪时进度从它开始，不回到加载起点。
         if (external && loadPhase != LoadPhase.None) generation?.noteLoadStartPosition(target)
-        // 松手落定的计时起点：与后续 seek 诊断行按目标配对。
-        if (commitTarget == null) diagnostics.log { "松手落定: 目标=${target}ms" }
         landSeek(target, seekId, fromPreview = commitTarget == null)
     }
 
