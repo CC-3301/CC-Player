@@ -84,6 +84,13 @@ class NaturalOrderTest {
     }
 
     @Test
+    fun `其它非汉字保持原有码点次序`() {
+        assertOrder("阿.mkv", "한.mkv", -1)
+        assertOrder("あ.mkv", "阿.mkv", -1)
+        assertOrder("阿.mkv", "😀.mkv", -1)
+    }
+
+    @Test
     fun `汉字与数字及拉丁字母混排时可比较`() {
         assertOrder("第2集.mkv", "第10集.mkv", -1)
         assertOrder("阿1.mkv", "阿2.mkv", -1)
@@ -97,6 +104,7 @@ class NaturalOrderTest {
             "ep10.mkv", "ep2.mkv", "EP2.MKV", "ep02.mkv", "2.mkv", "10.mkv",
             "第1集.mkv", ".hidden", "北京.mkv", "东京.mkv", "神.mkv", "喜.mkv",
             "A.mkv", "阿.mkv", "未命名.mkv", "下载.mkv",
+            "한.mkv", "あ.mkv", "😀.mkv",
         )
         val comparator = Comparator<String> { left, right -> compareNatural(left, right) }
 
@@ -109,6 +117,7 @@ class NaturalOrderTest {
             "北京.mkv", "东京.mkv", "神.mkv", "喜.mkv", "A.mkv", "阿.mkv",
             "第2集.mkv", "第10集.mkv", "阿1.mkv", "阿10.mkv", "阿2.mkv",
             "a阿.mkv", "阿a.mkv", "未命名.mkv", "下载.mkv", "abc.mkv", "ABC.mkv",
+            "한.mkv", "あ.mkv", "😀.mkv",
         )
         for (left in names) for (middle in names) for (right in names) {
             if (compareNatural(left, middle) <= 0 && compareNatural(middle, right) <= 0) {

@@ -8,10 +8,10 @@ private val chineseCollator = object : ThreadLocal<Collator>() {
 }
 
 /**
- * 名称自然排序：数字段按数值比较，字母不区分大小写，汉字按拼音，非汉字排在汉字前。
+ * 名称自然排序：数字段按数值比较，字母不区分大小写，汉字按拼音，拉丁字母排在汉字前。
  *
- * 连续的汉字串按中文区域排序比较，其它字符按小写后的 UTF-16 码点比较。结果是全序：数字段数值相同时
- * （`ep2` / `ep02`）前导零少的在前，整串只差大小写时按原始码点序兜底。
+ * 连续的汉字串按中文区域排序比较；其余字符（包括汉字与其它字符之间）按小写后的 UTF-16 码点比较。
+ * 结果是全序：数字段数值相同时（`ep2` / `ep02`）前导零少的在前，整串只差大小写时按原始码点序兜底。
  */
 fun compareNatural(left: String, right: String): Int {
     var leftIndex = 0
@@ -28,7 +28,6 @@ fun compareNatural(left: String, right: String): Int {
             rightIndex = rightEnd
             continue
         }
-        if (leftIsHan != rightIsHan) return if (leftIsHan) 1 else -1
         if (left[leftIndex].isAsciiDigit() && right[rightIndex].isAsciiDigit()) {
             val leftEnd = digitRunEnd(left, leftIndex)
             val rightEnd = digitRunEnd(right, rightIndex)
@@ -64,14 +63,16 @@ private fun compareHanRuns(
     return leftRun.compareTo(rightRun)
 }
 
-private fun String.isHanAt(index: Int): Boolean =
-    Character.UnicodeScript.of(Character.codePointAt(this, index)) == Character.UnicodeScript.HAN
+private fun isHanCodePoint(codePoint: Int): Boolean =
+    Character.UnicodeScript.of(codePoint) == Character.UnicodeScript.HAN
+
+private fun String.isHanAt(index: Int): Boolean = isHanCodePoint(Character.codePointAt(this, index))
 
 private fun String.hanRunEnd(start: Int): Int {
     var end = start
     while (end < length) {
         val codePoint = Character.codePointAt(this, end)
-        if (Character.UnicodeScript.of(codePoint) != Character.UnicodeScript.HAN) break
+        if (!isHanCodePoint(codePoint)) break
         end += Character.charCount(codePoint)
     }
     return end
