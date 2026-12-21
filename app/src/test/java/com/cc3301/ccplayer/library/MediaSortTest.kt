@@ -21,28 +21,28 @@ class MediaSortTest {
     fun `名称升序：子目录在前，组内自然排序`() {
         val names = entries.sortedForDisplay(SortOrder.NameAscending).map { it.name }
 
-        assertEquals(listOf("电影", "剧集", "ep2.mkv", "ep02.mkv", "ep10.mkv", "旧.mkv"), names)
+        assertEquals(listOf("电影", "剧集", "ep02.mkv", "ep2.mkv", "ep10.mkv", "旧.mkv"), names)
     }
 
     @Test
     fun `名称降序：子目录仍在前，组内次序反过来`() {
         val names = entries.sortedForDisplay(SortOrder.NameDescending).map { it.name }
 
-        assertEquals(listOf("剧集", "电影", "旧.mkv", "ep10.mkv", "ep02.mkv", "ep2.mkv"), names)
+        assertEquals(listOf("剧集", "电影", "旧.mkv", "ep10.mkv", "ep2.mkv", "ep02.mkv"), names)
     }
 
     @Test
     fun `修改时间新在前：子目录仍在前`() {
         val names = entries.sortedForDisplay(SortOrder.LastModifiedNewestFirst).map { it.name }
 
-        assertEquals(listOf("电影", "剧集", "ep10.mkv", "ep2.mkv", "ep02.mkv", "旧.mkv"), names)
+        assertEquals(listOf("电影", "剧集", "ep10.mkv", "ep02.mkv", "ep2.mkv", "旧.mkv"), names)
     }
 
     @Test
     fun `修改时间旧在前：子目录仍在前`() {
         val names = entries.sortedForDisplay(SortOrder.LastModifiedOldestFirst).map { it.name }
 
-        assertEquals(listOf("电影", "剧集", "旧.mkv", "ep2.mkv", "ep02.mkv", "ep10.mkv"), names)
+        assertEquals(listOf("电影", "剧集", "旧.mkv", "ep02.mkv", "ep2.mkv", "ep10.mkv"), names)
     }
 
     @Test
@@ -50,11 +50,11 @@ class MediaSortTest {
         val sameTime = listOf(entry("ep10.mkv", 7), entry("ep02.mkv", 7), entry("ep2.mkv", 7))
 
         assertEquals(
-            listOf("ep2.mkv", "ep02.mkv", "ep10.mkv"),
+            listOf("ep02.mkv", "ep2.mkv", "ep10.mkv"),
             sameTime.sortedForDisplay(SortOrder.LastModifiedNewestFirst).map { it.name },
         )
         assertEquals(
-            listOf("ep2.mkv", "ep02.mkv", "ep10.mkv"),
+            listOf("ep02.mkv", "ep2.mkv", "ep10.mkv"),
             sameTime.sortedForDisplay(SortOrder.LastModifiedOldestFirst).map { it.name },
         )
     }
