@@ -28,6 +28,8 @@ data class PlayerScreenState(
 data class PlayerProgressFacts(
     /** 播放意图：暂停为真。播放/暂停键的图标判它，不判播放状态回声。 */
     val playPauseIntentPaused: Boolean = false,
+    /** 播放状态为 Playing：进度条显示据此逐帧外推；暂停与加载时不外推。 */
+    val playing: Boolean = false,
     val progress: PlaybackProgress = PlaybackProgress(),
     val seekPreviewMillis: Long? = null,
     val seekSettlement: SeekSettlement? = null,

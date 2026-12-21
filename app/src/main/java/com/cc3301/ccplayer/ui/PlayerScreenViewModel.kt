@@ -211,6 +211,7 @@ class PlayerScreenViewModel(
         return PlayerScreenState(
             progress = PlayerProgressFacts(
                 playPauseIntentPaused = playPauseIntentPausedValue,
+                playing = playbackStateValue == PlaybackState.Playing,
                 progress = progressValue,
                 seekPreviewMillis = seekPreviewMillisValue,
                 seekSettlement = seekSettlementValue,

@@ -435,6 +435,7 @@ fun PlayerScreen(
     val menuFacts = session.menu
     val phase = session.loading.phase
     val playPauseIntentPaused = progressFacts.playPauseIntentPaused
+    val playing = progressFacts.playing
     val progress = progressFacts.progress
     val seekPreviewMillis = progressFacts.seekPreviewMillis
     val seekSettlement = progressFacts.seekSettlement
@@ -908,6 +909,7 @@ fun PlayerScreen(
             )
             Controls(
                 playPauseIntentPaused = playPauseIntentPaused,
+                playing = playing,
                 progress = progress,
                 seekPreviewMillis = seekPreviewMillis,
                 seekSettlement = seekSettlement,
@@ -1548,6 +1550,7 @@ private fun UnlockButton(onTap: () -> Unit, modifier: Modifier = Modifier) {
 @Composable
 private fun Controls(
     playPauseIntentPaused: Boolean,
+    playing: Boolean,
     progress: PlaybackProgress,
     seekPreviewMillis: Long?,
     seekSettlement: SeekSettlement?,
@@ -1598,6 +1601,7 @@ private fun Controls(
             mediaKey = playlist.getOrNull(currentIndex)?.location.orEmpty(),
             positionMillis = progress.positionMillis,
             durationMillis = progress.durationMillis,
+            playing = playing,
             previewMillis = seekPreviewMillis,
             seekSettlement = seekSettlement,
             // 面板打开时轨道让给关闭层：不拖动，也不改播放位置。
@@ -1838,6 +1842,7 @@ private fun SeekBar(
     mediaKey: String,
     positionMillis: Long,
     durationMillis: Long,
+    playing: Boolean,
     previewMillis: Long?,
     seekSettlement: SeekSettlement?,
     onPreview: (Long, Boolean) -> Unit,
@@ -1859,9 +1864,16 @@ private fun SeekBar(
     var rightTimeWidthPx by remember { mutableFloatStateOf(0f) }
     var dragTimeWidthPx by remember(mediaKey, durationMillis) { mutableStateOf<Float?>(null) }
     val previewForDisplay = dragMillis ?: previewMillis ?: heldMillis
-    val progress = seekBarProgressMillis(positionMillis, durationMillis, previewForDisplay)
+    val displayedPosition = rememberSeekBarDisplayPosition(
+        mediaKey = mediaKey,
+        positionMillis = positionMillis,
+        durationMillis = durationMillis,
+        playing = playing,
+        overlayMillis = previewForDisplay,
+    )
+    val progress = seekBarProgressMillis(displayedPosition, durationMillis, null)
     val unknownText = stringResource(R.string.player_time_unknown)
-    val labels = seekBarLabels(positionMillis, durationMillis, previewForDisplay, unknownText)
+    val labels = seekBarLabels(displayedPosition, durationMillis, null, unknownText)
     val sliderEnabled = enabled && labels.seekEnabled
     // 按住进度条不动时没有指针事件；用心跳告诉控制层预览还活着。
     PreviewHeartbeat(dragging = dragMillis != null || sliderDragging, onHeartbeat = onHeartbeat)
@@ -1890,8 +1902,8 @@ private fun SeekBar(
     val latestPreviewAt = rememberUpdatedState(previewAt)
     val latestCommitAt = rememberUpdatedState(commitAt)
     // 未拖动时落点跟随播放位置，避免收尾提交旧值。
-    LaunchedEffect(positionMillis, sliderDragging) {
-        if (!sliderDragging) sliderMillis = positionMillis
+    LaunchedEffect(displayedPosition, sliderDragging) {
+        if (!sliderDragging) sliderMillis = displayedPosition
     }
     val colors = SliderDefaults.colors(
         thumbColor = MaterialTheme.colorScheme.onPrimary,
