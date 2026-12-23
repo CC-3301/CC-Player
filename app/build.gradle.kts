@@ -38,6 +38,10 @@ android {
     }
 
     buildTypes {
+        debug {
+            // 真机诊断：沿用 release 签名，可覆盖安装，且可用 run-as 实时读诊断日志。
+            signingConfig = signingConfigs.findByName("release")
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

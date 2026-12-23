@@ -14,7 +14,7 @@ internal enum class LoadKind {
     /** 从浏览界面打开另一个目标：撤旧画面、旧片立停出声，新目标就绪后才放声。 */
     Open,
 
-    /** 切集：上一集、下一集、播放列表选集与片尾自动；撤掉屏上旧画面、铺黑等目标自己的帧。 */
+    /** 切集：上一集、下一集、播放列表选集与片尾自动；前台沿用旧画面，后台撤掉旧画面铺黑等目标自己的帧。 */
     Switch,
 
     /** 恢复原片：切集失败或取消后回到切集前的目标。 */
@@ -64,6 +64,7 @@ internal enum class AudioOwner {
 internal data class HandoverSnapshot(
     val kind: LoadKind,
     val screenFrame: ScreenFrame,
+    val originAspectRatio: Double? = null,
     val holdBlack: Boolean,
     val quietBlack: Boolean,
     val audioOwner: AudioOwner,
@@ -114,8 +115,12 @@ internal class LoadGeneration(
     var audioOwner: AudioOwner = AudioOwner.None
         private set
 
-    /** 屏上停着哪一帧；换片与回前台播放态都撤成 [ScreenFrame.None]。 */
+    /** 屏上停着哪一帧；[ScreenFrame.Origin] 表示切集期间沿用上一代的画面。 */
     var screenFrame: ScreenFrame = ScreenFrame.None
+        private set
+
+    /** 沿用旧画面时按它的比例摆放；不沿用或目标画面接管后不用。 */
+    var originAspectRatio: Double? = null
         private set
 
     /** 片尾黑底；直到用户操作或新加载才解除。 */
@@ -222,19 +227,30 @@ internal class LoadGeneration(
         handoverEndedAtEpisode = false
         outputLive = false
         screenFrame = ScreenFrame.None
+        originAspectRatio = null
         holdBlack = false
     }
 
-    /** 切集：撤掉屏上旧画面、铺黑等新帧，撤黑只认归属本次加载的帧；这段黑屏不显示缓冲提示。 */
-    fun beginSwitch(targetIndex: Int, targetUrl: String?) {
+    /**
+     * 切集：前台且屏上有画面时沿用旧画面（[ScreenFrame.Origin]），目标画面接管前都按旧比例摆放；
+     * 否则铺黑等新帧。撤黑只认归属本次加载的帧。
+     */
+    fun beginSwitch(
+        targetIndex: Int,
+        targetUrl: String?,
+        inheritOrigin: Boolean = false,
+        originAspectRatio: Double? = null,
+        quietBlack: Boolean = true,
+    ) {
         kind = LoadKind.Switch
         phase = LoadPhase.Switching
         this.targetIndex = targetIndex
         this.targetUrl = targetUrl
         audioOwner = AudioOwner.None
-        screenFrame = ScreenFrame.None
+        screenFrame = if (inheritOrigin) ScreenFrame.Origin else ScreenFrame.None
+        this.originAspectRatio = originAspectRatio
         holdBlack = false
-        quietBlack = true
+        this.quietBlack = quietBlack
         outputLive = false
     }
 
@@ -254,6 +270,7 @@ internal class LoadGeneration(
         targetIndex: Int,
         targetUrl: String?,
         screenFrame: ScreenFrame,
+        originAspectRatio: Double? = null,
         holdBlack: Boolean,
     ) {
         kind = LoadKind.Restore
@@ -262,6 +279,7 @@ internal class LoadGeneration(
         this.targetUrl = targetUrl
         audioOwner = AudioOwner.None
         this.screenFrame = screenFrame
+        this.originAspectRatio = originAspectRatio
         this.holdBlack = holdBlack
         quietBlack = false
         outputLive = false
@@ -305,6 +323,7 @@ internal class LoadGeneration(
         forgetLoad()
         audioOwner = AudioOwner.Opening
         screenFrame = ScreenFrame.None
+        originAspectRatio = null
         holdBlack = false
         quietBlack = true
         handover = snapshot
@@ -324,6 +343,7 @@ internal class LoadGeneration(
         phase = LoadPhase.None
         audioOwner = snapshot.audioOwner
         screenFrame = snapshot.screenFrame
+        originAspectRatio = snapshot.originAspectRatio
         holdBlack = snapshot.holdBlack
         quietBlack = snapshot.quietBlack
         loadToken = snapshot.loadToken
@@ -410,6 +430,7 @@ internal class LoadGeneration(
     /** 撤掉屏上的帧；这次黑屏是否显示提示保持不变。 */
     fun dropFrame() {
         screenFrame = ScreenFrame.None
+        originAspectRatio = null
     }
 
     /** 撤掉屏上的帧，并让这次黑屏不显示缓冲提示。 */
@@ -421,6 +442,7 @@ internal class LoadGeneration(
     /** 接管信号到了却等不到帧：撤掉屏上的帧，按黑底等原片重新出帧。 */
     fun abandonFrame() {
         screenFrame = ScreenFrame.None
+        originAspectRatio = null
         holdBlack = true
     }
 

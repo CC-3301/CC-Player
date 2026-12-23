@@ -164,15 +164,16 @@ class PlaybackControllerPresentedFrameTest {
     }
 
     @Test
-    fun `切集先撤掉屏上旧画面铺黑，屏上不出现上一条视频的画面`() = runTest {
+    fun `前台切集沿用屏上旧画面，不铺黑`() = runTest {
         val controller = playingController()
         assertTrue(controller.picturePlacement.value.showsPicture)
 
         controller.next()
 
-        // 换片统一铺黑：切集起点不沿用上一条视频的画面，载体里那一帧同时作废。
-        assertFalse(controller.picturePlacement.value.showsPicture)
-        assertTrue(controller.picturePlacement.value.blackLayer)
+        // 前台切集沿用上一条视频的画面与比例，直到目标帧接管。
+        assertTrue(controller.picturePlacement.value.showsPicture)
+        assertFalse(controller.picturePlacement.value.blackLayer)
+        assertEquals(1920.0 / 1080.0, controller.picturePlacement.value.aspectRatio!!, 0.0001)
     }
 
     @Test
@@ -193,26 +194,23 @@ class PlaybackControllerPresentedFrameTest {
         assertEquals(1280.0 / 720.0, controller.picturePlacement.value.aspectRatio!!, 0.0001)
     }
     @Test
-    fun `同比例换片时旧片残留缓冲上屏不撤黑`() = runTest {
+    fun `切集沿用旧画面时，残留缓冲上屏不顶替旧画面`() = runTest {
         val controller = playingController()
 
         controller.next()
         engine.reportFileLoaded()
-        // 播放核心判比例相同、不重设几何：只报尺寸。
-        engine.reportVideoReconfigured(1280, 720, geometrySet = false)
-        // 上一条视频残留的缓冲此刻上屏：本次加载还没确认会出画面，不算本次加载的帧。
-        engine.presentAsLaidOut(controller)
-
-        assertFalse(controller.picturePlacement.value.showsPicture)
-        assertTrue(controller.picturePlacement.value.blackLayer)
-
-        // 本次加载确认会出画面之后到达的帧才撤黑。
-        engine.reportVideoReconfigured()
+        engine.reportVideoSizeChanged(1080, 1920)
+        // 上一条视频残留的缓冲此刻上屏：不算本次加载的帧，旧画面仍按原片比例留在屏上。
         engine.presentAsLaidOut(controller)
 
         assertTrue(controller.picturePlacement.value.showsPicture)
         assertFalse(controller.picturePlacement.value.blackLayer)
-        assertEquals(1280.0 / 720.0, controller.picturePlacement.value.aspectRatio!!, 0.0001)
+        assertEquals(1920.0 / 1080.0, controller.picturePlacement.value.aspectRatio!!, 0.0001)
+
+        // 目标首帧可显示之后才换成目标比例。
+        engine.reportFirstFrameReady()
+        assertTrue(controller.picturePlacement.value.showsPicture)
+        assertEquals(1080.0 / 1920.0, controller.picturePlacement.value.aspectRatio!!, 0.0001)
     }
 
     @Test
@@ -291,21 +289,23 @@ class PlaybackControllerPresentedFrameTest {
     }
 
     @Test
-    fun `切集铺黑，内容信号只换比例不撤黑`() = runTest {
+    fun `切集沿用旧画面，内容信号到达就换比例`() = runTest {
         val controller = playingController()
         assertTrue(controller.picturePlacement.value.showsPicture)
 
         controller.next()
-        assertFalse(controller.picturePlacement.value.showsPicture)
 
+        // 切集期间屏上仍是旧画面：不铺黑，比例还是原片的。
+        assertTrue(controller.picturePlacement.value.showsPicture)
         engine.reportFileLoaded()
         engine.reportVideoSizeChanged(1080, 1920)
+        assertEquals(1920.0 / 1080.0, controller.picturePlacement.value.aspectRatio!!, 0.0001)
+
         engine.reportFirstFrameReady()
 
-        // 内容信号只到就绪：矩形按目标比例先放好，黑底盖着，撤黑只认画面载体归属本次加载的帧。
+        // 目标首帧可显示就换成目标比例。
         assertEquals(1080.0 / 1920.0, controller.picturePlacement.value.aspectRatio!!, 0.0001)
-        assertFalse(controller.picturePlacement.value.showsPicture)
-        assertTrue(controller.picturePlacement.value.blackLayer)
+        assertTrue(controller.picturePlacement.value.showsPicture)
     }
 
     @Test
@@ -353,10 +353,10 @@ class PlaybackControllerPresentedFrameTest {
         engine.reportFileLoaded()
         controller.pause()
 
-        // 目标只有这一帧，它在引擎重配之前上屏：确认到达之前不撤黑。
+        // 目标只有这一帧，它在引擎重配之前上屏：确认到达之前屏上仍是旧画面。
         engine.presentAsLaidOut(controller)
-        assertFalse(controller.picturePlacement.value.showsPicture)
-        assertTrue(controller.picturePlacement.value.blackLayer)
+        assertTrue(controller.picturePlacement.value.showsPicture)
+        assertFalse(controller.picturePlacement.value.blackLayer)
 
         // 引擎随后重配并确认本次加载会出画面；暂停态之后不再有第二帧。
         engine.reportVideoSizeChanged(1920, 1080)

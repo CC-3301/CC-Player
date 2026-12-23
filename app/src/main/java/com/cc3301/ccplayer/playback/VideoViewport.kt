@@ -27,10 +27,32 @@ internal class VideoViewport {
     /** Surface 挂载时本目标尺寸未到：尺寸到了要补写一次，不受比例相同约束。 */
     private var writeOnNextSize = false
 
+    /**
+     * 视频轨关闭期间，以及重新开启后同一目标的尺寸不再变化：重配读到的尺寸不采纳，直到新目标开始。
+     * 关闭视频轨时播放核心会重配出一个默认显示尺寸，重新开启后首份重配仍是它，都不是视频本身的尺寸。
+     */
+    private var ignoreReconfiguredSize = false
+
     /** 新目标开始加载：本目标的尺寸还没到，下发判定复位；已下发几何留到本次重配再比。 */
     @Synchronized
     fun beginSession() {
         targetSize = null
+        ignoreReconfiguredSize = false
+    }
+
+    /** 视频轨关闭：之后的重配不是视频本身的显示尺寸。 */
+    @Synchronized
+    fun onVideoTrackDisabled() {
+        ignoreReconfiguredSize = true
+    }
+
+    /**
+     * 视频轨重新开启：同一目标的尺寸已经读过且不会变，重新开启后的首份重配仍是旧尺寸，
+     * 继续不采纳，直到新目标开始；本目标尺寸还没读到时照常采纳。
+     */
+    @Synchronized
+    fun onVideoTrackEnabled() {
+        if (targetSize == null) ignoreReconfiguredSize = false
     }
 
     /**
@@ -39,6 +61,7 @@ internal class VideoViewport {
      */
     @Synchronized
     fun onVideoReconfigured(path: String?, target: String?, width: Int, height: Int): VideoViewportRead? {
+        if (ignoreReconfiguredSize) return null
         if (!isTargetPath(target, path)) return null
         if (width <= 0 || height <= 0) return null
         val next = VideoDisplaySize(width, height)

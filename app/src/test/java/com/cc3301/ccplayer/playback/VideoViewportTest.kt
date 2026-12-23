@@ -108,6 +108,37 @@ class VideoViewportTest {
     }
 
     @Test
+    fun `视频轨关闭期间与重新开启后同一目标不再采纳重配尺寸`() {
+        viewport.onVideoReconfigured(path = TARGET, target = TARGET, width = 2160, height = 3840)
+
+        viewport.onVideoTrackDisabled()
+        // 关闭视频轨时的默认显示尺寸不采纳。
+        assertNull(viewport.onVideoReconfigured(path = TARGET, target = TARGET, width = 960, height = 540))
+        viewport.onVideoTrackEnabled()
+        // 重新开启后的首份重配仍是那个默认尺寸，也不采纳。
+        assertNull(viewport.onVideoReconfigured(path = TARGET, target = TARGET, width = 960, height = 540))
+        // 已读到的本目标尺寸不变：Surface 重挂仍按它下发。
+        assertEquals(VideoDisplaySize(2160, 3840), viewport.onSurfaceMounted())
+
+        // 新目标开始后照常采纳。
+        viewport.beginSession()
+        val read = viewport.onVideoReconfigured(path = NEXT_TARGET, target = NEXT_TARGET, width = 1920, height = 1080)
+        assertEquals(VideoDisplaySize(1920, 1080), read?.size)
+        assertTrue(read!!.issueViewport)
+    }
+
+    @Test
+    fun `视频轨开始前尺寸未到，重新开启后照常采纳`() {
+        viewport.onVideoTrackDisabled()
+        viewport.onVideoTrackEnabled()
+
+        val read = viewport.onVideoReconfigured(path = TARGET, target = TARGET, width = 1920, height = 1080)
+
+        assertEquals(VideoDisplaySize(1920, 1080), read?.size)
+        assertTrue(read!!.issueViewport)
+    }
+
+    @Test
     fun `没有当前加载目标时尺寸被丢弃`() {
         assertNull(viewport.onVideoReconfigured(path = TARGET, target = null, width = 1920, height = 1080))
         assertTrue(viewport.onVideoReconfigured(path = TARGET, target = TARGET, width = 1920, height = 1080)!!.issueViewport)

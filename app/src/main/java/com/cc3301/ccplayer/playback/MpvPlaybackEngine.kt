@@ -417,6 +417,8 @@ class MpvPlaybackEngine(
 
     /** 关闭视频轨只保留音频，或重新选回视频轨；Surface 与视频输出都保持原样。 */
     override fun setVideoTrackEnabled(enabled: Boolean) {
+        // 先记状态再改 mpv 属性：随后的视频输出重配据此判断这份尺寸是否属于视频。
+        if (enabled) viewport.onVideoTrackEnabled() else viewport.onVideoTrackDisabled()
         MPVLib.setPropertyString(VID_PROPERTY, if (enabled) VID_AUTO else VID_OFF)
     }
 

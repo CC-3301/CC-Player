@@ -8,6 +8,7 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -77,7 +78,7 @@ class PlaybackControllerVideoSizeTest {
     }
 
     @Test
-    fun `切集铺黑期间矩形按目标比例先放好`() {
+    fun `切集沿用旧画面期间矩形按原片比例摆放`() {
         open("ep1.mkv", "ep2.mkv")
         engine.reportVideoSizeChanged(1920, 1080)
         engine.reportMediaLoaded()
@@ -86,13 +87,13 @@ class PlaybackControllerVideoSizeTest {
         controller.next()
         engine.reportVideoSizeChanged(1080, 1920)
 
-        // 切集起点没有可沿用的画面：黑底盖着，矩形按目标比例先放对。
-        assertEquals(0.5625, controller.picturePlacement.value.aspectRatio!!, TOLERANCE)
-        assertFalse(controller.picturePlacement.value.showsPicture)
+        // 切集沿用旧画面：目标尺寸到了也仍按原片比例摆放，等内容信号再换。
+        assertEquals(1920.0 / 1080.0, controller.picturePlacement.value.aspectRatio!!, TOLERANCE)
+        assertTrue(controller.picturePlacement.value.showsPicture)
     }
 
     @Test
-    fun `切集起点不沿用原片比例，目标尺寸到了就按目标摆矩形`() {
+    fun `切集沿用旧画面，内容信号到达才换目标比例`() {
         open("ep1.mkv", "ep2.mkv")
         engine.reportVideoSizeChanged(1920, 1080)
         engine.reportMediaLoaded()
@@ -100,15 +101,16 @@ class PlaybackControllerVideoSizeTest {
 
         controller.next()
 
-        // 切集起点撤掉屏上旧画面：不拿原片比例顶替，矩形铺满容器由黑底盖住。
-        assertNull(controller.picturePlacement.value.aspectRatio)
+        // 切集起点沿用旧画面：矩形继续按原片比例摆放。
+        assertEquals(1920.0 / 1080.0, controller.picturePlacement.value.aspectRatio!!, TOLERANCE)
 
         engine.reportVideoSizeChanged(1080, 1920)
-        assertEquals(0.5625, controller.picturePlacement.value.aspectRatio!!, TOLERANCE)
+        assertEquals(1920.0 / 1080.0, controller.picturePlacement.value.aspectRatio!!, TOLERANCE)
 
         engine.reportMediaLoaded()
+        engine.reportFirstFrameReady()
 
-        // 目标首帧真的上屏：新上报照常生效，不会被永久锁在旧比例。
+        // 目标首帧可显示：内容信号把屏上画面与比例一起换成目标。
         assertEquals(0.5625, controller.picturePlacement.value.aspectRatio!!, TOLERANCE)
     }
 
