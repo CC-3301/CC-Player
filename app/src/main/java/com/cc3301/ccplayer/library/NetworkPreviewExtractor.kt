@@ -1,7 +1,5 @@
 package com.cc3301.ccplayer.library
 
-import com.cc3301.ccplayer.diagnostics.DiagnosticsLog
-import com.cc3301.ccplayer.diagnostics.NoDiagnosticsLog
 import com.cc3301.ccplayer.streaming.ByteSource
 import com.cc3301.ccplayer.streaming.NetworkReadPriority
 import com.cc3301.ccplayer.streaming.ReadKind
@@ -70,6 +68,8 @@ class NetworkPreviewPreparation(
     private val abandonBlock: suspend () -> Unit = closeBlock,
     /** 系统封面的取图入口；缺省按普通目标宽度解码，仅测试替身可省略接线。 */
     private val systemCoverBlock: (suspend (Int) -> ByteArray?)? = null,
+    /** 打开与解码期间让给播放读取的累计毫秒；调用方汇总成一行诊断。 */
+    val playbackReadWaitMillis: () -> Long = { 0L },
 ) {
 
     /** 在解码许可内取图；没有可用图时返回 null。 */
@@ -113,7 +113,6 @@ class NetworkPreviewExtractor(
     private val readPriority: NetworkReadPriority = NetworkReadPriority.shared,
     private val decoder: NetworkPreviewDecoder,
     private val readAhead: PreviewReadAhead = previewReadAhead,
-    private val diagnostics: DiagnosticsLog = NoDiagnosticsLog,
     /** 打开脱离请求执行时跟随的范围；缺省自建进程级范围。 */
     private val backgroundScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     /** 打开等待上限；超时只停止等待，晚到的结果由这里作废。 */
@@ -203,6 +202,7 @@ class NetworkPreviewExtractor(
                         decoder.systemCoverBytes(previewWindow, file, maxSide)
                     }
                 },
+                playbackReadWaitMillis = { waitedMillis.get() },
                 closeBlock = {
                     withContext(NonCancellable + Dispatchers.IO) { runCatching { previewWindow.close() } }
                 },
@@ -256,11 +256,7 @@ class NetworkPreviewExtractor(
         waitedMillis: AtomicLong,
         block: suspend () -> ByteArray?,
     ): ByteArray? = withContext(Dispatchers.IO) {
-        try {
-            decode(window, block)
-        } finally {
-            diagnostics.log { "网络封面: ${file.name} 等播放读 ${waitedMillis.get()}ms" }
-        }
+        decode(window, block)
     }
 
     /**

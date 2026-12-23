@@ -42,7 +42,6 @@ class AndroidMediaPreviewExtractor(
         NetworkPreviewExtractor(
             reads,
             decoder = AndroidNetworkPreviewDecoder(media3, diagnostics),
-            diagnostics = diagnostics,
             backgroundScope = backgroundScope,
         )
     }

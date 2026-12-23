@@ -10,6 +10,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -35,7 +36,7 @@ class MediaPreviewDiagnosticsTest {
         source.preview(file)
 
         val text = sink.lines.joinToString("\n")
-        assertTrue(text.contains("缩略图抽取失败: 电影.mkv"))
+        assertTrue(text.contains("网络封面: 电影.mkv 失败"))
         assertTrue(text.contains("IOException"))
         assertFalse(text.contains(file.location))
         assertFalse(text.contains("user:pass"))
@@ -53,7 +54,7 @@ class MediaPreviewDiagnosticsTest {
     }
 
     @Test
-    fun `网络封面入队、打开数据源与等许可各记一行`() = runTest {
+    fun `一次网络封面抽取只写一行汇总`() = runTest {
         val sink = MemoryDiagnosticsSink()
         val source = source(Diagnostics(sink, UnconfinedTestDispatcher(testScheduler)).apply { enabled = true })
         extractor.imageBytes = byteArrayOf(1, 2, 3)
@@ -61,11 +62,10 @@ class MediaPreviewDiagnosticsTest {
         source.preview(networkWithCredentials("电影.mkv"))
 
         val text = sink.lines.joinToString("\n")
-        assertTrue("应记入队：$text", text.contains("网络封面: 电影.mkv 入队"))
-        assertTrue("应记打开数据源：$text", text.contains("网络封面: 电影.mkv 打开数据源 "))
-        assertTrue("应记等解码许可：$text", text.contains("网络封面: 电影.mkv 等解码许可 "))
-        assertTrue("应记开始抽帧：$text", text.contains("网络封面: 电影.mkv 开始抽帧"))
-        assertTrue("应记抽帧完成：$text", text.contains("网络封面: 电影.mkv 抽帧完成 "))
+        assertEquals("只写一行：$text", 1, sink.lines.count { it.startsWith("网络封面: 电影.mkv") })
+        assertTrue("应记成功汇总：$text", text.contains("网络封面: 电影.mkv 成功 "))
+        assertTrue("应记阶段耗时：$text", text.contains("打开=") && text.contains("等许可=") && text.contains("解码=") && text.contains("等播放读="))
+        assertFalse(text.contains("入队"))
         assertFalse(text.contains("user:pass"))
     }
 

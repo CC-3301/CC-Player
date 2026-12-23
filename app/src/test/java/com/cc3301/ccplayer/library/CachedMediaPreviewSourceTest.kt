@@ -1725,7 +1725,7 @@ class CachedMediaPreviewSourceTest {
         runCurrent()
 
         val text = sink.lines.joinToString("\n")
-        assertTrue("应记取消原因：$text", text.contains("缩略图取消: 取消.mkv | 原因: 离屏"))
+        assertTrue("应记取消原因：$text", text.contains("网络封面: 取消.mkv 取消") && text.contains("原因: 离屏"))
     }
 
     @Test

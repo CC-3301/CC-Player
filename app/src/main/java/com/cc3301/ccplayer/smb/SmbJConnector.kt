@@ -14,6 +14,7 @@ import com.hierynomus.mssmb2.SMB2Dialect
 import com.hierynomus.mssmb2.SMB2ImpersonationLevel
 import com.hierynomus.mssmb2.SMB2MessageCommandCode
 import com.hierynomus.mssmb2.SMB2Packet
+import com.hierynomus.mssmb2.SMB2PacketHeader
 import com.hierynomus.mssmb2.SMB2ShareAccess
 import com.hierynomus.mssmb2.messages.SMB2Echo
 import com.hierynomus.smbj.SMBClient
@@ -242,7 +243,7 @@ private class SmbJConnection(
      */
     override suspend fun ping(timeoutMillis: Long) {
         withContext(Dispatchers.IO) {
-            val echo: Future<SMB2Packet> = session.send(SMB2Echo(dialect))
+            val echo: Future<SMB2Packet> = session.send(smbAliveCheckRequest(dialect, session.sessionId))
             val status = echo.get(timeoutMillis, TimeUnit.MILLISECONDS).header.statusCode
             if (status != NtStatus.STATUS_SUCCESS.value) {
                 throw SMBApiException(status, SMB2MessageCommandCode.SMB2_ECHO, null)
@@ -308,3 +309,9 @@ private fun FileIdBothDirectoryInformation.toSmbEntry(): SmbEntry? {
         lastModified = lastWriteTime.toEpochMillis(),
     )
 }
+
+/** 存活确认报文：会话级 ECHO 必须带当前会话 ID，否则服务端按不存在的会话拒绝。 */
+internal fun smbAliveCheckRequest(dialect: SMB2Dialect, sessionId: Long): SMB2Echo =
+    SMB2Echo(dialect).also { echo ->
+        (echo.header as? SMB2PacketHeader)?.sessionId = sessionId
+    }
