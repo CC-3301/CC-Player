@@ -132,6 +132,18 @@ class PlaybackControllerVideoSizeTest {
     }
 
     @Test
+    fun `关闭视频轨时的尺寸上报不改变视频比例`() {
+        open("ep1.mkv")
+        engine.reportVideoSizeChanged(2160, 3840)
+        controller.setVideoTrackEnabled(false)
+        engine.reportVideoSizeChanged(960, 540)
+        assertEquals(0.5625, controller.videoAspectRatio.value!!, TOLERANCE)
+        controller.setVideoTrackEnabled(true)
+        engine.reportVideoSizeChanged(2160, 3840)
+        assertEquals(0.5625, controller.videoAspectRatio.value!!, TOLERANCE)
+    }
+
+    @Test
     fun `size reports after the session stopped are ignored`() {
         open("ep1.mkv")
         controller.stop()

@@ -2966,6 +2966,9 @@ class PlaybackController(
 
     override fun onVideoSizeChanged(width: Int, height: Int, loadToken: Int) {
         if (!active || width <= 0 || height <= 0) return
+        // 关闭视频轨只剩音频后，mpv 会重配出一个不属于视频的显示尺寸（实测 960x540），
+        // 不能拿它改写比例与方向依据。
+        if (!videoTrackEnabled) return
         // 尺寸属于当前代际自己的目标：打开交接与换目标期间旧目标迟到的上报不采纳，
         // 否则会在新目标上屏后拿旧比例重判一次方向。
         val current = generation ?: return
