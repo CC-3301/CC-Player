@@ -785,8 +785,18 @@ class MpvPlaybackEngine(
         listener?.onLoadActivity(LoadActivity.FileLoaded, spec.token)
         hasVideoTrack = trackIndexes().any { trackPropertyString(it, TYPE_ENTRY) == VIDEO_TRACK_TYPE }
         listener?.onMediaLoaded(spec.url, spec.token, hasVideoTrack)
-        // 纯音频没有首帧可等；有视频时等 VIDEO_RECONFIG 或 PLAYBACK_RESTART。
-        if (!hasVideoTrack) reportReady()
+        // 纯音频没有首帧可等。
+        if (!hasVideoTrack) {
+            reportReady()
+            return
+        }
+        // 有视频轨时 ready 通常由 VIDEO_RECONFIG 或 PLAYBACK_RESTART 发出。
+        // VIDEO_RECONFIG 若先于 FILE_LOADED 到达会被 isFileLoaded 挡掉，暂停态之后再没有事件；
+        // 文件加载完成时在暂停态补报一次，仍由控制层等真正出帧确认。
+        if (isPaused()) {
+            diagnostics.log("加载就绪: FILE_LOADED 暂停态补报")
+            reportReady(needsFrameConfirmation = true)
+        }
     }
 
     /**
@@ -800,12 +810,19 @@ class MpvPlaybackEngine(
         val target = loadCoordinator.currentTarget() ?: return
         val width = readMpvProperty { MPVLib.getPropertyInt(DWIDTH_PROPERTY) } ?: return
         val height = readMpvProperty { MPVLib.getPropertyInt(DHEIGHT_PROPERTY) } ?: return
+        val rotate = readMpvProperty { MPVLib.getPropertyInt(ROTATE_PROPERTY) }
         val read = viewport.onVideoReconfigured(
             path = readMpvProperty { MPVLib.getPropertyString(PATH_PROPERTY) },
             target = target.url,
             width = width,
             height = height,
-        ) ?: return
+        )
+        diagnostics.log {
+            val result = if (read == null) "未采纳" else
+                "采纳 ${read.size.width}x${read.size.height} 下发视口=${read.issueViewport}"
+            "视频显示尺寸: dw=$width dh=$height rotate=$rotate $result"
+        }
+        if (read == null) return
         val reportSize = { listener?.onVideoSizeChanged(read.size.width, read.size.height, target.token) }
         if (!read.issueViewport || !surfaceMounted) {
             reportSize()
@@ -1059,6 +1076,7 @@ class MpvPlaybackEngine(
         const val OSD_HEIGHT_PROPERTY = "osd-height"
         const val DWIDTH_PROPERTY = "video-out-params/dw"
         const val DHEIGHT_PROPERTY = "video-out-params/dh"
+        const val ROTATE_PROPERTY = "video-out-params/rotate"
 
         /** 播放核心视口：宿主写给 libmpv 的窗口与缓冲尺寸。 */
         const val ANDROID_SURFACE_SIZE_PROPERTY = "android-surface-size"

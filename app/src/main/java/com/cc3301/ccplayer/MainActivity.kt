@@ -1159,12 +1159,17 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
      * 与当前请求相同时不写，避免多余的方向变化。
      */
     private fun dispatchPlayerOrientation(mode: OrientationMode?) {
+        val audioOnly = entryHasNoVideo || currentTargetHasNoVideo()
         val target = screenOrientationMode(
             mode = mode,
             videoAspectRatio = sessionOrientation.videoAspectRatio,
             rotationOverride = sessionOrientation.override,
-            audioOnly = entryHasNoVideo || currentTargetHasNoVideo(),
+            audioOnly = audioOnly,
         )
+        diagnostics.log {
+            "方向判定: 模式=$mode 比例=${sessionOrientation.videoAspectRatio} " +
+                "覆盖=${sessionOrientation.override} 无视频=$audioOnly 目标=$target 当前=$requestedOrientation"
+        }
         if (target == requestedOrientation) return
         requestedOrientation = target
     }
