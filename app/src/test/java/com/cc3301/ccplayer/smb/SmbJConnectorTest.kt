@@ -35,4 +35,16 @@ class SmbJConnectorTest {
         val header = buffer.getCompactData()
         return (header[6].toInt() and 0xFF) or ((header[7].toInt() and 0xFF) shl 8)
     }
+
+    @Test
+    fun `存活确认报文头带当前会话 ID`() {
+        val buffer = SMBBuffer()
+        smbAliveCheckRequest(SMB2Dialect.SMB_3_1_1, 0x1234_5678_9ABCL).write(buffer)
+        val header = buffer.getCompactData()
+        // SMB2 报文头 SessionId 在第 40～47 字节，8 字节小端。
+        val sessionId = (0 until 8).fold(0L) { acc, i ->
+            acc or ((header[40 + i].toLong() and 0xFF) shl (8 * i))
+        }
+        assertEquals(0x1234_5678_9ABCL, sessionId)
+    }
 }

@@ -543,18 +543,19 @@ class CachedMediaPreviewSource(
             if (cached.file != null) forgetNoImage(key)
             return LoadedPreview(image = cached.file, durationMillis = null)
         }
-        // 入队即记：没有这一行说明请求根本没进来，可与后续的取许可等待、等播放读区分。
-        if (priority.isVisible) diagnostics.log { "网络封面: ${file.name} 入队" }
+        // 一次抽取只在结束时记一行汇总：打开、等许可、解码耗时都在这一行里。
+        val attempt = NetworkCoverAttempt(file.name)
         val loaded = cachedOrLoad(
             file = file,
             key = key,
             priority = priority,
+            attempt = attempt,
             load = {
                 // 范围判定前置：离屏预取不再白开两条句柄、白读头尾。
                 if (!mayExtract(file.location, priority)) {
                     LoadedPreview(image = null, durationMillis = null, abandoned = true)
                 } else {
-                    prepareAndDecode(file, key, targetWidth, priority, systemCover)
+                    prepareAndDecode(file, key, targetWidth, priority, systemCover, attempt)
                 }
             },
         )
@@ -581,13 +582,16 @@ class CachedMediaPreviewSource(
         targetWidth: Int,
         priority: PreviewPriority,
         systemCover: Boolean = false,
+        attempt: NetworkCoverAttempt,
     ): LoadedPreview {
+        attempt.started = true
+        attempt.startedAtMillis = monotonicClockMillis()
         // 打开数据源不设名额：打开是取消不掉的阻塞调用，等待有上限，超时只停止等待。
         val openStarted = monotonicClockMillis()
         val prepared = (try {
             networkPreviews?.prepare(file, priority.rank)
         } finally {
-            diagnostics.log { "网络封面: ${file.name} 打开数据源 ${monotonicClockMillis() - openStarted}ms" }
+            attempt.openMillis = monotonicClockMillis() - openStarted
         }) ?: return LoadedPreview(image = null, durationMillis = null)
         var abandoned = false
         try {
@@ -595,16 +599,14 @@ class CachedMediaPreviewSource(
             val requestedAt = monotonicClockMillis()
             val acquired = permits.acquireOrNull(priority, DECODE_PERMIT_TIMEOUT_MILLIS)
             val queuedMillis = monotonicClockMillis() - requestedAt
+            attempt.permitMillis = queuedMillis
             if (!acquired) {
-                diagnostics.log { "网络封面: ${file.name} 等解码许可超时 ${queuedMillis}ms" }
                 throw PreviewStageException(PreviewFailureStage.Timeout, "等解码许可超时")
             }
-            diagnostics.log { "网络封面: ${file.name} 等解码许可 ${queuedMillis}ms" }
             val attempt = try {
                 if (!mayExtract(file.location, priority)) {
                     null
                 } else {
-                    diagnostics.log { "网络封面: ${file.name} 开始抽帧" }
                     var decoded: ByteArray? = null
                     val decodeStarted = monotonicClockMillis()
                     decoding += key
@@ -619,10 +621,7 @@ class CachedMediaPreviewSource(
                         } ?: false
                     } finally {
                         decoding -= key
-                        // 取消路径也要留下完成耗时，才能和开始行成对。
-                        diagnostics.log {
-                            "网络封面: ${file.name} 抽帧完成 ${monotonicClockMillis() - decodeStarted}ms"
-                        }
+                        attempt.decodeMillis = monotonicClockMillis() - decodeStarted
                     }
                     done to decoded
                 }
@@ -645,7 +644,6 @@ class CachedMediaPreviewSource(
                 // 只有可见请求确认的无图才记住；预取结果不记，回到可见时还要再抽一次。
                 // 不写缓存，重启后重新确认。
                 if (priority.isVisible) {
-                    diagnostics.log { "封面无图: ${file.name}" }
                     rememberNoImage(key)
                 }
                 LoadedPreview(image = null, durationMillis = null)
@@ -660,7 +658,11 @@ class CachedMediaPreviewSource(
             throw cancellation
         } finally {
             // 句柄无论解码成功、失败还是取消都要关；解码超时或取消按是否打断传输读决定是否丢弃会话。
-            if (abandoned) prepared.abandon() else prepared.close()
+            try {
+                if (abandoned) prepared.abandon() else prepared.close()
+            } finally {
+                attempt.playbackReadMillis = prepared.playbackReadWaitMillis()
+            }
         }
     }
 
@@ -680,6 +682,7 @@ class CachedMediaPreviewSource(
         file: MediaFile,
         key: String,
         priority: PreviewPriority,
+        attempt: NetworkCoverAttempt? = null,
         load: suspend () -> LoadedPreview,
     ): LoadedPreview {
         while (true) {
@@ -709,7 +712,7 @@ class CachedMediaPreviewSource(
             if (inFlight.putIfAbsent(key, entry) != null) continue
             try {
                 val loaded = try {
-                    loadOnce(file, load)
+                    loadOnce(file, attempt, load)
                 } catch (cancellation: CancellationException) {
                     throw cancellation
                 } catch (failure: Exception) {
@@ -778,21 +781,52 @@ class CachedMediaPreviewSource(
      */
     private suspend fun loadOnce(
         file: MediaFile,
+        attempt: NetworkCoverAttempt?,
         load: suspend () -> LoadedPreview,
     ): LoadedPreview = try {
-        load()
+        val loaded = load()
+        if (attempt != null) {
+            val outcome = when {
+                loaded.abandoned -> "放弃"
+                loaded.image != null -> "成功"
+                else -> "无图"
+            }
+            logCoverAttempt(attempt, outcome)
+        }
+        loaded
     } catch (cancellation: CancellationException) {
-        diagnostics.log { "缩略图取消: ${file.name} | 原因: ${cancellation.cancelReason()}" }
+        if (attempt != null) {
+            logCoverAttempt(attempt, "取消") { " | 原因: ${cancellation.cancelReason()}" }
+        } else {
+            diagnostics.log { "缩略图取消: ${file.name} | 原因: ${cancellation.cancelReason()}" }
+        }
         throw cancellation
     } catch (failure: Exception) {
         val stage = previewFailureStage(failure)
         // 只记类名：异常消息可能含路径与服务器信息，不进日志。
         val cause = failure.causeClassNameOrNull()
-        diagnostics.log {
-            "缩略图抽取失败: ${file.name} (${failure.javaClass.simpleName}) | 阶段: $stage" +
-                (cause?.let { " | 原因: $it" } ?: "")
+        val detail = " | 阶段: $stage (${failure.javaClass.simpleName})" +
+            (cause?.let { " | 原因: $it" } ?: "")
+        if (attempt != null) {
+            logCoverAttempt(attempt, "失败") { detail }
+        } else {
+            diagnostics.log { "缩略图抽取失败: ${file.name} (${failure.javaClass.simpleName}) | 阶段: $stage" +
+                (cause?.let { " | 原因: $it" } ?: "") }
         }
         LoadedPreview(image = null, durationMillis = null, failureStage = previewFailureStageOf(failure))
+    }
+
+    /** 抽取真正开始过才写汇总：离屏预取在打开前就被放弃时不留日志。 */
+    private fun logCoverAttempt(
+        attempt: NetworkCoverAttempt,
+        outcome: String,
+        detail: () -> String = { "" },
+    ) {
+        if (!attempt.started) return
+        diagnostics.log {
+            val elapsed = (monotonicClockMillis() - attempt.startedAtMillis).coerceAtLeast(0L)
+            attempt.line(outcome, elapsed, detail())
+        }
     }
 
     private class LoadedPreview(
@@ -865,6 +899,20 @@ class CachedMediaPreviewSource(
         internal fun thumbnailCache(context: Context): ThumbnailCache =
             ThumbnailCache(context.applicationContext.filesDir.resolve("thumbnails"), CACHE_BYTES)
     }
+}
+
+/** 一次网络封面抽取的汇总：各阶段耗时在流程中记录，结束时只写一行。 */
+private class NetworkCoverAttempt(val name: String) {
+    var started = false
+    var startedAtMillis = 0L
+    var openMillis = 0L
+    var permitMillis = 0L
+    var decodeMillis = 0L
+    var playbackReadMillis = 0L
+
+    fun line(outcome: String, elapsedMillis: Long, detail: String): String =
+        "网络封面: $name $outcome ${elapsedMillis}ms | 打开=${openMillis}ms 等许可=${permitMillis}ms " +
+            "解码=${decodeMillis}ms 等播放读=${playbackReadMillis}ms$detail"
 }
 
 /**
