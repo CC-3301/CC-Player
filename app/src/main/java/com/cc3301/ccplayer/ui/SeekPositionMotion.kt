@@ -16,6 +16,13 @@ import kotlin.math.roundToLong
 internal const val SEEK_POSITION_RESPONSE_MILLIS = 60.0
 
 /**
+ * 位置报告停止后进度条最多外推的时长。
+ * 报告正常时每 16～42ms 来一次；报告停了说明播放停顿（缓冲、读盘慢），
+ * 进度条不能按墙钟一直超前，否则恢复播放时位置会大幅滚回去。
+ */
+internal const val SEEK_POSITION_MAX_EXTRAPOLATION_MILLIS = 200.0
+
+/**
  * 进度条显示值的运动：播放中按经过时间逐帧外推，新报告到来时平滑靠近，不直接把显示值改成报告值。
  *
  * 只负责显示；播放位置、seek 与保存进度都不经过这里。
@@ -71,7 +78,11 @@ internal class SeekPositionMotion(
             reportedAtNanos = frameTimeNanos
             wasPlaying = playing
         }
-        val elapsedMillis = if (playing) (frameTimeNanos - reportedAtNanos) / 1_000_000.0 else 0.0
+        val elapsedMillis = if (playing) {
+            ((frameTimeNanos - reportedAtNanos) / 1_000_000.0).coerceAtMost(SEEK_POSITION_MAX_EXTRAPOLATION_MILLIS)
+        } else {
+            0.0
+        }
         val goal = (reportedMillis + elapsedMillis).coerceIn(0.0, upper)
         val deltaMillis = ((frameTimeNanos - lastFrameNanos) / 1_000_000.0).coerceAtLeast(0.0)
         if (deltaMillis > 0.0) {

@@ -15,14 +15,26 @@ class SeekPositionMotionTest {
     ) = frame(timeMillis * 1_000_000L, positionMillis, durationMillis, playing, overlayMillis)
 
     @Test
-    fun `播放中逐帧外推且落后不超过一个时间常数`() {
+    fun `播放中报告逐帧到来时显示平滑跟上`() {
         val motion = SeekPositionMotion()
         assertEquals(1_000L, motion.frameAt(0, 1_000, 10_000, playing = true))
         var shown = 1_000L
         for (frame in 1..60) {
+            shown = motion.frameAt(frame * 16L, 1_000 + frame * 16L, 10_000, playing = true)
+        }
+        assertTrue("显示应跟上报告位置且落后不超过约一个时间常数: $shown", shown in 1_880L..1_960L)
+    }
+
+    @Test
+    fun `位置报告停顿时外推不超过上限`() {
+        val motion = SeekPositionMotion()
+        motion.frameAt(0, 1_000, 10_000, playing = true)
+        var shown = 1_000L
+        for (frame in 1..180) {
             shown = motion.frameAt(frame * 16L, 1_000, 10_000, playing = true)
         }
-        assertTrue("外推应往前走: $shown", shown in 1_850L..1_950L)
+        val cap = 1_000L + SEEK_POSITION_MAX_EXTRAPOLATION_MILLIS.toLong()
+        assertTrue("停顿时应停在最近报告附近，不按墙钟超前: $shown", shown in (cap - 100)..cap)
     }
 
     @Test
