@@ -127,4 +127,24 @@ class PlayerPointerVisibilityTest {
 
         loop.cancel()
     }
+
+    @Test
+    fun `隐藏后触摸移动不唤出指针`() {
+        hidePointer()
+        now = 3_100L
+        pointer.onPointerMove(pressed = false, mouse = false)
+        assertFalse(pointer.visible)
+        assertEquals(0L, pointer.lastActivityAtMillis)
+    }
+
+    @Test
+    fun `可见时触摸移动不重置计时`() {
+        now = 1_000L
+        pointer.onPointerMove(pressed = false)
+        pointer.onPointerMove(pressed = false, mouse = false)
+        assertEquals(1_000L, pointer.lastActivityAtMillis)
+        now = 4_000L
+        pointer.hideIfExpired()
+        assertFalse(pointer.visible)
+    }
 }

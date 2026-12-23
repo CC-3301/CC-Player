@@ -23,10 +23,11 @@ class PlayerPointerVisibility(
         private set
 
     /**
-     * 指针移动：隐藏时立刻恢复，可见时按这次移动重新计时。按住拖动不参与判定，也不重置计时。
+     * 指针移动：隐藏时立刻恢复，可见时按这次移动重新计时。
+     * 只有鼠标参与（[mouse] 为真）：触摸与笔的移动不唤出指针，也不重置计时。按住拖动不参与判定。
      */
-    fun onPointerMove(pressed: Boolean) {
-        if (pressed) return
+    fun onPointerMove(pressed: Boolean, mouse: Boolean = true) {
+        if (!mouse || pressed) return
         show()
     }
 

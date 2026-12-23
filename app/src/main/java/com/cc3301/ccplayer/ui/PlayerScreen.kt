@@ -648,7 +648,10 @@ fun PlayerScreen(
                 while (true) {
                     val event = awaitPointerEvent()
                     if (event.type == PointerEventType.Enter || event.type == PointerEventType.Move) {
-                        pointer.onPointerMove(pressed = event.buttons.areAnyPressed)
+                        pointer.onPointerMove(
+                            pressed = event.buttons.areAnyPressed,
+                            mouse = event.changes.any { it.type == PointerType.Mouse },
+                        )
                     }
                 }
             }
