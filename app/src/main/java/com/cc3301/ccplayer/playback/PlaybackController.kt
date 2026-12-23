@@ -936,6 +936,7 @@ class PlaybackController(
         videoTrackEnabled = enabled
         engine.setVideoTrackEnabled(enabled)
         updateLoadTimers()
+        diagnostics.log { "视频轨: ${if (enabled) "开" else "关"}" }
     }
 
     /**
@@ -2971,6 +2972,7 @@ class PlaybackController(
         if (!current.accepts(loadToken, null)) return
         val size = VideoDisplaySize(width, height)
         _videoAspectRatio.value = size.aspectRatio
+        diagnostics.log { "视频尺寸: ${width}x${height} 比例=${size.aspectRatio}" }
         // 帧早于比例到达：摆放按这个比例重新派生之后，矩形已提交才采纳，不等下一帧（暂停态没有新帧）。
         // 矩形还没跟上就等载体下一次回报布局，那一次同样不要求出新帧。
         val awaitingCarrierFrame = carrierFrameAwaitingAspect
