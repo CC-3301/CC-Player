@@ -42,8 +42,8 @@ class LoopbackStreamServerTest {
 
     @Test
     fun `不带 Range 的 GET 返回 200 与全量字节`() {
-        // 单次读取块固定 64 KiB。
-        assertEquals(64 * 1024, COPY_BUFFER_BYTES)
+        // 单次读取块固定 256 KiB。
+        assertEquals(256 * 1024, COPY_BUFFER_BYTES)
 
         val response = httpRequest(url)
 
@@ -952,7 +952,7 @@ class LoopbackStreamServerTest {
 
     @Test(timeout = 25_000L)
     fun `慢但持续有新字节的大块读取不触发看门狗`() {
-        val big = ByteArray(256 * 1024) { (it % 251).toByte() }
+        val big = ByteArray(COPY_BUFFER_BYTES * 4) { (it % 251).toByte() }
         val chunked = server.serve("smb://nas/media/慢速.mkv") {
             SlowChunkByteSource(big, chunkBytes = COPY_BUFFER_BYTES, pauseMillis = 900)
         }
@@ -961,7 +961,7 @@ class LoopbackStreamServerTest {
         val response = httpRequest(chunked)
         val waitedMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
 
-        // 每块 64 KiB 都在停滞阈值内返回，整段传输超过 3 秒：慢但持续有数据不触发看门狗。
+        // 每块 256 KiB 都在停滞阈值内返回，整段传输超过 3 秒：慢但持续有数据不触发看门狗。
         assertArrayEquals(big, response.body)
         assertTrue("总耗时 $waitedMillis ms", waitedMillis > STALL_TIMEOUT_MILLIS)
     }
@@ -992,15 +992,15 @@ class LoopbackStreamServerTest {
     }
 
     @Test
-    fun `单次读取块固定 64 KiB`() {
-        val bytes = ByteArray(256 * 1024) { (it % 251).toByte() }
+    fun `单次读取块固定 256 KiB`() {
+        val bytes = ByteArray(COPY_BUFFER_BYTES * 2) { (it % 251).toByte() }
         val recording = LimitRecordingByteSource(bytes)
         val target = server.serve("smb://nas/media/读块.mkv") { recording }
 
         assertArrayEquals(bytes, httpRequest(target).body)
 
-        // 源不声明单次读上限：每次读取都取固定 64 KiB。
-        assertEquals(listOf(64 * 1024, 64 * 1024, 64 * 1024, 64 * 1024), recording.reads)
+        // 源不声明单次读上限：每次读取都取固定 256 KiB。
+        assertEquals(listOf(COPY_BUFFER_BYTES, COPY_BUFFER_BYTES), recording.reads)
     }
 
     @Test(timeout = 20_000L)

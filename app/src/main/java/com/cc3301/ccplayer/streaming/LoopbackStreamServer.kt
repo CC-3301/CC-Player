@@ -21,8 +21,8 @@ import java.util.concurrent.atomic.AtomicLong
 /** 接受循环连续失败达到该次数后关闭监听，避免忙循环。 */
 internal const val LOOPBACK_ACCEPT_FAILURE_LIMIT = 8
 
-/** 单次读取的块上限：压到 64 KiB，慢链路也能在停滞阈值内返回新字节。 */
-internal const val COPY_BUFFER_BYTES = 64 * 1024
+/** 单次读取的块上限：256 KiB，高延迟链路上减少往返次数；单次读取仍在停滞阈值内返回。 */
+internal const val COPY_BUFFER_BYTES = 256 * 1024
 
 /** 重建字节源的等待上限：超时按本次请求失败收尾，不无限等待。 */
 internal const val SOURCE_REBUILD_TIMEOUT_MILLIS = 5_000L
