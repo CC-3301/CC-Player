@@ -67,8 +67,8 @@ internal data class HandoverSnapshot(
     val loadToken: Int = NO_LOAD_TOKEN,
     val mediaLoaded: Boolean = false,
     val hasVideo: Boolean = true,
-    /** 打开交接前画面事实的快照，撤销时交回 [ScreenPresentation]。 */
-    val screen: ScreenHandover,
+    /** 打开交接前画面帧状态的快照，撤销时交回 [ScreenFrameState]。 */
+    val screen: ScreenFrameHandover,
 )
 
 /**
@@ -76,8 +76,8 @@ internal data class HandoverSnapshot(
  *
  * 每次新的加载意图（首次、打开、切集、恢复）建立一个代际；改目标与重发沿用同一代际，
  * 只更新代际内部的目标与这次引擎加载的令牌。所有引擎回调先按 [accepts] 校验是不是当前代际，
- * 旧代际的完成、出帧与失败一律丢弃。屏上画面由 [ScreenPresentation] 持有，
- * 代际只管加载迁移，每次迁移由调用方同时通知画面呈现。
+ * 旧代际的完成、出帧与失败一律丢弃。屏上画面由 [ScreenFrameState] 持有，
+ * 代际只管加载迁移，每次迁移由调用方同时通知两处。
  *
  * 上面这些事实只能由本类的迁移方法修改：调用方只读事实，不逐字段组装。
  */
@@ -91,7 +91,7 @@ internal class LoadGeneration(
     var kind: LoadKind = LoadKind.First
         private set
 
-    /** 当前阶段；[LoadPhase.None] 表示加载已结束、画面归本代际所有。 */
+    /** 当前阶段；[LoadPhase.None] 表示加载已结束。 */
     var phase: LoadPhase = LoadPhase.None
         private set
 
@@ -203,7 +203,7 @@ internal class LoadGeneration(
         handoverEndedAtEpisode = false
     }
 
-    /** 切集：建立新代际；屏上画面由 [ScreenPresentation.beginSwitch] 迁移。 */
+    /** 切集：建立新代际；屏上画面由 [ScreenFrameState.beginSwitch] 迁移。 */
     fun beginSwitch(targetIndex: Int, targetUrl: String?) {
         kind = LoadKind.Switch
         phase = LoadPhase.Switching
@@ -220,7 +220,7 @@ internal class LoadGeneration(
     }
 
     /**
-     * 恢复原片：建立新代际；屏上画面由 [ScreenPresentation.beginRestore] 迁移。
+     * 恢复原片：建立新代际；屏上画面由 [ScreenFrameState.beginRestore] 迁移。
      * 恢复一律以暂停开始，出声由引擎状态决定。
      */
     fun beginRestore(targetIndex: Int, targetUrl: String?) {
@@ -275,7 +275,7 @@ internal class LoadGeneration(
         deferredReadyNeedsFrame = null
     }
 
-    /** 撤销打开交接：把快照里的画面事实、出声归属与加载令牌原样放回本代际。 */
+    /** 撤销打开交接：出声归属与加载令牌放回本代际；画面帧快照由调用方交回 [ScreenFrameState]。 */
     fun restoreHandover(snapshot: HandoverSnapshot) {
         // 交接撤销后旧会话回到当前会话：交接期间的片尾事实不再成立。
         handoverEndedAtEpisode = false
