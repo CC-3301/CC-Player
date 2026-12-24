@@ -113,6 +113,21 @@ class WebDavStreamsTest {
     }
 
     @Test
+    fun `试连位置与登记位置不一致时按来源失败拒绝`() = runBlocking {
+        addSource(root)
+        val other = "$root/另一部.mkv"
+        transport.addFile(movie, payload)
+        transport.addFile(other, payload)
+        val prepared = streams.prepare(movie)
+
+        val exception = runCatching { prepared.probe(other) }.exceptionOrNull()
+
+        assertEquals(MediaFailure.NotFound, (exception as MediaSourceException).failure)
+        assertTrue("位置不一致时不打开句柄", transport.openedSizes.isEmpty())
+        prepared.discard()
+    }
+
+    @Test
     fun `起播前试连能发现不属于任何书签的位置`() = runTest {
         val exception = runCatching { streams.probeForTest(movie) }.exceptionOrNull()
 
