@@ -25,7 +25,6 @@ internal data class PlayerHostNavigation(
 /** 播放页宿主一次同步看到的事实：界面只负责收集，规则在 [PlayerHostEffects] 里。 */
 internal data class PlayerHostFacts(
     val playerVisible: Boolean,
-    val foreground: Boolean,
     val playbackState: PlaybackState,
     val picturePlacement: PicturePlacement,
     val frameDiscards: Long,
@@ -78,8 +77,10 @@ internal class PlayerHostEffects(
     /**
      * 按事实变化触发副作用：首次同步等价于各 LaunchedEffect 的首次执行，
      * 之后只在对应事实变化时动作，不重复下发。
+     *
+     * [foreground] 由调用方在触发时传入，不放进 facts：前台状态不属于组合期读取的事实。
      */
-    fun sync(facts: PlayerHostFacts) {
+    fun sync(facts: PlayerHostFacts, foreground: Boolean) {
         val before = previous
         latestFacts = facts
 
@@ -96,15 +97,13 @@ internal class PlayerHostEffects(
 
         val stateChanged = before == null || before.playbackState != facts.playbackState
         if (stateChanged) {
-            screenOn.update(facts.foreground, facts.playerVisible, facts.playbackState)
+            screenOn.update(foreground, facts.playerVisible, facts.playbackState)
             if (facts.playbackState != PlaybackState.Loading) {
                 staleSourceDiscard.onLoadingFinished(
-                    inBackground = !facts.foreground,
+                    inBackground = !foreground,
                     discard = platform::discardStaleSources,
                 )
             }
-        } else if (before.foreground != facts.foreground) {
-            screenOn.update(facts.foreground, facts.playerVisible, facts.playbackState)
         }
 
         if (before == null || before.picturePlacement != facts.picturePlacement) {
