@@ -8,7 +8,7 @@ import org.junit.Test
 
 /**
  * 加载代际的状态机：每种加载路径走自己的迁移、旧代际回调一律丢弃、改目标与重发沿用同一代际、
- * 出声归属与屏上画面随代际存在与消失。
+ * 出声归属随代际存在与消失。
  */
 class LoadGenerationTest {
 
@@ -18,7 +18,7 @@ class LoadGenerationTest {
 
     private fun readySnapshot(): HandoverSnapshot = HandoverSnapshot(
         kind = LoadKind.First,
-        screen = ScreenHandover(
+        screen = ScreenFrameHandover(
             screenFrame = ScreenFrame.Target,
             originAspectRatio = 16.0 / 9.0,
             holdBlack = false,
