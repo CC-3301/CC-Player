@@ -286,6 +286,18 @@ class LoopbackStreamServerTest {
     }
 
     @Test
+    fun `无对应条目的预置登记打开的句柄直接交给关源线程关闭`() {
+        val missingKey = "smb://nas/media/没有这条.mkv"
+        val prepared = RecordingByteSource(payload)
+        val handoff = server.prepareHandoff(missingKey) { prepared }
+
+        runBlocking { handoff.probe() }
+
+        awaitCondition { prepared.closed }
+        assertTrue("没有条目时打开的句柄也要关掉", prepared.closed)
+    }
+
+    @Test
     fun `服务关闭后预置登记不收下`() {
         server.close()
         val prepared = RecordingByteSource(payload)
