@@ -1,6 +1,7 @@
 package com.cc3301.ccplayer.streaming
 
 import com.cc3301.ccplayer.diagnostics.DiagnosticsLog
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -221,19 +222,21 @@ class LoopbackStreamServerTest {
     @Test
     fun `预置句柄由第一个请求接手，之后复用`() {
         val prepared = RecordingByteSource(payload)
+        val handoff = server.prepareHandoff(key) { prepared }
 
-        val installed = server.installPrepared(key, Any(), prepared)
+        runBlocking { handoff.probe() }
 
-        assertTrue("流已登记，预置登记应该收下", installed.accepted)
-        assertNull(installed.replaced)
         assertArrayEquals("探测留好的句柄交给播放", payload, httpRequest(url).body)
         assertEquals("播放接手预置句柄，不再另建一条", 0, opened)
+        assertArrayEquals("之后复用同一来源", payload, httpRequest(url).body)
+        assertEquals("之后仍不另建一条", 0, opened)
     }
 
     @Test
     fun `归还路径不摘预置句柄`() {
         val prepared = RecordingByteSource(payload)
-        server.installPrepared(key, Any(), prepared)
+        val handoff = server.prepareHandoff(key) { prepared }
+        runBlocking { handoff.probe() }
 
         server.retain(emptySet())
 
@@ -244,20 +247,24 @@ class LoopbackStreamServerTest {
     fun `作废只摘走自己登记的预置句柄`() {
         val first = RecordingByteSource(payload)
         val second = RecordingByteSource(payload)
-        server.installPrepared(key, "first", first)
+        val firstHandoff = server.prepareHandoff(key) { first }
+        runBlocking { firstHandoff.probe() }
+        val secondHandoff = server.prepareHandoff(key) { second }
+        runBlocking { secondHandoff.probe() }
 
-        assertNull("不是它登记的不动", server.takePrepared(key, "other"))
-        val replaced = server.installPrepared(key, "second", second).replaced
+        awaitCondition { first.closed }
+        assertFalse("顶替不关后一次登记的句柄", second.closed)
 
-        assertEquals("顶替掉的旧句柄交给调用方关", first, replaced)
-        assertEquals("摘走自己登记的那条", second, server.takePrepared(key, "second"))
-        assertNull("摘过之后没有第二条", server.takePrepared(key, "second"))
+        firstHandoff.discard()
+        assertArrayEquals("后一次登记的句柄仍交给播放", payload, httpRequest(url).body)
+        assertEquals("播放复用预置句柄，不再另建一条", 0, opened)
     }
 
     @Test
     fun `陈旧标记摘下的预置句柄下一次请求重建`() {
         val prepared = RecordingByteSource(payload)
-        server.installPrepared(key, Any(), prepared)
+        val handoff = server.prepareHandoff(key) { prepared }
+        runBlocking { handoff.probe() }
 
         server.discardSources()
 
@@ -270,7 +277,8 @@ class LoopbackStreamServerTest {
     @Test
     fun `服务关闭时预置句柄一并关闭`() {
         val prepared = RecordingByteSource(payload)
-        server.installPrepared(key, Any(), prepared)
+        val handoff = server.prepareHandoff(key) { prepared }
+        runBlocking { handoff.probe() }
 
         server.close()
 
@@ -278,12 +286,27 @@ class LoopbackStreamServerTest {
     }
 
     @Test
+    fun `无对应条目的预置登记打开的句柄直接交给关源线程关闭`() {
+        val missingKey = "smb://nas/media/没有这条.mkv"
+        val prepared = RecordingByteSource(payload)
+        val handoff = server.prepareHandoff(missingKey) { prepared }
+
+        runBlocking { handoff.probe() }
+
+        awaitCondition { prepared.closed }
+        assertTrue("没有条目时打开的句柄也要关掉", prepared.closed)
+    }
+
+    @Test
     fun `服务关闭后预置登记不收下`() {
         server.close()
+        val prepared = RecordingByteSource(payload)
+        val handoff = server.prepareHandoff(key) { prepared }
 
-        val installed = server.installPrepared(key, Any(), RecordingByteSource(payload))
+        runBlocking { handoff.probe() }
 
-        assertFalse("流已关闭，句柄交回调用方关", installed.accepted)
+        awaitCondition { prepared.closed }
+        assertTrue("流已关闭，句柄交回关源线程关掉", prepared.closed)
     }
 
     @Test

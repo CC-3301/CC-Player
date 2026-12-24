@@ -8,7 +8,7 @@ import org.junit.Test
 
 /**
  * 加载代际的状态机：每种加载路径走自己的迁移、旧代际回调一律丢弃、改目标与重发沿用同一代际、
- * 出声归属与屏上画面随代际存在与消失。
+ * 出声归属随代际存在与消失。
  */
 class LoadGenerationTest {
 
@@ -18,10 +18,13 @@ class LoadGenerationTest {
 
     private fun readySnapshot(): HandoverSnapshot = HandoverSnapshot(
         kind = LoadKind.First,
-        screenFrame = ScreenFrame.Target,
-        originAspectRatio = 16.0 / 9.0,
-        holdBlack = false,
-        quietBlack = false,
+        screen = ScreenFrameHandover(
+            screenFrame = ScreenFrame.Target,
+            originAspectRatio = 16.0 / 9.0,
+            holdBlack = false,
+            quietBlack = false,
+            aspectRatioBeforeHandover = null,
+        ),
         audioOwner = AudioOwner.Target,
     )
 
@@ -36,10 +39,6 @@ class LoadGenerationTest {
         assertEquals(0, generation.targetIndex)
         assertEquals("root/a.mkv", generation.targetUrl)
         assertEquals(AudioOwner.Target, generation.audioOwner)
-        assertEquals(ScreenFrame.None, generation.screenFrame)
-        assertNull(generation.originAspectRatio)
-        assertFalse(generation.holdBlack)
-        assertFalse(generation.quietBlack)
     }
 
     @Test
@@ -55,9 +54,6 @@ class LoadGenerationTest {
         assertFalse(generation.accepts(7, "root/a.mkv"))
         assertTrue(generation.isHandoverPending)
         assertEquals(AudioOwner.Opening, generation.audioOwner)
-        assertEquals(ScreenFrame.None, generation.screenFrame)
-        assertNull(generation.originAspectRatio)
-        assertTrue(generation.quietBlack)
     }
 
     @Test
@@ -75,8 +71,6 @@ class LoadGenerationTest {
         assertEquals("root/b.mkv", generation.targetUrl)
         assertNull(generation.handover)
         assertEquals(AudioOwner.Opening, generation.audioOwner)
-        assertTrue(generation.quietBlack)
-        assertEquals(ScreenFrame.None, generation.screenFrame)
     }
 
     @Test
@@ -142,13 +136,7 @@ class LoadGenerationTest {
     @Test
     fun `改目标沿用同一代际，旧令牌作废`() {
         val generation = generation()
-        generation.beginSwitch(
-            targetIndex = 1,
-            targetUrl = "root/b.mkv",
-            inheritOrigin = false,
-            originAspectRatio = null,
-            quietBlack = false,
-        )
+        generation.beginSwitch(targetIndex = 1, targetUrl = "root/b.mkv")
         generation.beginAttempt(1)
 
         generation.retarget(targetIndex = 2, targetUrl = "root/c.mkv")
@@ -162,64 +150,28 @@ class LoadGenerationTest {
     }
 
     @Test
-    fun `切集沿用原片画面与比例，出声由引擎决定`() {
+    fun `切集建立新代际且出声由引擎决定`() {
         val generation = generation()
 
-        generation.beginSwitch(
-            targetIndex = 1,
-            targetUrl = "root/b.mkv",
-            inheritOrigin = true,
-            originAspectRatio = 16.0 / 9.0,
-            quietBlack = false,
-        )
+        generation.beginSwitch(targetIndex = 1, targetUrl = "root/b.mkv")
 
         assertEquals(LoadKind.Switch, generation.kind)
         assertEquals(LoadPhase.Switching, generation.phase)
-        assertEquals(ScreenFrame.Origin, generation.screenFrame)
-        assertEquals(16.0 / 9.0, generation.originAspectRatio!!, 0.0001)
+        assertEquals(1, generation.targetIndex)
         assertEquals(AudioOwner.None, generation.audioOwner)
-        assertFalse(generation.holdBlack)
-        assertFalse(generation.quietBlack)
     }
 
     @Test
-    fun `后台切集不沿用画面并静默黑屏`() {
+    fun `恢复原片建立恢复代际`() {
         val generation = generation()
 
-        generation.beginSwitch(
-            targetIndex = 1,
-            targetUrl = "root/b.mkv",
-            inheritOrigin = false,
-            originAspectRatio = null,
-            quietBlack = true,
-        )
-
-        assertEquals(ScreenFrame.None, generation.screenFrame)
-        assertNull(generation.originAspectRatio)
-        assertTrue(generation.quietBlack)
-    }
-
-    @Test
-    fun `恢复原片沿用屏上画面与黑底`() {
-        val generation = generation()
-
-        generation.beginRestore(
-            targetIndex = 0,
-            targetUrl = "root/a.mkv",
-            screenFrame = ScreenFrame.Origin,
-            originAspectRatio = 4.0 / 3.0,
-            holdBlack = true,
-        )
+        generation.beginRestore(targetIndex = 0, targetUrl = "root/a.mkv")
 
         assertEquals(LoadKind.Restore, generation.kind)
         assertEquals(LoadPhase.Restoring, generation.phase)
         assertEquals(0, generation.targetIndex)
         assertEquals("root/a.mkv", generation.targetUrl)
-        assertEquals(ScreenFrame.Origin, generation.screenFrame)
-        assertEquals(4.0 / 3.0, generation.originAspectRatio!!, 0.0001)
-        assertTrue(generation.holdBlack)
         assertEquals(AudioOwner.None, generation.audioOwner)
-        assertFalse(generation.quietBlack)
     }
 
     @Test
@@ -277,96 +229,24 @@ class LoadGenerationTest {
     }
 
     @Test
-    fun `开始新一轮加载清掉上一轮的画面与就绪证据`() {
+    fun `开始新一轮加载清掉上一轮的加载与就绪证据`() {
         val generation = generation()
         generation.beginFirst(targetIndex = 0, targetUrl = "root/a.mkv")
         generation.beginAttempt(1)
         generation.noteMediaLoaded(hasVideo = false)
-        generation.showTargetFrame()
         generation.noteResumeSeek(requiredSeekSerial = 2)
-        generation.noteOutputLive(atMillis = 100)
 
         generation.resetReadyForLoad(resumeLookupDone = false)
 
-        assertEquals(ScreenFrame.None, generation.screenFrame)
         assertFalse(generation.mediaLoaded)
         assertFalse(generation.seekPendingForReady)
         assertEquals(0, generation.requiredSeekSerial)
-        assertFalse(generation.outputLive)
         assertFalse(generation.resumeLookupDone)
         assertTrue(generation.hasVideo)
     }
 
     @Test
-    fun `新帧上屏才把画面交给本代际`() {
-        val generation = generation()
-        generation.beginSwitch(
-            targetIndex = 1,
-            targetUrl = "root/b.mkv",
-            inheritOrigin = true,
-            originAspectRatio = 16.0 / 9.0,
-            quietBlack = true,
-        )
-
-        generation.showTargetFrame()
-
-        assertEquals(ScreenFrame.Target, generation.screenFrame)
-        assertFalse(generation.quietBlack)
-    }
-
-    @Test
-    fun `撤帧、挂黑底与静默黑屏都由代际记`() {
-        val generation = generation()
-        generation.beginSwitch(
-            targetIndex = 1,
-            targetUrl = "root/b.mkv",
-            inheritOrigin = true,
-            originAspectRatio = 16.0 / 9.0,
-            quietBlack = false,
-        )
-
-        // 撤帧不改变这次黑屏是否显示提示。
-        generation.dropFrame()
-        assertEquals(ScreenFrame.None, generation.screenFrame)
-        assertNull(generation.originAspectRatio)
-        assertFalse(generation.quietBlack)
-
-        generation.dropFrameQuietly()
-        assertEquals(ScreenFrame.None, generation.screenFrame)
-        assertTrue(generation.quietBlack)
-
-        generation.setQuietBlack(false)
-        assertFalse(generation.quietBlack)
-
-        // 接管信号到了却等不到帧：撤帧并按黑底等原片重新出帧。
-        generation.showTargetFrame()
-        generation.abandonFrame()
-        assertEquals(ScreenFrame.None, generation.screenFrame)
-        assertTrue(generation.holdBlack)
-
-        // 用户操作解除片尾黑底。
-        generation.setHoldBlack(false)
-        assertFalse(generation.holdBlack)
-    }
-
-    @Test
-    fun `接管视频输出由代际记下`() {
-        val generation = generation()
-        generation.beginSwitch(
-            targetIndex = 1,
-            targetUrl = "root/b.mkv",
-            inheritOrigin = false,
-            originAspectRatio = null,
-            quietBlack = true,
-        )
-
-        generation.noteOutputLive(atMillis = 100)
-
-        assertTrue(generation.outputLive)
-    }
-
-    @Test
-    fun `撤销交接恢复交接前的画面与出声`() {
+    fun `撤销交接恢复交接前的出声归属`() {
         val generation = generation()
         generation.beginFirst(targetIndex = 0, targetUrl = "root/a.mkv")
         generation.beginAttempt(7)
@@ -377,10 +257,7 @@ class LoadGenerationTest {
 
         assertEquals(LoadKind.First, generation.kind)
         assertEquals(LoadPhase.None, generation.phase)
-        assertEquals(ScreenFrame.Target, generation.screenFrame)
-        assertEquals(16.0 / 9.0, generation.originAspectRatio!!, 0.0001)
         assertEquals(AudioOwner.Target, generation.audioOwner)
-        assertFalse(generation.quietBlack)
         assertNull(generation.handover)
     }
 
@@ -445,7 +322,7 @@ class LoadGenerationTest {
     @Test
     fun `目标前移保留事件时间线而新的一次加载清空它`() {
         val generation = generation()
-        generation.beginSwitch(0, "root/a.mkv", inheritOrigin = false, originAspectRatio = null, quietBlack = false)
+        generation.beginSwitch(0, "root/a.mkv")
         generation.noteRetarget("b.mkv", atMillis = 10)
         generation.noteSourceDiscarded(discarded = true)
         generation.noteRetryIssued(atMillis = 20)
@@ -469,18 +346,14 @@ class LoadGenerationTest {
 
         generation.noteLoadCompleted(atMillis = 10)
         generation.noteLoadCompleted(atMillis = 20)
-        generation.noteOutputLive(atMillis = 30)
-        generation.noteOutputLive(atMillis = 40)
         generation.noteFirstFrame(atMillis = 50)
         generation.noteFirstFrame(atMillis = 60)
         generation.notePositionAdvanced(atMillis = 70)
         generation.notePositionAdvanced(atMillis = 80)
 
         assertEquals(10L, generation.completedAtMillis)
-        assertEquals(30L, generation.outputLiveAtMillis)
         assertEquals(50L, generation.firstFrameAtMillis)
         assertEquals(70L, generation.positionAdvancedAtMillis)
-        assertTrue(generation.outputLive)
     }
 
     @Test

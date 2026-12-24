@@ -2,7 +2,21 @@ package com.cc3301.ccplayer.ui
 
 import com.cc3301.ccplayer.library.MediaFile
 import com.cc3301.ccplayer.library.testVideo
+import com.cc3301.ccplayer.playback.FakePlaybackEngine
+import com.cc3301.ccplayer.playback.LoopMode
+import com.cc3301.ccplayer.playback.PlaybackController
 import com.cc3301.ccplayer.playback.PlaybackState
+import com.cc3301.ccplayer.playback.TEST_ENTRY_GENERATION
+import com.cc3301.ccplayer.playback.openPlaylistForTest
+import com.cc3301.ccplayer.progress.FakePlaybackProgressRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -132,5 +146,46 @@ class PlayerScreenViewModelTest {
 
         assertFalse(viewModel.playerVisible)
         assertFalse(viewModel.playerPageRetained)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `挂上控制层后会话事实跟随控制层，断开清空且保留显示状态`() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        try {
+            val engine = FakePlaybackEngine()
+            val controller = PlaybackController(
+                engine,
+                FakePlaybackProgressRepository(),
+                CoroutineScope(UnconfinedTestDispatcher(testScheduler)),
+                nowMillis = { testScheduler.currentTime },
+                classifyPlaybackFailure = { null },
+            )
+            controller.setLoopMode(LoopMode.SingleLoop)
+            controller.openPlaylistForTest(TEST_ENTRY_GENERATION, playlist, current)
+
+            val viewModel = PlayerScreenViewModel(nowMillis = { 0L })
+            viewModel.playerVisible = true
+            viewModel.attach(controller)
+
+            // 挂上后当场就能读到控制层事实，不需要等下一帧收集。
+            assertEquals(PlaybackState.Loading, viewModel.playbackState)
+            assertEquals(current, viewModel.currentMedia)
+            assertEquals(playlist, viewModel.content(coverFile = null).playlist)
+            assertEquals(LoopMode.SingleLoop, viewModel.session(PlayerHostMenuFacts()).menu.loopMode)
+
+            engine.reportMediaLoaded()
+            runCurrent()
+            assertEquals(PlaybackState.Playing, viewModel.playbackState)
+            assertTrue(viewModel.session(PlayerHostMenuFacts()).progress.playing)
+
+            viewModel.detach()
+            assertEquals(PlaybackState.Idle, viewModel.playbackState)
+            assertNull(viewModel.currentMedia)
+            assertTrue(viewModel.content(coverFile = null).playlist.isEmpty())
+            assertTrue(viewModel.playerVisible)
+        } finally {
+            Dispatchers.resetMain()
+        }
     }
 }

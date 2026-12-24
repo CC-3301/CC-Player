@@ -62,6 +62,7 @@ import com.cc3301.ccplayer.library.MediaPreviewSource
 import com.cc3301.ccplayer.library.mediaKindOf
 import com.cc3301.ccplayer.network.NetworkStreams
 import com.cc3301.ccplayer.network.SourceProtocol
+import com.cc3301.ccplayer.playback.DecodeMode
 import com.cc3301.ccplayer.playback.OPEN_PLAYER_ACTION
 import com.cc3301.ccplayer.playback.PlaybackService
 import com.cc3301.ccplayer.playback.PlaybackState
@@ -69,8 +70,8 @@ import com.cc3301.ccplayer.playback.SurfaceMountRecovery
 import com.cc3301.ccplayer.playback.SurfaceSession
 import com.cc3301.ccplayer.playback.VideoOutputQueue
 import com.cc3301.ccplayer.settings.OrientationMode
+import com.cc3301.ccplayer.settings.ResumeMode
 import com.cc3301.ccplayer.settings.SettingsRepository
-import com.cc3301.ccplayer.streaming.StaleSourceDiscardPolicy
 import com.cc3301.ccplayer.ui.AppScreen
 import com.cc3301.ccplayer.ui.EntryPhase
 import com.cc3301.ccplayer.ui.FailedEntryExit
@@ -95,7 +96,6 @@ import com.cc3301.ccplayer.ui.PlayerLoadingFacts
 import com.cc3301.ccplayer.ui.PlayerScreen
 import com.cc3301.ccplayer.ui.PlayerScreenAccess
 import com.cc3301.ccplayer.ui.PlayerScreenViewModel
-import com.cc3301.ccplayer.ui.PlayerSessionOrientation
 import com.cc3301.ccplayer.ui.ScreenOrientation
 import com.cc3301.ccplayer.ui.SettingsScreen
 import com.cc3301.ccplayer.ui.SettingsViewModel
@@ -107,7 +107,6 @@ import com.cc3301.ccplayer.ui.mediaFailureText
 import com.cc3301.ccplayer.ui.notificationOpenAction
 import com.cc3301.ccplayer.ui.playerBackAction
 import com.cc3301.ccplayer.ui.playerTopBarBackEndsPlayback
-import com.cc3301.ccplayer.ui.screenOrientationMode
 import com.cc3301.ccplayer.ui.theme.CcPlayerTheme
 import kotlin.concurrent.thread
 import kotlinx.coroutines.CancellationException
@@ -176,7 +175,6 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     private var playback: PlaybackService.LocalBinder? = null
-    private var bound = false
 
     /** 画面载体：屏上没有可显示画面时用它作废纹理里已收到的帧。 */
     private var videoView: MpvTextureView? = null
@@ -214,19 +212,47 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
         )
     }
 
-    private var settingsCollection: Job? = null
     private var streams: NetworkStreams? = null
 
-    /** 退到后台丢弃字节源的判定：加载期间记待丢弃，加载结束或回前台前补做。 */
-    private val staleSourceDiscardPolicy = StaleSourceDiscardPolicy()
+    /** 播放页宿主接线：沉浸、日志、常亮、丢弃、帧作废、方向与失败规则都在 module 内。 */
+    private val hostEffects: PlayerHostEffects by lazy {
+        PlayerHostEffects(
+            platform = object : PlayerHostPlatform {
+                override val requestedOrientation: Int
+                    get() = this@MainActivity.requestedOrientation
 
-    /** 屏幕常亮标志：仅前台且播放或加载时打开，其余时候释放。 */
-    private val screenOn = ScreenOnFlag { keepOn ->
-        if (keepOn) {
-            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        } else {
-            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        }
+                override fun setRequestedOrientation(orientation: Int) {
+                    this@MainActivity.requestedOrientation = orientation
+                }
+
+                override fun setKeepScreenOn(keepOn: Boolean) {
+                    if (keepOn) {
+                        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    } else {
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    }
+                }
+
+                override fun setImmersive(immersive: Boolean) = applyImmersive(immersive)
+
+                override fun log(message: String) = diagnostics.log { message }
+
+                override fun discardStaleSources(): Boolean = discardByteSources()
+
+                override fun discardCarrierFrame() {
+                    videoView?.discardFrame()
+                }
+
+                override fun hideUntilNextFrame() {
+                    videoView?.hideUntilNextFrame()
+                }
+
+                override fun showPlaybackFailed() = showPlaybackFailure()
+
+                override fun closePlayer() = this@MainActivity.closePlayer()
+            },
+            handover = playerScreen.handover,
+        )
     }
 
     /** 播放页是否显示：状态在播放页 ViewModel，界面重建后仍停在播放页。 */
@@ -245,12 +271,6 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
 
     /** 「APP 内后台播放」当前取值：离开播放页时决定是否停止播放。 */
     private var inAppBackgroundPlayback = SettingsRepository.DEFAULT_IN_APP_BACKGROUND_PLAYBACK
-
-    /** 本次播放的转屏结果与会话比例；为空时按设置判定，退出播放页即清除转屏结果。 */
-    private val sessionOrientation = PlayerSessionOrientation()
-
-    /** 点开的条目是否没有视频方向；加载开始前方向判定用它，加载开始后以视频轨结果为准。 */
-    private var entryHasNoVideo = false
 
     /** 上一次记录过的屏幕方向；方向真正变化时据此写一条诊断日志。 */
     private var lastScreenOrientation = ScreenOrientation.Portrait
@@ -282,33 +302,105 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
     /** 是否已经进过前台：第一次进入不改代号，避免刚建界面就多抽一轮。 */
     private var foregroundSeen = false
 
-    private val connection = object : ServiceConnection {
+    private val connection: ServiceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, service: IBinder) {
             val binder = service as PlaybackService.LocalBinder
             playback = binder
-            // 字节源由界面侧持有：切集重试前的丢弃与此刻仍需保留的媒体位置都由这里注入。
-            binder.controller.attachNetworkSources(
-                discardByteSources = ::discardByteSourcesForSwitch,
-                retain = { locations -> streams?.retain(locations) },
-            )
-            // 播放页事实由播放页 ViewModel 收集；界面只把设置变化写回控制层。
-            playerScreen.attach(binder.controller)
-            settingsCollection = lifecycleScope.launch {
-                launch { settings.autoPlayNext.collect { binder.controller.setAutoPlayNext(it) } }
-                launch { settings.resumeMode.collect { binder.controller.setResumeMode(it) } }
-                launch { settings.decodeMode.collect { binder.controller.setDecodeMode(it) } }
-            }
-            surfaceSession.onEngineAvailable()
-            // 新控制器默认认为 Surface 可用；连上后同步一次挂载恢复的真实事实。
-            binder.controller.setRenderSurfaceAvailable(surfaceRecovery.available)
-            binder.setAppInForeground(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
-            attemptOpenHandover()
+            playbackWiring.onConnected(binder.asConnectedPlayback())
         }
 
         override fun onServiceDisconnected(name: ComponentName) {
             playback = null
-            playerScreen.detach()
-            surfaceRecovery.reset()
+            playbackWiring.onDisconnected()
+        }
+    }
+
+    /** 服务连接接线：绑定状态、字节源出口注入与设置下发、断开与退服务时的拆除。 */
+    private val playbackWiring: PlaybackServiceConnection by lazy {
+        PlaybackServiceConnection(
+            host = object : PlaybackServiceHost {
+                override val foreground: Boolean
+                    get() = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+                override val surfaceAvailable: Boolean
+                    get() = surfaceRecovery.available
+
+                override fun startService() {
+                    ContextCompat.startForegroundService(
+                        this@MainActivity,
+                        Intent(this@MainActivity, PlaybackService::class.java),
+                    )
+                }
+
+                override fun bindService() {
+                    this@MainActivity.bindService(
+                        Intent(this@MainActivity, PlaybackService::class.java),
+                        connection,
+                        BIND_AUTO_CREATE,
+                    )
+                }
+
+                override fun unbindService() {
+                    this@MainActivity.unbindService(connection)
+                }
+
+                override fun stopService() {
+                    this@MainActivity.stopService(Intent(this@MainActivity, PlaybackService::class.java))
+                }
+
+                override fun attachPlayerScreen() {
+                    playback?.let { playerScreen.attach(it.controller) }
+                }
+
+                override fun detachPlayerScreen() {
+                    playerScreen.detach()
+                }
+
+                override fun clearPlaybackReference() {
+                    playback = null
+                }
+
+                override fun onEngineAvailable() {
+                    surfaceSession.onEngineAvailable()
+                }
+
+                override fun resetSurfaceRecovery() {
+                    surfaceRecovery.reset()
+                }
+
+                override fun attemptOpenHandover() {
+                    this@MainActivity.attemptOpenHandover()
+                }
+            },
+            scope = lifecycleScope,
+            settings = PlaybackSettingsFlows(
+                autoPlayNext = settings.autoPlayNext,
+                resumeMode = settings.resumeMode,
+                decodeMode = settings.decodeMode,
+            ),
+            discardByteSources = ::discardByteSourcesForSwitch,
+            retainSources = { locations -> streams?.retain(locations) },
+        )
+    }
+
+    /** 一次服务连接拿到的 LocalBinder 适配成接线 module 的控制器出口。 */
+    private fun PlaybackService.LocalBinder.asConnectedPlayback(): ConnectedPlayback {
+        val binder = this
+        return object : ConnectedPlayback {
+            override fun attachNetworkSources(
+                discardByteSources: suspend () -> Boolean,
+                retain: (Set<String>) -> Unit,
+            ) = binder.controller.attachNetworkSources(discardByteSources, retain)
+
+            override fun setAutoPlayNext(enabled: Boolean) = binder.controller.setAutoPlayNext(enabled)
+
+            override fun setResumeMode(mode: ResumeMode) = binder.controller.setResumeMode(mode)
+
+            override fun setDecodeMode(mode: DecodeMode) = binder.controller.setDecodeMode(mode)
+
+            override fun setRenderSurfaceAvailable(available: Boolean) =
+                binder.controller.setRenderSurfaceAvailable(available)
+
+            override fun setAppInForeground(foreground: Boolean) = binder.setAppInForeground(foreground)
         }
     }
 
@@ -322,7 +414,7 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
         }
         // 配置变更重建：显示状态由播放页 ViewModel 保住，这里把同一个播放服务接回来；
         // Surface 先于绑定到达时由 Surface 会话补挂，不另设等待。
-        if (playerVisible || playerPageRetained) bindPlaybackService()
+        if (playerVisible || playerPageRetained) playbackWiring.bind()
         // 深色界面统一用浅色系统栏图标。
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -343,78 +435,40 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
                 val orientationMode by settings.orientationMode.collectAsState(
                     initial = SettingsRepository.DEFAULT_ORIENTATION_MODE,
                 )
-                LaunchedEffect(playerVisible) { applyImmersive(playerVisible) }
-                LaunchedEffect(navState.screen, navState.sourcesProtocol, playerVisible, coldStartPending) {
-                    // 恢复判定完成前界面还没渲染，不产生导航日志。
-                    if (coldStartPending) return@LaunchedEffect
-                    diagnostics.log {
-                        if (playerVisible) {
-                            "导航: 播放页"
-                        } else if (navState.screen == AppScreen.Sources) {
-                            "导航: ${navState.screen.name} ${navState.sourcesProtocol.name}"
-                        } else {
-                            "导航: ${navState.screen.name}"
-                        }
-                    }
-                }
-                // 播放状态结论来自播放页 ViewModel：常亮与退后台丢弃按它收尾。
-                LaunchedEffect(playerScreen.playbackState) {
-                    updateKeepScreenOn()
-                    if (playerScreen.playbackState != PlaybackState.Loading) {
-                        staleSourceDiscardPolicy.onLoadingFinished(
-                            inBackground = !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED),
-                            discard = ::discardByteSources,
-                        )
-                    }
-                }
-                // 屏上那一帧的比例；有效就更新，离页或新会话时由会话对象作废。
-                LaunchedEffect(playerScreen.picturePlacement) {
-                    sessionOrientation.onVideoAspectRatio(playerScreen.picturePlacement.aspectRatio)
-                }
-                // 屏上没有可显示画面或播放核心重设了视口：载体作废已有帧，等下一帧才可能重新成立「画面已就位」。
-                LaunchedEffect(playerScreen.frameDiscards) {
-                    videoView?.discardFrame()
-                }
-                // 播放核心重设视口：旧几何那一帧先藏起来，等下一帧真正上屏再显示。
-                LaunchedEffect(playerScreen.viewportGeometrySets) {
-                    videoView?.hideUntilNextFrame()
+                // 播放页宿主接线：把事实交给 module，由它按变化触发平台副作用（见 PlayerHostEffects）。
+                val hostFacts = PlayerHostFacts(
+                    playerVisible = playerVisible,
+                    playbackState = playerScreen.playbackState,
+                    picturePlacement = playerScreen.picturePlacement,
+                    frameDiscards = playerScreen.frameDiscards,
+                    viewportGeometrySets = playerScreen.viewportGeometrySets,
+                    orientationMode = orientationMode,
+                    videoAspectRatio = hostEffects.orientation.videoAspectRatio,
+                    rotationOverride = hostEffects.orientation.override,
+                    currentMedia = playerScreen.currentMedia,
+                    targetHasVideo = playerScreen.targetHasVideo,
+                    navigation = PlayerHostNavigation(
+                        screen = navState.screen,
+                        sourcesProtocol = navState.sourcesProtocol,
+                        coldStartPending = coldStartPending,
+                    ),
+                )
+                LaunchedEffect(hostFacts) {
+                    hostEffects.sync(
+                        hostFacts,
+                        foreground = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED),
+                    )
                 }
                 // 加载失败：提示并按入口代际决定要不要退回浏览页。
                 LaunchedEffect(Unit) {
-                    playerScreen.failures.collect { failure ->
-                        // 引擎加载失败不提供具体原因，只能提示“播放失败”；来源探测失败另走具体原因。
-                        Toast.makeText(
-                            this@MainActivity,
-                            getString(R.string.player_playback_failed),
-                            Toast.LENGTH_SHORT,
-                        ).show()
-                        // 只认本次入口的首次加载失败：旧会话迟到的失败与后续播放失败都不关播放页。
-                        if (playerScreen.handover.consumeInitialFailure(failure.generation, failure.firstLoad)) {
-                            closePlayer()
-                        }
-                    }
-                }
-                // 播放页方向交给系统的传感器旋转模式：进页、改设置、点转屏、画面比例变化与离页时下发。
-                // 比例跟着会话走：新会话作废，回到同一会话沿用，切集期间按目标自己的比例。
-                LaunchedEffect(
-                    playerVisible,
-                    orientationMode,
-                    sessionOrientation.videoAspectRatio,
-                    sessionOrientation.override,
-                    // 进页时播放列表还没落地；媒介身份与视频轨变化后要重算一次「有无视频方向」。
-                    playerScreen.currentMedia?.location,
-                    playerScreen.targetHasVideo,
-                ) {
-                    // 不在播放页时传空：方向交回系统。
-                    dispatchPlayerOrientation(if (playerVisible) orientationMode else null)
+                    playerScreen.failures.collect { failure -> hostEffects.onPlaybackFailure(failure) }
                 }
                 val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
                     if (uri != null) addRoot(uri)
                 }
 
-                // 播放页封面只给纯音频目标：直接读列表共用的封面缓存，不在这里另做解码。
+                // 播放页封面只给播放页里可见的纯音频目标：规则在 module，缓存读取与状态留在组合里。
                 val currentMedia = playerScreen.currentMedia
-                val audioTarget = currentMedia?.let { mediaKindOf(it.name) == MediaKind.Audio } == true
                 // 同一个目标进出播放页时不清空，避免封面闪一帧占位；只有换目标才清。
                 var producedCoverLocation by remember { mutableStateOf<String?>(null) }
                 val playerCover by produceState<File?>(
@@ -424,13 +478,13 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
                     currentMedia?.lastModified,
                     playerVisible,
                 ) {
-                    val target = currentMedia?.takeIf { playerVisible && audioTarget }
-                    if (target != null && target.location != producedCoverLocation) {
-                        // 目标变了才清空，避免音频切音频短暂留着上一张封面。
+                    val target = playerCoverTarget(currentMedia, playerVisible, producedCoverLocation)
+                        ?: return@produceState
+                    if (target.clearPrevious) {
                         value = null
-                        producedCoverLocation = target.location
+                        producedCoverLocation = target.media.location
                     }
-                    if (target != null) value = mediaPreview.cachedImage(target)
+                    value = mediaPreview.cachedImage(target.media)
                 }
 
                 // 浏览界面：离开播放页继续播放时，播放页视图常驻在它下面，只隐藏、不销毁。
@@ -534,7 +588,7 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
                                         } else {
                                             val entryIsVideo = mediaKindOf(entry.name) == MediaKind.Video
                                             // 加载开始前列表与视频轨还是上一段会话的结论：首帧方向按点开的条目算。
-                                            entryHasNoVideo = !entryIsVideo
+                                            hostEffects.onEntryChosen(entryIsVideo)
                                             playbackEntryOpener.open(
                                                 entry = entry,
                                                 entries = libraryState.entries,
@@ -578,7 +632,7 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
                         val playerSession = playerScreen.session(
                             host = PlayerHostMenuFacts(
                                 orientationMode = orientationMode,
-                                orientationOverride = sessionOrientation.override,
+                                orientationOverride = hostEffects.orientation.override,
                                 screenOrientation = screenOrientation,
                                 autoPlayNext = autoPlayNext,
                             ),
@@ -665,7 +719,7 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
 
     /** 方向设置：清掉本次转屏结果并写回设置。 */
     private fun selectOrientationMode(mode: OrientationMode) {
-        sessionOrientation.clearOverride()
+        hostEffects.clearOrientationOverride()
         lifecycleScope.launch { settings.setOrientationMode(mode) }
     }
 
@@ -675,7 +729,7 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
 
     /** 转屏：只影响本次播放，不改设置。 */
     private fun toggleRotation() {
-        sessionOrientation.toggle(currentScreenOrientation())
+        hostEffects.toggleRotation(currentScreenOrientation())
     }
 
     /** 汇总轮转日志为一个纯文本文件，交给系统分享面板。 */
@@ -745,17 +799,17 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
         if (newSession) {
             // 新的打开开始时先收掉上一次的接手兜底 ticker；等待接手由打开交接重新起算。
             stopEntryHandoverTimer()
-            sessionOrientation.beginPlayback()
+            hostEffects.beginPlayback()
             // 打开另一个目标：旧片立即停止出声、屏上旧画面撤掉，方向与比例按新目标判定。
             playback?.controller?.beginOpenHandover()
         } else {
-            sessionOrientation.clearOverride()
+            hostEffects.clearOrientationOverride()
         }
         playerVisible = true
         playback?.let { playerScreen.attach(it.controller) }
         updateKeepScreenOn()
         requestNotificationPermission()
-        startAndBindPlaybackService()
+        playbackWiring.startAndBind()
     }
 
     /** 起播前连不上时用提示条告知。 */
@@ -775,7 +829,7 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
     /** 准备完成：加载即将开始，起表等接手，并在播放服务与画面就绪时立刻尝试一次。 */
     private fun onOpeningPrepared() {
         // 加载开始：目标的视频轨以加载结果为准，不再用点开时的扩展名事实。
-        entryHasNoVideo = false
+        hostEffects.onOpeningPrepared()
         startEntryHandoverTimer()
         attemptOpenHandover()
     }
@@ -789,7 +843,7 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
     ): Boolean {
         val accepted = playback?.controller?.openPlaylist(files, current, generation, directoryEntries) == true
         // 播放可能在退后台之后才真正开始，开播后重新上报一次当前前后台。
-        if (accepted) playback?.setAppInForeground(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+        if (accepted) playbackWiring.setAppInForeground(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
         return accepted
     }
 
@@ -859,7 +913,7 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
         val binder = playback
         // 窗口不可见不拆挂：Surface 由应用进程持有，视频输出与窗口句柄都保持原样。
         if (binder != null && surfaceSession.hasSurface) diagnostics.log("窗口不可见但 Surface 存活，未重建视频输出")
-        binder?.setAppInForeground(false)
+        playbackWiring.setAppInForeground(false)
         // 退后台立即释放常亮，不等播放状态回调。
         updateKeepScreenOn()
         // 退后台时手势不会再收尾：落定预览并恢复声音，后台播放开着也一样。
@@ -867,15 +921,10 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
         // 后台且（后台播放关闭或已暂停）时才丢，地址不变，只打陈旧标记；
         // 加载中不能丢：当前响应正踩在这些源上，先记待丢弃，加载结束或回前台前补做。
         if (binder != null) {
-            val state = binder.controller.state.value
-            if (staleSourceDiscardPolicy.onLeftForeground(
-                    backgroundPlaybackOff = binder.blocksBackgroundPlayback,
-                    paused = state == PlaybackState.Paused,
-                    loading = state == PlaybackState.Loading,
-                )
-            ) {
-                discardByteSources()
-            }
+            hostEffects.onLeftForeground(
+                backgroundPlaybackOff = binder.blocksBackgroundPlayback,
+                state = binder.controller.state.value,
+            )
         }
     }
 
@@ -897,10 +946,10 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
     override fun onStart() {
         super.onStart()
         diagnostics.log("应用进入前台")
-        playback?.setAppInForeground(true)
+        playbackWiring.setAppInForeground(true)
         updateKeepScreenOn()
         // 退后台时因加载中没丢成的字节源，回前台先补做、再让播放核心发起请求。
-        staleSourceDiscardPolicy.onReturnedToForeground(discard = ::discardByteSources)
+        hostEffects.onReturnedToForeground()
         // 回前台让浏览页重新订阅可见项：封面重试用尽（含 SMB 会话作废）的条目重新给一轮。
         if (foregroundSeen) libraryPreviewTick++
         foregroundSeen = true
@@ -911,7 +960,7 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
 
     /** 仅前台且播放页在场、播放或加载时保持屏幕常亮；暂停、片尾、离开播放页与退后台立即释放。 */
     private fun updateKeepScreenOn(state: PlaybackState = playerScreen.playbackState) {
-        screenOn.update(
+        hostEffects.updateKeepScreenOn(
             foreground = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED),
             playerVisible = playerVisible,
             state = state,
@@ -1062,7 +1111,7 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
         restoreBrowserSystemUi()
         updateKeepScreenOn()
         releaseNetworkStreams()
-        stopPlaybackService()
+        playbackWiring.stop()
     }
 
     /**
@@ -1087,55 +1136,15 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
         }
     }
 
-    /** 进播放页：拉起播放服务并绑定；挂载、可渲染事实与前后台同步都在 [connection] 的回调里。 */
-    private fun startAndBindPlaybackService() {
-        if (bound) return
-        val intent = Intent(this, PlaybackService::class.java)
-        ContextCompat.startForegroundService(this, intent)
-        bindService(intent, connection, BIND_AUTO_CREATE)
-        bound = true
-    }
-
-    /** 配置变更重建接回：服务还在跑，只绑定，不重新拉起。 */
-    private fun bindPlaybackService() {
-        if (bound) return
-        bindService(Intent(this, PlaybackService::class.java), connection, BIND_AUTO_CREATE)
-        bound = true
-    }
-
-    /** 只解绑界面连接：服务与播放核心留着，等新界面接回；配置变更重建走这一条。 */
-    private fun unbindPlaybackService() {
-        if (!bound) return
-        unbindService(connection)
-        bound = false
-    }
-
-    private fun stopPlaybackService() {
-        // 控制层可能比界面活得久：先摘下字节源出口，别把已销毁的界面留在服务里。
-        playback?.controller?.attachNetworkSources(discardByteSources = { false }, retain = { })
-        settingsCollection?.cancel()
-        settingsCollection = null
-        playerScreen.detach()
-        playback = null
-        // 引擎已经不在：挂载记录随之作废，重新连上时按现有 Surface 补挂。
-        surfaceRecovery.reset()
-        if (bound) {
-            unbindPlaybackService()
-            stopService(Intent(this, PlaybackService::class.java))
-        }
-    }
-
     /**
      * 退出播放页：恢复系统栏与方向，保证它们在页面切换前到位。
      *
      * 覆盖清零、比例保留到下一次回到同一会话；上一段会话的视频轨结论作废，避免新会话首帧被它带偏。
-     * 方向由 [dispatchPlayerOrientation] 按非播放状态下发，重复调用无副作用。
+     * 方向由 [PlayerHostEffects.restoreBrowserChrome] 交回系统，重复调用无副作用。
      */
     private fun restoreBrowserSystemUi() {
-        applyImmersive(false)
-        sessionOrientation.clearOverride()
-        // 不在播放页：模式传空，方向交回系统；比例留到下一次回到同一会话。
-        dispatchPlayerOrientation(null)
+        // 不在播放页：系统栏与方向交回系统；比例留到下一次回到同一会话。
+        hostEffects.restoreBrowserChrome()
     }
 
     /** 当前屏幕的四向方向，供转屏按钮从现状切换与方向日志判定。 */
@@ -1151,37 +1160,6 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
     private fun displayRotation(): Int =
         getSystemService(DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY)?.rotation
             ?: Surface.ROTATION_0
-
-    /**
-     * 下发方向；这是 `requestedOrientation` 唯一的写入点。
-     *
-     * [mode] 为空表示不在播放页，方向交回系统；跟随视频比例未知时锁住当前方向。
-     * 与当前请求相同时不写，避免多余的方向变化。
-     */
-    private fun dispatchPlayerOrientation(mode: OrientationMode?) {
-        val audioOnly = entryHasNoVideo || currentTargetHasNoVideo()
-        val target = screenOrientationMode(
-            mode = mode,
-            videoAspectRatio = sessionOrientation.videoAspectRatio,
-            rotationOverride = sessionOrientation.override,
-            audioOnly = audioOnly,
-        )
-        diagnostics.log {
-            "方向判定: 模式=$mode 比例=${sessionOrientation.videoAspectRatio} " +
-                "覆盖=${sessionOrientation.override} 无视频=$audioOnly 目标=$target 当前=$requestedOrientation"
-        }
-        if (target == requestedOrientation) return
-        requestedOrientation = target
-    }
-
-    /**
-     * 当前集有没有视频方向：扩展名是音频，或容器里没有视频轨。
-     *
-     * 没有视频方向的条目按屏幕方向档处理，不进入方向等待。列表未就绪时按有视频算。
-     */
-    private fun currentTargetHasNoVideo(): Boolean =
-        playerScreen.currentMedia?.let { mediaKindOf(it.name) == MediaKind.Audio } == true ||
-            !playerScreen.targetHasVideo
 
     /**
      * 每次方向真正切换都写一条日志。
@@ -1252,10 +1230,10 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
         if (isChangingConfigurations) {
             // 准备中的打开没有可接回的运行体：准备协程随旧界面取消，这里按撤回退出播放页。
             if (playerScreen.handover.phase == EntryPhase.Preparing) leaveAfterFailedEntry()
-            unbindPlaybackService()
+            playbackWiring.unbind()
         } else {
             releaseNetworkStreams()
-            stopPlaybackService()
+            playbackWiring.stop()
         }
         super.onDestroy()
     }
