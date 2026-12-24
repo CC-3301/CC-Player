@@ -22,9 +22,12 @@ class PlayerHostEffectsTest {
     private val handover = OpeningHandover(nowMillis = { 0L })
     private val effects = PlayerHostEffects(platform = platform, handover = handover)
 
+    private fun sync(facts: PlayerHostFacts, foreground: Boolean = true) {
+        effects.sync(facts, foreground = foreground)
+    }
+
     private fun facts(
         playerVisible: Boolean = false,
-        foreground: Boolean = true,
         playbackState: PlaybackState = PlaybackState.Idle,
         picturePlacement: PicturePlacement = PicturePlacement(),
         frameDiscards: Long = 0L,
@@ -37,7 +40,6 @@ class PlayerHostEffectsTest {
         coldStartPending: Boolean = false,
     ) = PlayerHostFacts(
         playerVisible = playerVisible,
-        foreground = foreground,
         playbackState = playbackState,
         picturePlacement = picturePlacement,
         frameDiscards = frameDiscards,
@@ -52,7 +54,7 @@ class PlayerHostEffectsTest {
 
     @Test
     fun `首次同步执行各副作用一次`() {
-        effects.sync(facts())
+        sync(facts())
 
         assertEquals(1, platform.count("immersive=false"))
         assertEquals(1, platform.count("log:导航: Home"))
@@ -63,20 +65,20 @@ class PlayerHostEffectsTest {
     @Test
     fun `事实未变时不重复下发`() {
         val current = facts()
-        effects.sync(current)
+        sync(current)
         val callsBefore = platform.calls.toList()
 
-        effects.sync(current)
+        sync(current)
 
         assertEquals(callsBefore, platform.calls)
     }
 
     @Test
     fun `进入播放页触发沉浸与导航日志并重算方向`() {
-        effects.sync(facts())
+        sync(facts())
         platform.calls.clear()
 
-        effects.sync(facts(playerVisible = true, orientationMode = OrientationMode.Portrait))
+        sync(facts(playerVisible = true, orientationMode = OrientationMode.Portrait))
 
         assertTrue(platform.calls.contains("immersive=true"))
         assertTrue(platform.calls.contains("log:导航: 播放页"))
@@ -86,19 +88,19 @@ class PlayerHostEffectsTest {
 
     @Test
     fun `冷启动判定未完成时不写导航日志`() {
-        effects.sync(facts(coldStartPending = true))
+        sync(facts(coldStartPending = true))
         assertFalse(platform.calls.any { it.startsWith("log:导航:") })
 
-        effects.sync(facts(coldStartPending = false))
+        sync(facts(coldStartPending = false))
         assertTrue(platform.calls.contains("log:导航: Home"))
     }
 
     @Test
     fun `播放状态切换时更新常亮`() {
-        effects.sync(facts(playerVisible = true, playbackState = PlaybackState.Idle))
+        sync(facts(playerVisible = true, playbackState = PlaybackState.Idle))
         platform.calls.clear()
 
-        effects.sync(facts(playerVisible = true, playbackState = PlaybackState.Playing))
+        sync(facts(playerVisible = true, playbackState = PlaybackState.Playing))
 
         assertEquals(listOf("keepOn=true"), platform.calls)
     }
@@ -122,28 +124,26 @@ class PlayerHostEffectsTest {
 
     @Test
     fun `加载结束且在后台时补做待丢弃`() {
-        effects.sync(facts(foreground = false, playbackState = PlaybackState.Loading))
+        sync(facts(playbackState = PlaybackState.Loading), foreground = false)
         effects.onLeftForeground(backgroundPlaybackOff = true, state = PlaybackState.Loading)
         platform.calls.clear()
 
-        effects.sync(facts(foreground = false, playbackState = PlaybackState.Paused))
+        sync(facts(playbackState = PlaybackState.Paused), foreground = false)
 
         assertEquals(1, platform.count("discardStaleSources"))
     }
 
     @Test
-    fun `进入后台时补一次常亮更新`() {
-        effects.sync(facts(foreground = true, playerVisible = true, playbackState = PlaybackState.Playing))
-        platform.calls.clear()
+    fun `前台状态交由调用方触发常亮更新`() {
+        effects.updateKeepScreenOn(foreground = true, playerVisible = true, state = PlaybackState.Playing)
+        effects.updateKeepScreenOn(foreground = false, playerVisible = true, state = PlaybackState.Playing)
 
-        effects.sync(facts(foreground = false, playerVisible = true, playbackState = PlaybackState.Playing))
-
-        assertEquals(listOf("keepOn=false"), platform.calls)
+        assertEquals(listOf("keepOn=true", "keepOn=false"), platform.calls)
     }
 
     @Test
     fun `画面比例变化记入会话比例并重算方向`() {
-        effects.sync(facts(playerVisible = true, picturePlacement = PicturePlacement(aspectRatio = 16.0 / 9.0)))
+        sync(facts(playerVisible = true, picturePlacement = PicturePlacement(aspectRatio = 16.0 / 9.0)))
 
         assertEquals(16.0 / 9.0, effects.orientation.videoAspectRatio)
         assertTrue(platform.calls.any { it.startsWith("log:方向判定: 模式=FollowVideo") })
@@ -167,7 +167,7 @@ class PlayerHostEffectsTest {
 
     @Test
     fun `转屏覆盖与离开播放页恢复系统栏和方向`() {
-        effects.sync(facts(playerVisible = true, picturePlacement = PicturePlacement(aspectRatio = 16.0 / 9.0)))
+        sync(facts(playerVisible = true, picturePlacement = PicturePlacement(aspectRatio = 16.0 / 9.0)))
         effects.toggleRotation(ScreenOrientation.Portrait)
         assertEquals(ScreenOrientation.Landscape, effects.orientation.override)
 
@@ -181,7 +181,7 @@ class PlayerHostEffectsTest {
 
     @Test
     fun `新会话开始时清掉转屏结果与比例`() {
-        effects.sync(facts(playerVisible = true, picturePlacement = PicturePlacement(aspectRatio = 16.0 / 9.0)))
+        sync(facts(playerVisible = true, picturePlacement = PicturePlacement(aspectRatio = 16.0 / 9.0)))
         effects.toggleRotation(ScreenOrientation.Portrait)
 
         effects.beginPlayback()
@@ -193,12 +193,12 @@ class PlayerHostEffectsTest {
     @Test
     fun `条目类型与加载开始影响方向判定的无视频事实`() {
         effects.onEntryChosen(entryIsVideo = false)
-        effects.sync(facts(playerVisible = true, orientationMode = OrientationMode.FollowVideo))
+        sync(facts(playerVisible = true, orientationMode = OrientationMode.FollowVideo))
         assertTrue(platform.calls.any { it.contains("无视频=true") })
 
         platform.calls.clear()
         effects.onOpeningPrepared()
-        effects.sync(facts(playerVisible = true, orientationMode = OrientationMode.Portrait))
+        sync(facts(playerVisible = true, orientationMode = OrientationMode.Portrait))
         assertTrue(platform.calls.any { it.contains("无视频=false") })
     }
 
