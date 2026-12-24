@@ -8,12 +8,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 画面呈现 module：屏上画面、黑底闸、摆放结论与载体帧判定的直接单测。
- * 加载代际迁移由 PlaybackController 编排，这里只验证画面呈现自己的状态迁移。
+ * 画面帧状态 module：屏上画面、黑底闸、摆放结论与载体帧判定的直接单测。
+ * 加载代际迁移由 PlaybackController 编排，这里只验证画面帧状态自己的状态迁移。
  */
-class ScreenPresentationTest {
+class ScreenFrameStateTest {
 
-    private fun screen(): ScreenPresentation = ScreenPresentation()
+    private fun screen(): ScreenFrameState = ScreenFrameState()
 
     @Test
     fun `首次打开从黑屏开始且黑屏显示提示`() {
@@ -98,7 +98,7 @@ class ScreenPresentationTest {
     }
 
     @Test
-    fun `新帧上屏才把画面交给本代际`() {
+    fun `新帧上屏才把画面换成目标帧`() {
         val screen = screen()
         screen.beginSwitch(inheritOrigin = true, originAspectRatio = 16.0 / 9.0, quietBlack = true)
         screen.settle(targetAspectRatio = 4.0 / 3.0, targetHasVideo = true)
@@ -115,7 +115,7 @@ class ScreenPresentationTest {
     }
 
     @Test
-    fun `撤帧、挂黑底与静默黑屏都由画面呈现记`() {
+    fun `撤帧、挂黑底与静默黑屏都由画面帧状态记`() {
         val screen = screen()
         screen.beginSwitch(inheritOrigin = true, originAspectRatio = 16.0 / 9.0, quietBlack = false)
         screen.settle(targetAspectRatio = 16.0 / 9.0, targetHasVideo = true)

@@ -138,8 +138,8 @@ class PlaybackController(
     private val _buffering = MutableStateFlow(false)
     val buffering: StateFlow<Boolean> = _buffering.asStateFlow()
 
-    /** 画面呈现 module：屏上停着哪一帧、铺不铺黑与载体帧判定都由它持有；这里只转发结论。 */
-    private val screen = ScreenPresentation()
+    /** 画面帧状态 module：屏上停着哪一帧、铺不铺黑与载体帧判定都由它持有；这里只转发结论。 */
+    private val screen = ScreenFrameState()
 
     /**
      * 画面摆放结论：屏幕上该显示什么、视图矩形与是否铺黑都只在这里产出，界面只读。
@@ -161,10 +161,11 @@ class PlaybackController(
     val viewportGeometrySets: StateFlow<Long> = screen.viewportGeometrySets
 
     /**
-     * 当前加载代际：目标、令牌、出声归属、屏上画面与就绪证据都只由它持有。
+     * 当前加载代际：目标、令牌、出声归属与就绪证据由它持有。
      *
      * 每次新的加载意图（首次、打开、切集、恢复）建立一个代际；改目标与重发沿用同一代际，
-     * 只更新代际内部的目标与次数。代际被替换或作废时，它持有的画面、静音与令牌一起失效。
+     * 只更新代际内部的目标与次数。代际被替换或作废时，它持有的静音与令牌一起失效；
+     * 屏上画面与黑底由 [ScreenFrameState] 持有，迁移时由控制层同时通知两处。
      */
     private var generation: LoadGeneration? = null
 
@@ -174,8 +175,8 @@ class PlaybackController(
     /** 已下发给引擎的静音状态；只在推导结果变化时写一次。 */
     private var audioMuted = false
 
-    // 以下属性是当前代际或画面呈现的投影：代际为 null 时读默认值。
-    // 代际与画面事实只由各自的迁移方法修改，控制层只读，不在这里逐字段组装。
+    // 以下属性是当前代际或画面帧状态的投影：代际为 null 时读默认值。
+    // 代际与画面帧状态只由各自的迁移方法修改，控制层只读，不在这里逐字段组装。
 
     /** 屏幕上停着的是哪一帧；撤旧帧与比例切换都只认它。 */
     private val screenFrame: ScreenFrame
@@ -800,7 +801,7 @@ class PlaybackController(
 
     /**
      * 画面载体产出「画面已就位」：纹理里有帧，[laidOutWidth]/[laidOutHeight] 是视图此刻的布局宽高。
-     * 屏上还没有画面时，撤黑只认这一条，且只认归属本次加载的帧；载体帧判定与等待状态都在画面呈现 module。
+     * 屏上还没有画面时，撤黑只认这一条，且只认归属本次加载的帧；载体帧判定与等待状态都在 [ScreenFrameState]。
      */
     fun onPicturePresented(laidOutWidth: Int, laidOutHeight: Int) {
         val adopt = screen.onCarrierFramePresented(
@@ -1062,7 +1063,7 @@ class PlaybackController(
     }
 
     /**
-     * 唯一的派生点：把当前事实交给画面呈现 module 派生并收进画面摆放结论。
+     * 唯一的派生点：把当前事实交给 [ScreenFrameState] 派生并收进画面摆放结论。
      * 切集起点、新帧上屏、切集就绪、失败或取消回原片、新加载开始、会话结束、Surface 重建时调用；
      * 「撤旧帧」与「比例采纳」都只在这里一起发生。
      */
@@ -2578,7 +2579,7 @@ class PlaybackController(
         resumePositionMillis = null
     }
 
-    /** 代际作废：进行中的加载、画面、静音与令牌一起失效；不改变会话本身。 */
+    /** 代际作废：进行中的加载、屏上画面、静音与令牌一起失效；不改变会话本身。 */
     private fun resetLoadState() {
         resetLoadSession()
         generation = null
@@ -2602,7 +2603,7 @@ class PlaybackController(
         userSeeked = false
     }
 
-    /** 进入新一轮加载：代际与画面呈现的上一轮输出确认一起作废；屏上停着目标画面时撤成黑底。 */
+    /** 进入新一轮加载：代际与画面帧状态的上一轮输出确认一起作废；屏上停着目标画面时撤成黑底。 */
     private fun resetReadyForLoad(resumeLookupDone: Boolean) {
         generation?.resetReadyForLoad(resumeLookupDone)
         screen.resetForNewLoad()
