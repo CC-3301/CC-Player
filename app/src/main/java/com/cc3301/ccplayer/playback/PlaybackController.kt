@@ -9,7 +9,6 @@ import com.cc3301.ccplayer.library.compareNatural
 import com.cc3301.ccplayer.progress.MediaProgress
 import com.cc3301.ccplayer.progress.PlaybackProgressRepository
 import com.cc3301.ccplayer.settings.ResumeMode
-import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -102,37 +101,30 @@ class PlaybackController(
     private val _progress = MutableStateFlow(PlaybackProgress())
     val progress: StateFlow<PlaybackProgress> = _progress.asStateFlow()
 
+    private val seekSession = SeekPreviewSession(
+        scope = scope,
+        issuePreviewSeek = { target -> engine.previewSeekTo(target).seekId },
+        issueSeek = { target -> engine.seekTo(target).seekId },
+        resumeAfterPauseEcho = {
+            if (active && loadPhase == LoadPhase.None && !paused) engine.resume()
+        },
+        onPreviewMuteChanged = { syncAudioMute() },
+        onBeforeLanding = {
+            clearRestoreHoldOnUserAction()
+            pausedAtEpisodeEnd = false
+        },
+        onLoadStartPosition = { target -> generation?.noteLoadStartPosition(target) },
+        onProgressLanded = { targetMillis ->
+            playedPositionMillis = targetMillis
+            _progress.value = PlaybackProgress(targetMillis, _progress.value.durationMillis)
+        },
+    )
+
     /** 拖动进度条时预览的目标位置；不在拖动时为 null。 */
-    private val _seekPreviewMillis = MutableStateFlow<Long?>(null)
-    val seekPreviewMillis: StateFlow<Long?> = _seekPreviewMillis.asStateFlow()
+    val seekPreviewMillis: StateFlow<Long?> get() = seekSession.seekPreviewMillis
 
     /** 最近一次落定 seek 的通知；界面据此只撤掉比它旧的进度保持值。id 只增不清。 */
-    private val _seekSettlement = MutableStateFlow<SeekSettlement?>(null)
-    val seekSettlement: StateFlow<SeekSettlement?> = _seekSettlement.asStateFlow()
-
-    /** 最后一次下发的预览 seek 目标；松手的落点就是它，不补发。 */
-    private var lastPreviewSeekTargetMillis: Long? = null
-
-    /** 最后一次下发的预览 seek 身份；松手的落点认的是这一跳。 */
-    private var lastPreviewSeekId: Long? = null
-
-    /** 最后一次已下发的 seek 目标；滚轮连滚在它上面继续累加，不看播放位置是否已经跟上。 */
-    private var lastIssuedSeekTargetMillis: Long? = null
-
-    /** 播放核心回报的最后一条本代 seek 身份；落定只按 seekId 确认，不按目标毫秒。 */
-    private var lastExecutedSeekId: Long? = null
-
-    /** 已下发、等播放核心回报执行的收尾 seek；执行前进度停在这个目标上。 */
-    private var pendingLanding: LandingSeek? = null
-
-    /** 预览或预览落定期间吞掉的引擎暂停回声；落定后按播放意图补一次恢复。 */
-    private var ignoredPauseEcho = false
-
-    /** 预览 seek 期间音频已静音；进入预览时置位，恢复只走 [releasePreviewMute]。 */
-    private var previewMuted = false
-
-    /** 预览的兜底收尾计时；预览结束时取消。 */
-    private var previewEndJob: Job? = null
+    val seekSettlement: StateFlow<SeekSettlement?> get() = seekSession.seekSettlement
 
     /** 正在切集：原视频暂停，画面冻结，等目标就绪后替换；恢复原片期间仍为真。 */
     private val _switching = MutableStateFlow(false)
@@ -611,7 +603,7 @@ class PlaybackController(
         _playbackFailed.value = false
         active = false
         paused = false
-        endSeekPreview(commit = false)
+        seekSession.cancelPreview()
         updateState(PlaybackState.Idle)
         _decodeMode.value = DecodeMode.Hardware
         _loopMode.value = LoopMode.Sequential
@@ -631,7 +623,7 @@ class PlaybackController(
 
     /** 静音的唯一写入口：由当前代际的出声归属与预览静音推导，变化时才下发一次命令。 */
     private fun syncAudioMute() {
-        val muted = mutedByOpening(generation, previewMuted)
+        val muted = mutedByOpening(generation, seekSession.previewMuted)
         if (audioMuted == muted) return
         audioMuted = muted
         engine.setAudioMuted(muted)
@@ -1024,7 +1016,7 @@ class PlaybackController(
         if (!active) return
         paused = true
         // 退后台时手势不再有收尾；落定预览并恢复声音，避免静音留到后台。
-        endSeekPreview(commit = true)
+        seekSession.commitPreview(landingAllowed = active && loadPhase == LoadPhase.None)
         engine.pause()
         settleStartedSwitchAsPaused()
         // 后台暂停同样按意图立刻反映：通知栏与退后台判定都读这个状态。
@@ -1054,7 +1046,7 @@ class PlaybackController(
         }
         _currentIndex.value = index
         _progress.value = PlaybackProgress()
-        endSeekPreview(commit = false)
+        seekSession.cancelPreview()
         _subtitleTracks.value = emptyList()
         _externalSubtitles.value = emptyList()
         _subtitleSelection.value = SubtitleSelection.Off
@@ -1177,7 +1169,7 @@ class PlaybackController(
         _switching.value = true
         _restoring.value = false
         restartFromStartAfterRestore = false
-        endSeekPreview(commit = false)
+        seekSession.cancelPreview()
         _subtitleTracks.value = emptyList()
         _externalSubtitles.value = emptyList()
         _subtitleSelection.value = SubtitleSelection.Off
@@ -1353,7 +1345,7 @@ class PlaybackController(
         }
         active = false
         paused = false
-        endSeekPreview(commit = false)
+        seekSession.cancelPreview()
         // 真正停止：没有目标还在被读取，保留集合清空。
         settleExplicitIntent(PlaybackState.Idle)
         _decodeMode.value = DecodeMode.Hardware
@@ -1397,15 +1389,13 @@ class PlaybackController(
      * 首次加载、切集、恢复原片与时长未知时什么都不写，行为与现状一致。
      */
     fun updateSeekPreview(positionMillis: Long, requestSeek: Boolean) {
-        if (!previewTo(positionMillis, requestSeek)) return
-        // 拖动期间靠 [seekPreviewHeartbeat] 续命：按住不动不是手感事件，不能当作预览结束。
-        if (previewEndJob == null) schedulePreviewEnd(PREVIEW_IDLE_TIMEOUT_MILLIS, commit = false)
+        if (!active || !previewSeekAllowed()) return
+        seekSession.updatePreview(positionMillis, requestSeek, playedDurationMillis)
     }
 
     /** 拖动期间的心跳：只要还在拖，兜底就不收尾。 */
     fun seekPreviewHeartbeat() {
-        if (_seekPreviewMillis.value == null) return
-        schedulePreviewEnd(PREVIEW_IDLE_TIMEOUT_MILLIS, commit = false)
+        seekSession.heartbeat()
     }
 
     /**
@@ -1414,20 +1404,13 @@ class PlaybackController(
      * 一格就是一次完整的跳转：下发后当场收尾并解除静音，不设等待窗口。
      */
     fun updateSeekPreviewBy(deltaMillis: Long): Long? {
-        if (!active) return null
-        val durationMillis = playedDurationMillis
-        if (durationMillis <= 0L) return null
-        val baseMillis = lastIssuedSeekTargetMillis ?: playedPositionMillis
-        val target = (baseMillis + deltaMillis).coerceIn(0L, durationMillis)
-        if (target == baseMillis) return null
-        if (!previewTo(target, requestSeek = true)) return null
-        endSeekPreview(commit = true)
-        return target
+        if (!active || !previewSeekAllowed()) return null
+        return seekSession.wheelStep(deltaMillis, playedPositionMillis, playedDurationMillis)
     }
 
     /** 松手或取消拖动：落点取最后一次已下发的目标，声音当场恢复；没有预览时不动作。 */
     fun commitSeekPreview() {
-        endSeekPreview(commit = true)
+        seekSession.commitPreview(landingAllowed = active && loadPhase == LoadPhase.None)
     }
 
     /**
@@ -1441,180 +1424,14 @@ class PlaybackController(
         // 用户自己跳转后，尚未下发的续播位置作废，不再把画面拉回续播点。
         userSeeked = true
         resumePositionMillis = null
-        endSeekPreview(commit = true, commitTarget = positionMillis, external = true)
+        seekSession.seekTo(positionMillis, loading = loadPhase != LoadPhase.None)
     }
-
-    /** 预览的唯一写入入口：不允许预览时连标志都不写。返回是否进入了预览。 */
-    private fun previewTo(positionMillis: Long, requestSeek: Boolean): Boolean {
-        if (!active || !previewSeekAllowed()) return false
-        // 新的拖动接管进度显示：上一次落定的等待作废，旧目标不再回写界面。
-        clearLandingSeek()
-        val target = positionMillis.coerceAtLeast(0)
-        // 预览目标恒为手指真实位置：死区只拦下发，不参与目标本身。
-        _seekPreviewMillis.value = target
-        if (requestSeek) issuePreviewSeek(target)
-        return true
-    }
-
-    /** 下发一次预览 seek；是否重发由界面按像素死区判定，仍在执行的那一跳被改写后重新下发，队列只留最后目标。 */
-    private fun issuePreviewSeek(target: Long) {
-        val clamped = previewSeekTarget(target)
-        acquirePreviewMute()
-        lastPreviewSeekTargetMillis = clamped
-        lastPreviewSeekId = engine.previewSeekTo(clamped).seekId
-    }
-
-    /**
-     * 预览下发与落定的目标都离片尾留出安全余量：落进这条带里的 seek 会把文件推到片尾，
-     * 触发 eof-reached 的播完判定。余量严格大于「播完」容差，夹取结果才在播完带外。
-     * 时长本身不超过余量时，余量按半程缩，保证预览仍有可拖动的区间；
-     * 这种短片里任何位置都可能落在播完带内，由预览守卫兜底。
-     */
-    private fun previewSeekTarget(positionMillis: Long): Long {
-        val durationMillis = playedDurationMillis
-        if (durationMillis <= 0L) return positionMillis
-        val margin = minOf(PREVIEW_END_MARGIN_MILLIS, durationMillis / 2)
-        val limit = (durationMillis - margin).coerceAtLeast(0L)
-        return positionMillis.coerceIn(0L, limit)
-    }
-
-    /** 兜底：预览活跃但 [settleMillis] 内没有心跳时自动收尾。 */
-    private fun schedulePreviewEnd(settleMillis: Long, commit: Boolean) {
-        previewEndJob?.cancel()
-        previewEndJob = scope.launch {
-            delay(settleMillis)
-            // 兜底收尾只清状态与声音，不落定、不改写与预览无关的播放状态。
-            endSeekPreview(commit = commit)
-        }
-    }
-
-    /**
-     * 预览的唯一结束入口：收起预览位置与兜底计时，并当场恢复声音。
-     * [commit] 为真时落定画面：落点取最后一次已下发的目标，一律不补发；
-     * [commitTarget] 为外部跳转的目标，照常下发一次普通 seek。
-     * [external] 为真表示外部跳转：不受加载期闸门约束。
-     */
-    private fun endSeekPreview(commit: Boolean, commitTarget: Long? = null, external: Boolean = false) {
-        previewEndJob?.cancel()
-        previewEndJob = null
-        // 最后一次已下发的预览目标与它的身份：松手的落点就是它，不再补发。
-        val issued = lastPreviewSeekTargetMillis?.let { target ->
-            lastPreviewSeekId?.let { seekId -> target to seekId }
-        }
-        _seekPreviewMillis.value = null
-        lastPreviewSeekTargetMillis = null
-        lastPreviewSeekId = null
-        // 静音只属于拖动期间：松手即解除，不等落定回执。
-        releasePreviewMute()
-        if (!commit) {
-            // 取消、切集或会话结束：落定作废，吞掉的暂停回声在这里收场。
-            settleIgnoredPauseEcho()
-            clearLandingSeek()
-            return
-        }
-        // 会话已结束：没有落定可等，吞掉的暂停回声在这里收场。
-        if (!active) {
-            settleIgnoredPauseEcho()
-            return
-        }
-        // 预览落定的加载期闸门：会推走本代的续播序号，落定等不到回执；外部跳转照常下发。
-        // 吞掉的暂停回声在这里清掉，新加载由自己接管引擎。
-        if (!external && loadPhase != LoadPhase.None) {
-            settleIgnoredPauseEcho()
-            return
-        }
-        val target: Long
-        val seekId: Long
-        if (commitTarget != null) {
-            target = commitTarget
-            // 外部跳转与已下发目标完全相同时复用那一跳：同一目标再下发一次会让画面先闪一下。
-            seekId = issued?.takeIf { it.first == target }?.second ?: engine.seekTo(target).seekId
-        } else {
-            // 松手一律不补发：没有已下发目标就没有落点，只收尾，不改写与预览无关的播放状态。
-            val landing = issued ?: run {
-                settleIgnoredPauseEcho()
-                return
-            }
-            target = landing.first
-            seekId = landing.second
-        }
-        clearRestoreHoldOnUserAction()
-        // 用户主动跳转后不再算停在片尾。
-        pausedAtEpisodeEnd = false
-        // 外部跳转改写这一代加载的落点：就绪时进度从它开始，不回到加载起点。
-        if (external && loadPhase != LoadPhase.None) generation?.noteLoadStartPosition(target)
-        landSeek(target, seekId, fromPreview = commitTarget == null)
-    }
-
-    /**
-     * 登记落定：进度先停在目标上，等播放核心回报这一跳已执行后再放开。
-     * 复用的那一跳此前已经回报过执行时，落定当场结算。
-     */
-    private fun landSeek(targetMillis: Long, seekId: Long, fromPreview: Boolean) {
-        lastIssuedSeekTargetMillis = targetMillis
-        playedPositionMillis = targetMillis
-        _progress.value = PlaybackProgress(targetMillis, _progress.value.durationMillis)
-        pendingLanding = LandingSeek(seekId, targetMillis, fromPreview)
-        if (lastExecutedSeekId == seekId) settleLanding()
-    }
-
-    /** 落定结算：只决定画面；声音已在收尾时恢复，seek 不做淡入，再按进程级序号通知界面撤掉保持值。 */
-    private fun settleLanding() {
-        val landing = pendingLanding ?: return
-        pendingLanding = null
-        // 预览期间吞掉的暂停回声在这里收尾：原本在播放就让引擎接着播。
-        settleIgnoredPauseEcho()
-        _seekSettlement.value = SeekSettlement(settlementIds.incrementAndGet(), landing.targetMillis)
-    }
-
-    /**
-     * 吞掉的 keep-open 暂停回声在这里收场：清标志；
-     * 播放意图仍为播放且没有新加载接管引擎时恢复播放。
-     */
-    private fun settleIgnoredPauseEcho() {
-        if (!ignoredPauseEcho) return
-        ignoredPauseEcho = false
-        if (active && loadPhase == LoadPhase.None && !paused) engine.resume()
-    }
-
-    /** 放弃等待中的落定：新拖动、新加载或停止后不再保留；静音由调用路径统一恢复。 */
-    private fun clearLandingSeek() {
-        pendingLanding = null
-    }
-
-    /** 预览静音：整段拖动只静音一次，逐次 seek 各自淡入会造成断续爆音。 */
-    private fun acquirePreviewMute() {
-        if (previewMuted) return
-        previewMuted = true
-        syncAudioMute()
-    }
-
-    /** 恢复预览静音：落定执行完、预览被取消或会话结束时都只能经由这里恢复。 */
-    private fun releasePreviewMute() {
-        if (!previewMuted) return
-        previewMuted = false
-        syncAudioMute()
-    }
-
-    /**
-     * 已下发的落定：认哪一跳 seek、界面落点（死区复用时两者可以不同），
-     * 以及是否来自预览。播完判定只拦预览来源的落定。
-     */
-    private class LandingSeek(
-        val seekId: Long,
-        val targetMillis: Long,
-        val fromPreview: Boolean,
-    )
 
     /** 预览 seek 只在正常播放中下发；加载阶段与时长未知时保持原行为。 */
     private fun previewSeekAllowed(): Boolean =
         loadPhase == LoadPhase.None &&
             playedDurationMillis > 0L &&
             (_state.value == PlaybackState.Playing || _state.value == PlaybackState.Paused)
-
-    /** 预览中，或预览来源的落定还没执行完：播完判定与引擎暂停回声都要让路。 */
-    private fun previewLandingInFlight(): Boolean =
-        _seekPreviewMillis.value != null || pendingLanding?.fromPreview == true
 
     fun setDecodeMode(mode: DecodeMode) {
         _decodeMode.value = mode
@@ -1743,10 +1560,7 @@ class PlaybackController(
      * 旧代或已被覆盖的旧跳的回执直接丢弃，既不结算，也不改写本代的执行身份。
      */
     override fun onSeekExecuted(seekId: Long, targetMillis: Long) {
-        if (seekId != pendingLanding?.seekId && seekId != lastPreviewSeekId) return
-        lastExecutedSeekId = seekId
-        if (pendingLanding?.seekId != seekId) return
-        settleLanding()
+        seekSession.onSeekExecuted(seekId)
     }
 
     /**
@@ -1886,10 +1700,7 @@ class PlaybackController(
             LoadPhase.Initial, LoadPhase.Switching, LoadPhase.Restoring, LoadPhase.Pending -> Unit
             LoadPhase.None -> {
                 // keep-open 播完后引擎会回一条暂停：预览与预览落定期间这不是用户意图，不能压状态。
-                if (paused && previewLandingInFlight()) {
-                    ignoredPauseEcho = true
-                    return
-                }
+                if (paused && seekSession.onPauseEcho()) return
                 this.paused = paused
                 updateState(if (paused) PlaybackState.Paused else PlaybackState.Playing)
             }
@@ -1944,7 +1755,7 @@ class PlaybackController(
         if (holdBlack) return
         // 预览 seek 或预览来源的落定还没执行完都不算播完：切集会打断拖动，
         // 落定的 seek 会把播放带离片尾；普通 seek 落到片尾照常连播。
-        if (previewLandingInFlight()) {
+        if (seekSession.isPreviewLandingInFlight) {
             diagnostics.log { "播放结束: 预览或落定中，不触发连播" }
             return
         }
@@ -1978,7 +1789,7 @@ class PlaybackController(
         active = false
         // 播完停在末帧：意图是暂停，播放键据此重开当前文件。
         paused = true
-        endSeekPreview(commit = false)
+        seekSession.cancelPreview()
         // 播到结束：当前目标不再被读取。
         settleExplicitIntent(PlaybackState.Ended)
     }
@@ -1994,9 +1805,8 @@ class PlaybackController(
     override fun onPositionChanged(positionMillis: Long, durationMillis: Long) {
         if (!active) return
         // 预览 seek 挪动的位置不是用户落定的播放位置：不推进度、不落库。
-        if (_seekPreviewMillis.value != null) return
         // 落定 seek 未执行完：位置可能还是 seek 前后的旧样本，进度停在目标上不回跳。
-        if (pendingLanding != null) return
+        if (seekSession.isPositionSuppressed) return
         // 加载中的位置属于新文件，切集时不能覆盖原片保留的进度；时长要留下供就绪初始化。
         if (loadPhase != LoadPhase.None) {
             if (mediaLoaded && durationMillis > 0) generation?.noteLoadDuration(durationMillis)
@@ -2013,9 +1823,7 @@ class PlaybackController(
         playedPositionMillis = positionMillis
         playedDurationMillis = durationMillis
         // 播放位置已经到达滚轮落点：这个目标不再是基数，下一格从当前播放位置起算。
-        if (lastIssuedSeekTargetMillis?.let { abs(positionMillis - it) <= PREVIEW_SEEK_DEAD_ZONE_MILLIS } == true) {
-            lastIssuedSeekTargetMillis = null
-        }
+        seekSession.onPositionChanged(positionMillis)
         _progress.value = PlaybackProgress(positionMillis, durationMillis)
         val media = currentMedia() ?: return
         if (reachedEnd()) {
@@ -2710,10 +2518,9 @@ class PlaybackController(
                 clearPendingSwitchFrame()
                 // 会话就此结束：预览静音走同一出口恢复，不能把音频留在静音；
                 // 吞掉的暂停回声也在结束时清掉，active 已为假，不再恢复播放。
-                releasePreviewMute()
                 active = false
                 paused = true
-                settleIgnoredPauseEcho()
+                seekSession.onPlaybackFailed()
                 updateState(PlaybackState.Ended)
                 _playbackFailures.tryEmit(PlaybackFailure(entryGeneration, firstLoad = false))
             }
@@ -2885,20 +2692,7 @@ class PlaybackController(
 
     /** 新加载作废旧跳转：上一代的预览、落定与执行回报都不再有效。 */
     private fun resetSeekForNewLoad() {
-        resetSeekPreviewState()
-        clearLandingSeek()
-    }
-
-    /** 丢弃整段预览状态：预览位置、末尾下发目标、兜底计时与静音，以及上一代的执行回报。 */
-    private fun resetSeekPreviewState() {
-        previewEndJob?.cancel()
-        previewEndJob = null
-        _seekPreviewMillis.value = null
-        lastPreviewSeekTargetMillis = null
-        lastPreviewSeekId = null
-        lastIssuedSeekTargetMillis = null
-        lastExecutedSeekId = null
-        releasePreviewMute()
+        seekSession.resetForNewLoad()
     }
 
     /** 进入一轮加载，并清掉上一轮的新帧等待与切集计时。 */
@@ -3116,26 +2910,17 @@ class PlaybackController(
         /** 起播与切换文件后的音频淡入时长，固定值；seek 不做淡入。 */
         const val FADE_IN_MILLIS = 500L
 
-        /**
-         * 拖动预览重发 seek 的目标差阈值：目标与最后一次下发相差超过这段时长就补一跳。
-         * 取 300 毫秒是为了让松手落点与手指位置最多差这么多，从而不需要在松手后补发。
-         */
-        const val PREVIEW_SEEK_DEAD_ZONE_MILLIS = 300L
+        /** 拖动预览重发 seek 的目标差阈值；实现见 [SeekPreviewSession]。 */
+        const val PREVIEW_SEEK_DEAD_ZONE_MILLIS = SeekPreviewSession.PREVIEW_SEEK_DEAD_ZONE_MILLIS
 
-        /**
-         * 预览与落定目标离片尾留出的安全余量。必须严格大于「播完」容差：
-         * 播完判据是「位置 ≥ 时长 − 容差」，余量取同比只会把目标夹在播完带内。
-         */
-        const val PREVIEW_END_MARGIN_MILLIS = 2_000L
-
-        /** 落定通知的进程级序号：跨控制器实例也单调，界面据此只撤掉比它旧的保持值。 */
-        internal val settlementIds = AtomicLong(0L)
+        /** 预览与落定目标离片尾留出的安全余量；实现见 [SeekPreviewSession]。 */
+        const val PREVIEW_END_MARGIN_MILLIS = SeekPreviewSession.PREVIEW_END_MARGIN_MILLIS
 
         /** 拖动预览的心跳周期；界面在拖动期间按此周期通知控制层。 */
-        const val PREVIEW_HEARTBEAT_MILLIS = 1_000L
+        const val PREVIEW_HEARTBEAT_MILLIS = SeekPreviewSession.PREVIEW_HEARTBEAT_MILLIS
 
         /** 拖动预览的兜底窗口：心跳停这么久才收尾，容忍两次心跳丢失。 */
-        const val PREVIEW_IDLE_TIMEOUT_MILLIS = 3_000L
+        const val PREVIEW_IDLE_TIMEOUT_MILLIS = SeekPreviewSession.PREVIEW_IDLE_TIMEOUT_MILLIS
 
         /** 缓冲指示的延迟：超过这个时长仍未就绪才显示提示。 */
         const val BUFFER_INDICATOR_DELAY_MILLIS = 1000L
@@ -3245,6 +3030,3 @@ internal class RunningDuration(private val nowMillis: () -> Long) {
         runningSinceMillis = null
     }
 }
-
-/** 落定 seek 的通知：一次落定一个 [id]，界面只撤掉比它旧的进度保持值。 */
-data class SeekSettlement(val id: Long, val targetMillis: Long)
