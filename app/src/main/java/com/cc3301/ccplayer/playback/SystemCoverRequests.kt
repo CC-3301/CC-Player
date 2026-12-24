@@ -6,7 +6,7 @@ import kotlinx.coroutines.Job
 
 /**
  * 系统媒体封面生成的受理：当前生成任务与补发计数放在进程级，播放服务重建后仍然有效。
- * 补发次数与间隔见 SPEC 的「通知栏媒体控制」。
+ * 补发次数与间隔见 `docs/spec/player.md` 的「通知栏媒体控制」。
  */
 internal class SystemCoverRequests(
     private val start: (suspend () -> Unit) -> Job,
