@@ -438,7 +438,6 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
                 // 播放页宿主接线：把事实交给 module，由它按变化触发平台副作用（见 PlayerHostEffects）。
                 val hostFacts = PlayerHostFacts(
                     playerVisible = playerVisible,
-                    foreground = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED),
                     playbackState = playerScreen.playbackState,
                     picturePlacement = playerScreen.picturePlacement,
                     frameDiscards = playerScreen.frameDiscards,
@@ -454,7 +453,12 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
                         coldStartPending = coldStartPending,
                     ),
                 )
-                LaunchedEffect(hostFacts) { hostEffects.sync(hostFacts) }
+                LaunchedEffect(hostFacts) {
+                    hostEffects.sync(
+                        hostFacts,
+                        foreground = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED),
+                    )
+                }
                 // 加载失败：提示并按入口代际决定要不要退回浏览页。
                 LaunchedEffect(Unit) {
                     playerScreen.failures.collect { failure -> hostEffects.onPlaybackFailure(failure) }
