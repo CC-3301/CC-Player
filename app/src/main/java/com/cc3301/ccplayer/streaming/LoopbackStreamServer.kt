@@ -84,6 +84,12 @@ class LoopbackStreamServer(
     /** 关闭状态与关源线程池的收尾共用这把锁：判已关闭与投递不会交叉。 */
     private val closeLock = Any()
 
+    /** 没有对应条目的登记：照常试连，打开的句柄由预置槽派回关源线程。 */
+    private val detachedHandoff: ProbeHandoffSlot by lazy {
+        ProbeHandoffSlot(freshSource = { false }, closeInBackground = ::closeInBackground)
+            .apply { close() }
+    }
+
     private val serverSocket = ServerSocket(port, BACKLOG, InetAddress.getByName(LOOPBACK_ADDRESS))
     private val acceptor = Thread({ acceptLoop() }, "loopback-stream-accept").apply {
         isDaemon = true
@@ -127,26 +133,19 @@ class LoopbackStreamServer(
 
     /**
      * 在关源线程关闭一条已摘走的字节源：调用线程只派发、不等网络动作。
-     * 探测预置句柄不走归还路径，但关闭同样只在关源线程执行。
+     * 探测预置句柄不走归还路径，但关闭同样只在关源线程执行；同模块测试也用它排空关源队列。
      */
-    fun closeInBackground(source: ByteSource) {
+    internal fun closeInBackground(source: ByteSource) {
         dispatchClose("关闭字节源", source)
     }
 
     /**
-     * 把探测预置的句柄交给它名下条目持有：同一位置只留最近一次登记的那条，归还路径不摘。
-     * 流已关闭时不收下，由调用方关掉；被顶替的旧句柄交给调用方关掉。
+     * 登记一次探测交接：只收协议提供的打开函数，预置句柄的登记、交入、取用、放弃与关闭
+     * 都在对应条目的预置槽里。没有对应条目时照常试连，打开的句柄交回关源线程关闭。
      */
-    fun installPrepared(key: String, owner: Any, source: ByteSource): PreparedInstall {
-        val id = idsByKey[key] ?: return PreparedInstall(accepted = false, replaced = null)
-        val entry = entries[id] ?: return PreparedInstall(accepted = false, replaced = null)
-        return entry.installPrepared(owner, source)
-    }
-
-    /** 摘走这条流预置槽里属于 [owner] 的句柄；不是它登记的就返回 null。 */
-    fun takePrepared(key: String, owner: Any): ByteSource? {
-        val id = idsByKey[key] ?: return null
-        return entries[id]?.takePrepared(owner)
+    internal fun prepareHandoff(key: String, open: suspend () -> ByteSource): ProbeHandoff {
+        val entry = idsByKey[key]?.let(entries::get)
+        return entry?.registerHandoff(open) ?: detachedHandoff.register(open)
     }
 
     /**
@@ -177,15 +176,6 @@ class LoopbackStreamServer(
         }
     }
 
-    /**
-     * 流是否已有可直接复用的源；没有源或已登记陈旧时为 false。
-     * 请求打点与探测预置共用：WebDAV 探测靠它决定「已有可用源就不再预置句柄」。
-     */
-    fun hasFreshSource(key: String): Boolean {
-        val id = idsByKey[key] ?: return false
-        return entries[id]?.hasFreshSource() == true
-    }
-
     /** 登记一条流并返回播放器可用的本机地址；同一个键重复登记只留第一次的 opener。 */
     fun serve(key: String, open: () -> ByteSource): String {
         val id = idsByKey.computeIfAbsent(key) {
@@ -194,6 +184,7 @@ class LoopbackStreamServer(
                 open = open,
                 runAsync = { task -> sourceOpener.execute { task() } },
                 timeoutMillis = rebuildTimeoutMillis,
+                closeInBackground = ::closeInBackground,
             )
             created
         }
@@ -387,8 +378,6 @@ class LoopbackStreamServer(
         if (entry == null) return respondStatus(output, request, STATUS_NOT_FOUND)
         val sourceStartNanos = System.nanoTime()
         val lookup = entry.source()
-        // 陈旧标记摘下来的预置句柄交给关源线程：请求线程不做协议关闭。
-        lookup.expired?.let { expired -> closeInBackground(expired) }
         // 建源完成时刻：首字节耗时从这里算，不含建源本身。
         val sourceReadyAtNanos = System.nanoTime()
         // 「建源结束」只由发起这次重建的请求写；并发等待同一轮重建的请求不重复记。
@@ -681,15 +670,11 @@ class LoopbackStreamServer(
         fun firstByteText(): String = firstByteMillis?.let { "${it}ms" } ?: "未写出"
     }
 
-    /**
-     * 一次取源的结果；[startedBuild] 表示这一请求是否发起了本次重建，用于只记一条建源日志；
-     * [expired] 是这次取源顺带摘下来的陈旧预置句柄，交给关源线程关闭。
-     */
+    /** 一次取源的结果；[startedBuild] 表示这一请求是否发起了本次重建，用于只记一条建源日志。 */
     private class SourceLookup(
         val source: ByteSource?,
         val failure: Throwable?,
         val startedBuild: Boolean,
-        val expired: ByteSource? = null,
     )
 
     /**
@@ -704,6 +689,7 @@ class LoopbackStreamServer(
         private val open: () -> ByteSource,
         private val runAsync: (() -> Unit) -> Unit,
         private val timeoutMillis: Long,
+        private val closeInBackground: (ByteSource) -> Unit,
     ) {
 
         private val lock = Any()
@@ -721,12 +707,17 @@ class LoopbackStreamServer(
         /** 在途重建；非空期间来的请求跟着它一起等结果，不另起一次建源。 */
         private var rebuilding: Rebuild? = null
 
-        /** 探测预置的句柄与登记它那次准备：只由本人覆盖或丢弃，归还路径不摘。 */
-        private var prepared: ByteSource? = null
-        private var preparedOwner: Any? = null
+        /** 探测预置槽：登记、交入、取用、放弃与关闭都在它内部。 */
+        private val handoff = ProbeHandoffSlot(
+            freshSource = { hasFreshSource() },
+            closeInBackground = closeInBackground,
+        )
 
         /** 当前是否已有可直接复用的字节源；只用于请求打点的命中标记。 */
         fun hasFreshSource(): Boolean = source != null && !stale
+
+        /** 登记一次探测交接；调用方只提供打开字节源的挂起函数。 */
+        fun registerHandoff(open: suspend () -> ByteSource): ProbeHandoff = handoff.register(open)
 
         /**
          * 取字节源：命中缓存、等待或发起一次重建。
@@ -736,8 +727,6 @@ class LoopbackStreamServer(
         fun source(): SourceLookup {
             val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
             var started = false
-            // 陈旧预置句柄随这次取源的结果一起交出去，由请求线程派到关源线程。
-            var expiredPrepared: ByteSource? = null
             // 内联块里要么给出本轮轮次，要么已经返回。
             val pending = synchronized(lock) {
                 if (closed) return SourceLookup(null, IllegalStateException("流已关闭"), false)
@@ -747,14 +736,11 @@ class LoopbackStreamServer(
                 } else {
                     val current = source
                     if (current != null && !stale) return SourceLookup(current, null, false)
-                    // 预置句柄只在没有现成源时接手，避免顶掉播放正在读的那条。
-                    val preparedSource = takePreparedSource()
+                    // 预置句柄只在没有现成源时接手，避免顶掉播放正在读的那条；陈旧时取用会派给关源线程。
+                    val preparedSource = handoff.take(expired = stale)
                     if (preparedSource != null) {
-                        if (!stale) {
-                            source = preparedSource
-                            return SourceLookup(preparedSource, null, false)
-                        }
-                        expiredPrepared = preparedSource
+                        source = preparedSource
+                        return SourceLookup(preparedSource, null, false)
                     }
                     // 这次重建消费当前标记：空标记不该让第一次建源白建一次。
                     consumeStale()
@@ -767,12 +753,12 @@ class LoopbackStreamServer(
             if (started) submitRebuild(pending)
             val remaining = deadline - System.nanoTime()
             if (remaining <= 0L || !pending.finished.await(remaining, TimeUnit.NANOSECONDS)) {
-                return SourceLookup(null, TimeoutException("重建字节源超时"), started, expiredPrepared)
+                return SourceLookup(null, TimeoutException("重建字节源超时"), started)
             }
-            pending.failure?.let { return SourceLookup(null, it, started, expiredPrepared) }
+            pending.failure?.let { return SourceLookup(null, it, started) }
             val resolved = pending.result
-                ?: return SourceLookup(null, IllegalStateException("流已关闭"), started, expiredPrepared)
-            return SourceLookup(resolved, null, started, expiredPrepared)
+                ?: return SourceLookup(null, IllegalStateException("流已关闭"), started)
+            return SourceLookup(resolved, null, started)
         }
 
         /** 把这一轮重建交给建源线程；投递被拒时立即结算这一轮，请求按失败收尾。 */
@@ -832,39 +818,6 @@ class LoopbackStreamServer(
             current
         }
 
-        /**
-         * 把探测预置的句柄换进预置槽；流已关闭时不收下，由调用方关掉。
-         * 返回被顶替的旧句柄，同样由调用方关掉。
-         */
-        fun installPrepared(owner: Any, opened: ByteSource): PreparedInstall {
-            var replaced: ByteSource? = null
-            val accepted = synchronized(lock) {
-                if (closed) {
-                    false
-                } else {
-                    replaced = prepared
-                    prepared = opened
-                    preparedOwner = owner
-                    true
-                }
-            }
-            return PreparedInstall(accepted, replaced)
-        }
-
-        /** 摘走预置槽里属于 [owner] 的句柄；不是它登记的就返回 null，别人的登记不受影响。 */
-        fun takePrepared(owner: Any): ByteSource? = synchronized(lock) {
-            if (preparedOwner !== owner) return null
-            takePreparedSource()
-        }
-
-        /** 原子摘走预置句柄并清掉登记者；调用方须持 [lock]。 */
-        private fun takePreparedSource(): ByteSource? {
-            val current = prepared ?: return null
-            prepared = null
-            preparedOwner = null
-            return current
-        }
-
         /** 陈旧标记唯一的读+清除点；invalidate 与 close 会连同源一起清掉它。 */
         private fun consumeStale(): Boolean {
             if (!stale) return false
@@ -899,7 +852,7 @@ class LoopbackStreamServer(
 
         /**
          * 关闭这条流：只改状态并关掉当前源与预置句柄，不等在途建源；建好的源由建源线程自己关掉。
-         * 服务关闭之后再到的预置登记不收（[installPrepared] 返回未收下），由调用方关掉。
+         * 服务关闭之后再到的预置登记不收（预置槽不再收下），由调用方关掉。
          */
         fun close() {
             var current: ByteSource? = null
@@ -908,9 +861,7 @@ class LoopbackStreamServer(
                 closed = true
                 current = source
                 source = null
-                preparedCurrent = prepared
-                prepared = null
-                preparedOwner = null
+                preparedCurrent = handoff.close()
                 stale = false
             }
             current?.let { runCatching { it.close() } }
@@ -950,6 +901,3 @@ class LoopbackStreamServer(
         const val LF = '\n'.code
     }
 }
-
-/** 一次探测预置的登记结果：[accepted] 为假表示流已关闭、这条句柄由调用方关掉。 */
-class PreparedInstall(val accepted: Boolean, val replaced: ByteSource?)
