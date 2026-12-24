@@ -4,8 +4,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/** 打开交接可撤销的画面事实：撤销时把画面、黑底与交接前比例放回交接前。 */
-internal data class ScreenHandover(
+/** 打开交接可撤销的画面帧状态：撤销时把屏上画面、黑底与交接前比例放回交接前。 */
+internal data class ScreenFrameHandover(
     val screenFrame: ScreenFrame,
     val originAspectRatio: Double?,
     val holdBlack: Boolean,
@@ -14,13 +14,13 @@ internal data class ScreenHandover(
 )
 
 /**
- * 画面呈现 module：屏上停着哪一帧、铺不铺黑与画面几何的唯一持有者。
+ * 画面帧状态 module：屏上停着哪一帧、铺不铺黑与画面几何的唯一持有者。
  *
  * 事件进、摆放结论出：加载代际只发画面迁移意图，画面载体只报帧与布局，界面只读
  * [picturePlacement]、[targetHasVideo]、[quietBlack] 等结论。[picturePlacement] 的黑底闸与
  * 摆放结论仍由 [deriveSurfacePresentation] 与 [PicturePlacement] 产出，本类不另算判据。
  */
-internal class ScreenPresentation {
+internal class ScreenFrameState {
 
     /** 画面摆放结论：屏幕上该显示什么、视图矩形与是否铺黑都只在这里产出，界面只读。 */
     private val _picturePlacement = MutableStateFlow(PicturePlacement())
@@ -121,7 +121,7 @@ internal class ScreenPresentation {
         outputLive = false
     }
 
-    /** 改目标：沿用同一代际的画面，只把目标输出确认作废。 */
+    /** 改目标：沿用当前画面，只把目标输出确认作废。 */
     fun retarget() {
         outputLive = false
     }
@@ -197,9 +197,9 @@ internal class ScreenPresentation {
      * 进入打开交接：撤旧帧、铺黑、保持静默黑屏；旧目标已就绪时留下可撤销的画面快照
      * （[capture] 为真），旧目标还在加载时没有可恢复的画面事实。
      */
-    fun beginHandover(capture: Boolean, currentAspectRatio: Double?): ScreenHandover? {
+    fun beginHandover(capture: Boolean, currentAspectRatio: Double?): ScreenFrameHandover? {
         val snapshot = if (capture) {
-            ScreenHandover(
+            ScreenFrameHandover(
                 screenFrame = screenFrame,
                 originAspectRatio = originAspectRatio,
                 holdBlack = holdBlack,
@@ -218,7 +218,7 @@ internal class ScreenPresentation {
     }
 
     /** 撤销打开交接：把快照里的画面事实放回，返回交接前那个目标的比例。 */
-    fun restoreHandover(snapshot: ScreenHandover): Double? {
+    fun restoreHandover(snapshot: ScreenFrameHandover): Double? {
         screenFrame = snapshot.screenFrame
         originAspectRatio = snapshot.originAspectRatio
         holdBlack = snapshot.holdBlack
@@ -226,7 +226,7 @@ internal class ScreenPresentation {
         return snapshot.aspectRatioBeforeHandover
     }
 
-    /** 代际作废后没有可沿用的画面事实：回到首次打开前的默认值，随后由 [settle] 收进摆放结论。 */
+    /** 代际作废后没有可沿用的画面帧事实：回到首次打开前的默认值，随后由 [settle] 收进摆放结论。 */
     fun clear() {
         screenFrame = ScreenFrame.None
         originAspectRatio = null
