@@ -62,6 +62,23 @@ internal class ProbeHandoffSlot(
         return current
     }
 
+    companion object {
+        /**
+         * 没有预置槽可交入时的探测凭证：照常试连，打开的句柄直接交给关源线程关闭，不缓存。
+         * 用于这条流还没有条目或条目已随服务关闭的登记。
+         */
+        fun withoutSlot(
+            open: suspend () -> ByteSource,
+            closeInBackground: (ByteSource) -> Unit,
+        ): ProbeHandoff = object : ProbeHandoff {
+            override suspend fun probe() {
+                closeInBackground(open())
+            }
+
+            override fun discard() = Unit
+        }
+    }
+
     private inner class Registration(private val open: suspend () -> ByteSource) : ProbeHandoff {
 
         /** 本次准备已作废：之后回来的打开不再登记。 */

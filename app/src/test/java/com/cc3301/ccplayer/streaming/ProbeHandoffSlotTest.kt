@@ -164,4 +164,22 @@ class ProbeHandoffSlotTest {
         assertTrue("关闭交回调用方处理", closer.dispatched.isEmpty())
         assertNull(slot.take(expired = false))
     }
+
+    @Test
+    fun `没有预置槽的登记把打开的句柄直接交给关源线程关闭`() = runBlocking {
+        val handle = RecordingHandle()
+        var opens = 0
+        val handoff = ProbeHandoffSlot.withoutSlot(
+            open = {
+                opens++
+                handle
+            },
+            closeInBackground = closer::closeInBackground,
+        )
+
+        handoff.probe()
+
+        assertEquals(1, opens)
+        assertEquals(listOf<ByteSource>(handle), closer.dispatched)
+    }
 }
