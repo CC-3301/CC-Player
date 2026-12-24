@@ -138,51 +138,27 @@ class PlaybackController(
     private val _buffering = MutableStateFlow(false)
     val buffering: StateFlow<Boolean> = _buffering.asStateFlow()
 
+    /** 画面呈现 module：屏上停着哪一帧、铺不铺黑与载体帧判定都由它持有；这里只转发结论。 */
+    private val screen = ScreenPresentation()
+
     /**
      * 画面摆放结论：屏幕上该显示什么、视图矩形与是否铺黑都只在这里产出，界面只读。
      *
-     * 只有 [settlePresentation] 一个写点，且只在控制层线程调用；容器尺寸变化当场提交几何。
+     * 容器尺寸变化由 [onPicturePlacementFacts] 当场提交几何；其余由 [settlePresentation] 派生。
      */
-    private val _picturePlacement = MutableStateFlow(PicturePlacement())
-    val picturePlacement: StateFlow<PicturePlacement> = _picturePlacement.asStateFlow()
+    val picturePlacement: StateFlow<PicturePlacement> = screen.picturePlacement
     /** 当前加载目标有没有视频轨：没有视频轨的条目没有视频方向，按屏幕方向档处理。 */
-    private val _targetHasVideo = MutableStateFlow(true)
-    val targetHasVideo: StateFlow<Boolean> = _targetHasVideo.asStateFlow()
+    val targetHasVideo: StateFlow<Boolean> = screen.targetHasVideo
     /** 这次黑屏不显示缓冲提示：后台切集与播放态回前台撤帧。 */
-    private val _quietBlack = MutableStateFlow(false)
-    val quietBlack: StateFlow<Boolean> = _quietBlack.asStateFlow()
+    val quietBlack: StateFlow<Boolean> = screen.quietBlack
     /**
      * 载体已有帧的作废事实：屏上没有可显示的画面、播放核心重设视口时递增，界面转给画面载体。
      * 载体收到后纹理里那一帧不再算数，要等下一帧才可能重新成立「画面已就位」。
      */
-    private val _frameDiscards = MutableStateFlow(0L)
-    val frameDiscards: StateFlow<Long> = _frameDiscards.asStateFlow()
+    val frameDiscards: StateFlow<Long> = screen.frameDiscards
 
     /** 播放核心重设视口：载体要把旧几何那一帧藏起来，等新帧上屏再显示。 */
-    private val _viewportGeometrySets = MutableStateFlow(0L)
-    val viewportGeometrySets: StateFlow<Long> = _viewportGeometrySets.asStateFlow()
-
-    /**
-     * 载体已回报「画面已就位」，但那一刻没有可用比例：帧先到、比例后到。
-     * 记下来等比例到达直接采纳，不要求再出一帧；屏上没有画面时随作废一起清掉。
-     */
-    private var carrierFrameAwaitingAspect = false
-
-    /**
-     * 切集期间载体在本次加载确认会出画面之前回报过一帧。
-     * 暂停态没有后续帧，确认到达时按本次加载的帧重新判一次；播放态后续还有新帧，
-     * 早到的那一帧仍可能是上一条视频残留的缓冲，继续等确认之后到达的帧。
-     */
-    private var carrierFrameAwaitingOutput = false
-
-    /**
-     * 画面载体最近一次回报的布局宽高：比例晚于帧到达时，据此判定那一刻视图矩形是否已按新比例提交。
-     * 布局事实只由载体回报，控制层不自己推算视图尺寸。
-     */
-    private var carrierLaidOutSize: VideoDisplaySize? = null
-
-    /** 打开交接之前那个目标的比例：交接期间不拿它当新目标的比例，取消交接时原样恢复。 */
-    private var aspectRatioBeforeHandover: Double? = null
+    val viewportGeometrySets: StateFlow<Long> = screen.viewportGeometrySets
 
     /**
      * 当前加载代际：目标、令牌、出声归属、屏上画面与就绪证据都只由它持有。
@@ -198,16 +174,16 @@ class PlaybackController(
     /** 已下发给引擎的静音状态；只在推导结果变化时写一次。 */
     private var audioMuted = false
 
-    // 以下属性都是当前代际的投影：代际为 null 时读默认值。
-    // 代际事实只由它自己的迁移方法修改，控制层只读，不在这里逐字段组装。
+    // 以下属性是当前代际或画面呈现的投影：代际为 null 时读默认值。
+    // 代际与画面事实只由各自的迁移方法修改，控制层只读，不在这里逐字段组装。
 
     /** 屏幕上停着的是哪一帧；撤旧帧与比例切换都只认它。 */
     private val screenFrame: ScreenFrame
-        get() = generation?.screenFrame ?: ScreenFrame.None
+        get() = screen.screenFrame
 
     /** 切集起点沿用的旧画面比例；没有沿用旧画面时为空。 */
     private val originAspectRatio: Double?
-        get() = generation?.originAspectRatio
+        get() = screen.originAspectRatio
 
     /**
      * 本次加载的目标是否已确认会出画面（收到过重配、首帧信号或引擎回报的出帧）。
@@ -215,18 +191,11 @@ class PlaybackController(
      * 切集阶段早到的帧先记下，确认成立时再按暂停态判一次。
      */
     private val switchOutputLive: Boolean
-        get() = generation?.outputLive ?: false
+        get() = screen.outputLive
 
     /** 片尾恢复就绪后保持黑底，直到播放/暂停、seek、新加载或 stop。 */
     private val holdBlack: Boolean
-        get() = generation?.holdBlack ?: false
-
-    /**
-     * 黑屏期间不显示缓冲提示：后台切集、播放态回前台撤帧与打开另一个目标这三类黑屏。
-     * 出画面、回退原片、新加载与会话结束时清除。
-     */
-    private val generationQuietBlack: Boolean
-        get() = generation?.quietBlack ?: false
+        get() = screen.holdBlack
 
     /**
      * 当前是否有可渲染的 Surface。Surface 销毁后为假：
@@ -439,7 +408,7 @@ class PlaybackController(
 
     /** 目标首次接管视频输出的时刻；用来区分「解不出帧」与「帧出了没上屏」。 */
     private val loadOutputLiveAtMillis: Long?
-        get() = generation?.outputLiveAtMillis
+        get() = screen.outputLiveAtMillis
 
     /** 本次加载的来源；只用于诊断日志区分打开、手动、列表与片尾。 */
     private var loadSource = LoadTrigger.Open
@@ -541,17 +510,19 @@ class PlaybackController(
         val current = generation ?: return
         if (current.isHandoverPending) return
         // 旧目标已就绪才留可恢复的画面事实；旧目标还在加载时没有可恢复的屏上帧。
-        val snapshot = if (current.phase == LoadPhase.None) {
+        val ready = current.phase == LoadPhase.None
+        val screenSnapshot = screen.beginHandover(
+            capture = ready,
+            currentAspectRatio = _videoAspectRatio.value,
+        )
+        val snapshot = if (ready && screenSnapshot != null) {
             HandoverSnapshot(
                 kind = current.kind,
-                screenFrame = current.screenFrame,
-                originAspectRatio = current.originAspectRatio,
-                holdBlack = current.holdBlack,
-                quietBlack = current.quietBlack,
                 audioOwner = current.audioOwner,
                 loadToken = current.loadToken,
                 mediaLoaded = current.mediaLoaded,
                 hasVideo = current.hasVideo,
+                screen = screenSnapshot,
             )
         } else {
             null
@@ -568,8 +539,7 @@ class PlaybackController(
         switchFramePending = false
         switchPlaybackStarted = false
         syncAudioMute()
-        // 旧目标的比例不再属于屏上画面：新目标上报比例之前，矩形按未知处理；取消交接时原样恢复。
-        aspectRatioBeforeHandover = _videoAspectRatio.value
+        // 旧目标的比例不再属于屏上画面：新目标上报比例之前，矩形按未知处理；取消交接时由画面快照恢复。
         _videoAspectRatio.value = null
         settlePresentation()
     }
@@ -590,7 +560,7 @@ class PlaybackController(
         current.restoreHandover(snapshot)
         syncAudioMute()
         // 交接期间没有新目标的比例：回到交接前的画面，比例也回到交接前那一个。
-        _videoAspectRatio.value = aspectRatioBeforeHandover
+        _videoAspectRatio.value = screen.restoreHandover(snapshot.screen)
         settlePresentation()
         // 屏上确实没有帧时（交接前就没有画面）按播放态回前台的路径等新帧。
         if (screenFrame == ScreenFrame.None && foreground && rendersPicture) {
@@ -782,14 +752,14 @@ class PlaybackController(
         if (!active || paused || holdBlack) return
         if (screenFrame != ScreenFrame.None) {
             // 撤帧已经发生：即使处于加载/切集阶段、本次不进入等新帧等待，黑屏期间也不显示提示。
-            generation?.dropFrameQuietly()
+            generation?.let { screen.dropFrameQuietly() }
             settlePresentation()
         }
         // 与 Surface 重挂同一条等新帧路径：3 秒无新帧翻转一次视频输出，等待有上限。
         val waiting = beginSurfaceRestore(reason = "回前台播放态")
         // 本来就没有画面但确实进入等待：同样按黑屏无提示处理。
-        if (waiting && !_picturePlacement.value.showsPicture) {
-            generation?.dropFrameQuietly()
+        if (waiting && !picturePlacement.value.showsPicture) {
+            generation?.let { screen.dropFrameQuietly() }
             settlePresentation()
         }
     }
@@ -819,7 +789,7 @@ class PlaybackController(
             // Surface 销毁后屏幕上没有画面：回前台按黑底等首个新帧。
             // 打开交接要恢复的画面事实随 Surface 一起消失，撤销时不能再声称还有帧。
             if (generation?.isHandoverPending == true) generation?.clearHandover()
-            generation?.dropFrame()
+            generation?.let { screen.dropFrame() }
             settlePresentation()
             cancelSurfaceRestore()
         }
@@ -830,60 +800,30 @@ class PlaybackController(
 
     /**
      * 画面载体产出「画面已就位」：纹理里有帧，[laidOutWidth]/[laidOutHeight] 是视图此刻的布局宽高。
-     * 屏上还没有画面时，撤黑只认这一条，且只认归属本次加载的帧。
-     *
-     * 本次加载确认会出画面之前到达的帧可能是上一条视频残留的缓冲，当场不撤黑；切集期间先记下，
-     * 暂停态没有后续帧，确认到达时重新判一次。
-     *
-     * 矩形是否已按当前比例提交由这里用自己的摆放结论判：视图还是旧矩形时就撤黑，会露出一帧
-     * 按新几何渲染、按旧几何显示的画面。比例未知的那一帧没有可显示的几何，不算有画面，
-     * 等比例到达再采纳。
-     *
-     * 这里的比例闸只决定「这一帧能不能采纳」；[PicturePlacement.blackLayer] 里的比例判据决定
-     * 「这一刻盖不盖」，两者取同一个 [hasKnownVideoAspectRatio]，不是两套判据。
+     * 屏上还没有画面时，撤黑只认这一条，且只认归属本次加载的帧；载体帧判定与等待状态都在画面呈现 module。
      */
     fun onPicturePresented(laidOutWidth: Int, laidOutHeight: Int) {
-        // 布局事实先记下：比例晚到时要拿它判那一刻的矩形是否已提交。
-        carrierLaidOutSize = VideoDisplaySize(laidOutWidth, laidOutHeight)
-        if (!active || !mediaLoaded) return
-        if (screenFrame != ScreenFrame.None && screenFrame != ScreenFrame.Origin) return
-        // 帧归属：本次加载确认会出画面之前到达的帧可能是上一条视频残留的缓冲，不算本次加载的帧。
-        if (!switchOutputLive) {
-            carrierFrameAwaitingOutput = loadPhase == LoadPhase.Switching
-            return
-        }
-        judgeCarrierFrame()
+        val adopt = screen.onCarrierFramePresented(
+            laidOutWidth = laidOutWidth,
+            laidOutHeight = laidOutHeight,
+            active = active,
+            mediaLoaded = mediaLoaded,
+            switching = loadPhase == LoadPhase.Switching,
+            targetAspectRatio = _videoAspectRatio.value,
+            viewportApplied = engine.isViewportApplied(),
+        )
+        if (adopt) adoptTargetFrame()
     }
 
-    /** 载体这一帧能不能采纳：比例已知、视图矩形已提交、窗口几何已生效，三条都成立才撤黑。 */
-    private fun judgeCarrierFrame() {
-        if (!hasKnownVideoAspectRatio(_videoAspectRatio.value)) {
-            // 帧已经到了、比例还没到：记下载体已经确认，比例到达即采纳，不等下一帧。
-            carrierFrameAwaitingAspect = true
-            return
-        }
-        // 视图矩形还没提交时不算已就位：布局跟上后载体再回报一次，那时才放行。
-        if (!carrierRectCommitted()) return
-        // 窗口几何还没生效时放行会露出旧几何那一帧：宁可黑底等，也不显示被拉伸的画面。
-        if (!engine.isViewportApplied()) return
-        adoptTargetFrame()
-    }
-
-    /**
-     * 本次加载确认会出画面：暂停态切集没有后续帧，确认之前到达的那一帧现在按本次加载的帧重新判一次。
-     */
+    /** 本次加载确认会出画面时重新判一次早到的载体帧；可采纳就采纳。 */
     private fun settleCarrierFrameAwaitingOutput() {
-        if (!carrierFrameAwaitingOutput) return
-        carrierFrameAwaitingOutput = false
-        if (!paused || !mediaLoaded) return
-        if (screenFrame != ScreenFrame.None && screenFrame != ScreenFrame.Origin) return
-        judgeCarrierFrame()
-    }
-
-    /** 视图矩形是否已按摆放结论提交：布局宽高取画面载体最近一次回报，没回报过不算提交。 */
-    private fun carrierRectCommitted(): Boolean {
-        val laidOut = carrierLaidOutSize ?: return false
-        return pictureViewportCommitted(_picturePlacement.value.viewport, laidOut.width, laidOut.height)
+        val adopt = screen.settleCarrierFrameAwaitingOutput(
+            paused = paused,
+            mediaLoaded = mediaLoaded,
+            targetAspectRatio = _videoAspectRatio.value,
+            viewportApplied = engine.isViewportApplied(),
+        )
+        if (adopt) adoptTargetFrame()
     }
 
     /**
@@ -894,20 +834,7 @@ class PlaybackController(
      * 因此不等帧，也不要一次重绘；缩放由画面载体采样完成。
      */
     fun onPicturePlacementFacts(containerWidth: Int, containerHeight: Int, orientationPending: Boolean) {
-        val current = _picturePlacement.value
-        val geometry =
-            if (containerWidth > 0 && containerHeight > 0) {
-                current.withGeometry(
-                    containerWidth = containerWidth.toFloat(),
-                    containerHeight = containerHeight.toFloat(),
-                )
-            } else {
-                current
-            }
-        val next = geometry.withOrientationPending(orientationPending)
-        if (next != current) {
-            _picturePlacement.value = next
-        }
+        screen.onPlacementFacts(containerWidth, containerHeight, orientationPending)
     }
 
     /**
@@ -1041,8 +968,10 @@ class PlaybackController(
         if (handover != null) {
             // 打开交接才静音：旧片已经停声，新目标出画面或加载完成前不放声。
             current.beginOpen(index, media.playbackLocation)
+            screen.beginOpen()
         } else {
             current.beginFirst(index, media.playbackLocation)
+            screen.beginFirst()
         }
         _currentIndex.value = index
         _progress.value = PlaybackProgress()
@@ -1109,16 +1038,15 @@ class PlaybackController(
         switchFailureReported = false
         // 切集起点屏幕上的画面与比例都取自摆放结论：前台有画面时沿用为 Origin，
         // 后台切集不继承屏上旧画面。
-        val placement = _picturePlacement.value
+        val placement = picturePlacement.value
         val inheritOrigin = foreground && placement.showsPicture
         // 打开交接中被切集接管：交接的静音属于旧代际，换到切集代际前必须先停住声音。
         engine.pause()
         // 切集建立新代际：前台沿用旧画面，后台铺黑等新帧；旧代际的静音与令牌到此作废。
         val current = newGeneration()
         generation = current
-        current.beginSwitch(
-            targetIndex = index,
-            targetUrl = media.playbackLocation,
+        current.beginSwitch(targetIndex = index, targetUrl = media.playbackLocation)
+        screen.beginSwitch(
             inheritOrigin = inheritOrigin,
             originAspectRatio = if (inheritOrigin) placement.aspectRatio else null,
         )
@@ -1134,31 +1062,15 @@ class PlaybackController(
     }
 
     /**
-     * 唯一的派生点：把当前事实交给 [deriveSurfacePresentation]，再收进画面摆放结论。
+     * 唯一的派生点：把当前事实交给画面呈现 module 派生并收进画面摆放结论。
      * 切集起点、新帧上屏、切集就绪、失败或取消回原片、新加载开始、会话结束、Surface 重建时调用；
      * 「撤旧帧」与「比例采纳」都只在这里一起发生。
      */
     private fun settlePresentation() {
-        val presentation = deriveSurfacePresentation(
-            screenFrame = screenFrame,
-            targetHasVideo = generationTargetHasVideo,
-            holdBlack = holdBlack,
-            originAspectRatio = originAspectRatio,
+        screen.settle(
             targetAspectRatio = _videoAspectRatio.value,
-            quietBlack = generationQuietBlack,
+            targetHasVideo = generationTargetHasVideo,
         )
-        val wasShowingPicture = _picturePlacement.value.showsPicture
-        _picturePlacement.value = _picturePlacement.value.withPresentation(presentation)
-        _targetHasVideo.value = presentation.targetHasVideo
-        _quietBlack.value = presentation.quietBlack
-        // 画面由有变无才是真的撤帧：载体纹理里那一帧不再算数，新目标要等自己的帧才撤黑。
-        // 屏上本来就没有画面时再作废没有帧可撤，还会把刚记下的待采纳确认一起清掉。
-        if (wasShowingPicture && !presentation.showsPicture) {
-            _frameDiscards.value += 1
-            // 载体之前那次确认随作废一起失效，不能拿它去配后到的比例。
-            carrierFrameAwaitingAspect = false
-            carrierFrameAwaitingOutput = false
-        }
     }
 
     /** 切集目标切换时共用的状态重置；缓冲计时由调用方决定。 */
@@ -1193,6 +1105,7 @@ class PlaybackController(
         // 连点只把目标前移并进事件时间线，不再单独写一行日志。
         generation?.noteRetarget(media.name, guardElapsed.elapsedMillis())
         generation?.retarget(index, media.playbackLocation)
+        screen.retarget()
         // 目标前移后比例按切集起点同口径清空：中间目标的比例不能摆到最终目标的画面上。
         _videoAspectRatio.value = null
         applySwitchTarget(index, newSwitch = false)
@@ -1211,7 +1124,7 @@ class PlaybackController(
             return null
         }
         endBufferingIndicator()
-        generation?.resetReadyForLoad(resumeLookupDone = true)
+        resetReadyForLoad(resumeLookupDone = true)
         beginReadyTracking()
         switchPlaybackStarted = false
         restartFromStartAfterRestore = false
@@ -1536,7 +1449,7 @@ class PlaybackController(
         // 目标已确认会出画面，画面却可能还没上屏：这里不撤屏上的旧帧。
         // 记下接管与时刻：失败行据此区分「解不出帧」与「帧出了没上屏」，
         // 载体在此之后回报的帧才算归属本次加载。
-        current.noteOutputLive(guardElapsed.elapsedMillis())
+        screen.noteOutputLive(guardElapsed.elapsedMillis())
         settleCarrierFrameAwaitingOutput()
         val phase = loadPhase
         if (phase == LoadPhase.None) return
@@ -1651,7 +1564,7 @@ class PlaybackController(
         val current = generation ?: return
         if (!current.accepts(loadToken, null)) return
         // 引擎回报本次加载出了一帧：载体在此之后回报的帧才算归属本次加载。
-        current.noteOutputLive(guardElapsed.elapsedMillis())
+        screen.noteOutputLive(guardElapsed.elapsedMillis())
         settleCarrierFrameAwaitingOutput()
         if (awaitingSurfaceFrame) {
             cancelSurfaceRestore()
@@ -1686,11 +1599,11 @@ class PlaybackController(
      * 打开交接也在这一刻解除静音并重新下发淡入（出画面即放声）。
      */
     private fun adoptTargetFrame() {
-        carrierFrameAwaitingAspect = false
-        carrierFrameAwaitingOutput = false
-        generation?.showTargetFrame()
         releaseOpeningAudio()
-        settlePresentation()
+        screen.adoptTargetFrame(
+            targetAspectRatio = _videoAspectRatio.value,
+            targetHasVideo = generationTargetHasVideo,
+        )
     }
 
     override fun onPauseChanged(paused: Boolean) {
@@ -1784,7 +1697,7 @@ class PlaybackController(
     /** 顺序播完且不再继续：结束会话，播放键可重开当前文件。 */
     private fun endSession() {
         clearPendingSwitchFrame()
-        generation?.setQuietBlack(false)
+        screen.setQuietBlack(false)
         // 会话结束：恢复播放由播放键重开，这里只收起预览、静音与吞掉的暂停回声。
         active = false
         // 播完停在末帧：意图是暂停，播放键据此重开当前文件。
@@ -1797,7 +1710,7 @@ class PlaybackController(
     /** 用户恢复播放操作：解除片尾黑底，并允许后续失败重新提示。 */
     private fun clearRestoreHoldOnUserAction() {
         if (loadPhase != LoadPhase.None) return
-        generation?.setHoldBlack(false)
+        screen.setHoldBlack(false)
         settlePresentation()
         switchFailureReported = false
     }
@@ -1895,7 +1808,7 @@ class PlaybackController(
         }
         // 暂停态没有更靠后的出帧信号：就绪即用目标帧替换屏上的旧画面。
         if (paused && foreground && rendersPicture && screenFrame == ScreenFrame.Origin) {
-            generation?.showTargetFrame()
+            screen.showTargetFrame()
         }
         // 撤黑不在这里发生：内容信号只到就绪，画面只认载体归属本次加载的帧。
         settlePresentation()
@@ -1954,6 +1867,7 @@ class PlaybackController(
         guardJob = null
         // 计时与重发预算都以最近一次目标重新起算。
         generation?.beginGuardTracking(newSwitch)
+        if (newSwitch) screen.resetOutputLiveAtMillis()
         guardElapsed.reset()
         guardElapsed.start()
         armLoadGuard()
@@ -2164,16 +2078,17 @@ class PlaybackController(
         val targetIndex = loadTargetIndex
         val previous = generation
         val position = playedPositionMillis
+        val keepFrame = screenFrame
+        val keepOriginAspect = originAspectRatio
         val keepBlack = holdBlack
         val current = newGeneration()
         // 换的是传输、不是新的一次加载：预算与新传输结果跟着同一个目标走。
         current.carryTransportBudgetFrom(previous)
         generation = current
-        current.beginRestore(
-            targetIndex = targetIndex,
-            targetUrl = media.playbackLocation,
-            screenFrame = previous?.screenFrame ?: ScreenFrame.None,
-            originAspectRatio = previous?.originAspectRatio,
+        current.beginRestore(targetIndex = targetIndex, targetUrl = media.playbackLocation)
+        screen.beginRestore(
+            screenFrame = keepFrame,
+            originAspectRatio = keepOriginAspect,
             holdBlack = keepBlack,
         )
         syncAudioMute()
@@ -2224,7 +2139,7 @@ class PlaybackController(
      */
     private fun abandonFrameOnFailure() {
         if (!switchOutputLive) return
-        generation?.abandonFrame()
+        screen.abandonFrame()
         settlePresentation()
     }
 
@@ -2371,21 +2286,17 @@ class PlaybackController(
         // 片尾自动切集失败或取消不能续播：恢复期不沿用旧帧，按黑底等原片重新出帧。
         // 恢复一律保持暂停，所以只要这次切集来自片尾就挂黑底；无帧兜底已挂起时继续挂着。
         val keepBlack = holdBlack || switchOriginEnded
-        val previous = generation
-        // 恢复原片建立新代际：旧切集代际（含打开交接的静音）到此作废。
-        val current = newGeneration()
-        generation = current
         // 屏幕上停着的帧继续沿用：恢复期不重新铺黑，除非原来就是黑底。
         // 沿用哪一帧按屏上真实身份判：切集起点的旧画面还在，就按原片比例摆回；
         // 目标帧已上屏时原片画面已不在，改标成 Origin 会把原片比例套到目标帧上，
         // 因此撤帧铺黑，等原片重新出帧。
-        val restoreFrame =
-            if (previous?.screenFrame == ScreenFrame.Origin) ScreenFrame.Origin else ScreenFrame.None
-        val restoreAspect =
-            if (restoreFrame == ScreenFrame.Origin) previous?.originAspectRatio else null
-        current.beginRestore(
-            targetIndex = originIndex,
-            targetUrl = origin.playbackLocation,
+        val restoreFrame = if (screenFrame == ScreenFrame.Origin) ScreenFrame.Origin else ScreenFrame.None
+        val restoreAspect = if (restoreFrame == ScreenFrame.Origin) originAspectRatio else null
+        // 恢复原片建立新代际：旧切集代际（含打开交接的静音）到此作废。
+        val current = newGeneration()
+        generation = current
+        current.beginRestore(targetIndex = originIndex, targetUrl = origin.playbackLocation)
+        screen.beginRestore(
             screenFrame = restoreFrame,
             originAspectRatio = restoreAspect,
             holdBlack = keepBlack,
@@ -2440,7 +2351,7 @@ class PlaybackController(
         switchFramePending = false
         endPendingFrameWatchdog()
         // 片尾没有可显示的首帧：直到下一次用户操作或新加载前保持黑底。
-        generation?.setHoldBlack(blackHold)
+        screen.setHoldBlack(blackHold)
         settlePresentation()
         // 普通恢复成功后允许后续真实失败重新提示；黑底期间保持去重到用户操作。
         if (!blackHold) switchFailureReported = false
@@ -2671,6 +2582,7 @@ class PlaybackController(
     private fun resetLoadState() {
         resetLoadSession()
         generation = null
+        screen.clear()
         syncAudioMute()
         endBufferingIndicator()
         cancelSurfaceRestore()
@@ -2685,9 +2597,15 @@ class PlaybackController(
     /** 开始一轮加载：续播位置未查明前不允许判定就绪，seek 序号从零比较。 */
     private fun beginLoadTracking() {
         loadGeneration++
-        generation?.resetReadyForLoad(resumeLookupDone = _resumeMode.value == ResumeMode.FromStart)
+        resetReadyForLoad(resumeLookupDone = _resumeMode.value == ResumeMode.FromStart)
         beginReadyTracking()
         userSeeked = false
+    }
+
+    /** 进入新一轮加载：代际与画面呈现的上一轮输出确认一起作废；屏上停着目标画面时撤成黑底。 */
+    private fun resetReadyForLoad(resumeLookupDone: Boolean) {
+        generation?.resetReadyForLoad(resumeLookupDone)
+        screen.resetForNewLoad()
     }
 
     /** 新加载作废旧跳转：上一代的预览、落定与执行回报都不再有效。 */
@@ -2698,8 +2616,7 @@ class PlaybackController(
     /** 进入一轮加载，并清掉上一轮的新帧等待与切集计时。 */
     private fun beginReadyTracking() {
         // 上一轮记下的那次载体确认属于上一轮加载，不能拿来撤这一轮的黑底。
-        carrierFrameAwaitingAspect = false
-        carrierFrameAwaitingOutput = false
+        screen.clearCarrierFrameAwaiting()
         switchFramePending = false
         cancelLoadGuard()
         endPendingFrameWatchdog()
@@ -2797,10 +2714,7 @@ class PlaybackController(
         val current = generation ?: return
         if (!current.accepts(loadToken, null)) return
         // 比例晚于帧到达时记下的那次确认属于重设之前那一帧，一并作废。
-        carrierFrameAwaitingAspect = false
-        carrierFrameAwaitingOutput = false
-        _frameDiscards.value += 1
-        _viewportGeometrySets.value += 1
+        screen.onViewportGeometrySet()
     }
 
     override fun onVideoSizeChanged(width: Int, height: Int, loadToken: Int) {
@@ -2817,14 +2731,13 @@ class PlaybackController(
         diagnostics.log { "视频尺寸: ${width}x${height} 比例=${size.aspectRatio}" }
         // 帧早于比例到达：摆放按这个比例重新派生之后，矩形已提交才采纳，不等下一帧（暂停态没有新帧）。
         // 矩形还没跟上就等载体下一次回报布局，那一次同样不要求出新帧。
-        val awaitingCarrierFrame = carrierFrameAwaitingAspect
-        settlePresentation()
         if (
-            awaitingCarrierFrame &&
-            mediaLoaded &&
-            (screenFrame == ScreenFrame.None || screenFrame == ScreenFrame.Origin) &&
-            carrierRectCommitted() &&
-            engine.isViewportApplied()
+            screen.onTargetAspectRatioChanged(
+                targetAspectRatio = size.aspectRatio,
+                targetHasVideo = generationTargetHasVideo,
+                mediaLoaded = mediaLoaded,
+                viewportApplied = engine.isViewportApplied(),
+            )
         ) {
             adoptTargetFrame()
         }
