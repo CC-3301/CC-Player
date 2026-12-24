@@ -24,12 +24,19 @@ class WebDavStreams(
 
     /** 登记一次准备：调用方只提供打开读句柄的挂起函数。 */
     override fun prepare(location: String): PreparedSource {
-        val handoff = server.prepareHandoff(location) {
-            val target = targetOf(location)
+        val preparedLocation = location
+        val handoff = server.prepareHandoff(preparedLocation) {
+            val target = targetOf(preparedLocation)
             transport.openRead(target.url, target.username, target.password, size = 0)
         }
         return object : PreparedSource {
-            override suspend fun probe(location: String) = handoff.probe()
+            override suspend fun probe(location: String) {
+                // 预置槽按登记位置持有，试连换了位置就不能把句柄交进别的位置或留在无人取用的槽里。
+                if (location != preparedLocation) {
+                    throw MediaSourceException(MediaFailure.NotFound, "探测位置与登记位置不一致：$location")
+                }
+                handoff.probe()
+            }
 
             override fun discard() = handoff.discard()
         }
