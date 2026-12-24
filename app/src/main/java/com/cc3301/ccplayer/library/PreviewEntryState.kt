@@ -14,7 +14,7 @@ internal sealed interface PreviewEntryResult {
 
 /**
  * 抽帧状态：一个条目在本次运行内的抽帧状况——上次结果、已试次数、最早可再试时刻、是否对预取抑制。
- * 由抽帧源持有，抽帧源与可见请求调度器读同一份；只描述结果，不含进行中的任务（ADR-0043）。
+ * 由抽帧源持有，抽帧源与可见请求调度器读同一份；只描述结果，不含进行中的任务。
  */
 class PreviewEntryState internal constructor() {
 
@@ -139,7 +139,7 @@ internal val PreviewEntryLookup.attemptsOrNull: Int?
 /**
  * 抽帧状态表：一个条目一份状态，按最近使用排序保留有限条数。
  *
- * 容量满时淘汰最久未用的一条，其余记录的状态保持不动；记录满不再整体清空（ADR-0043）。
+ * 容量满时淘汰最久未用的一条，其余记录的状态保持不动；记录满不再整体清空。
  * 淘汰掉的键另记一份，查询据此与「本次没碰过」区分；无图记忆过期只让无图不再命中，记录本身留下。
  */
 internal class PreviewEntryStates(
