@@ -63,23 +63,21 @@ internal enum class AudioOwner {
  */
 internal data class HandoverSnapshot(
     val kind: LoadKind,
-    val screenFrame: ScreenFrame,
-    val originAspectRatio: Double? = null,
-    val holdBlack: Boolean,
-    val quietBlack: Boolean,
     val audioOwner: AudioOwner,
     val loadToken: Int = NO_LOAD_TOKEN,
     val mediaLoaded: Boolean = false,
     val hasVideo: Boolean = true,
+    /** 打开交接前画面事实的快照，撤销时交回 [ScreenPresentation]。 */
+    val screen: ScreenHandover,
 )
 
 /**
- * 一次加载的代际：目标、引擎令牌、出声归属、屏上画面与就绪证据的唯一持有者。
+ * 一次加载的代际：目标、引擎令牌、出声归属与就绪证据的唯一持有者。
  *
  * 每次新的加载意图（首次、打开、切集、恢复）建立一个代际；改目标与重发沿用同一代际，
  * 只更新代际内部的目标与这次引擎加载的令牌。所有引擎回调先按 [accepts] 校验是不是当前代际，
- * 旧代际的完成、出帧与失败一律丢弃。代际在目标就绪后继续持有屏上画面，
- * 直到下一次加载意图替换它或会话结束把它作废。
+ * 旧代际的完成、出帧与失败一律丢弃。屏上画面由 [ScreenPresentation] 持有，
+ * 代际只管加载迁移，每次迁移由调用方同时通知画面呈现。
  *
  * 上面这些事实只能由本类的迁移方法修改：调用方只读事实，不逐字段组装。
  */
@@ -115,22 +113,6 @@ internal class LoadGeneration(
     var audioOwner: AudioOwner = AudioOwner.None
         private set
 
-    /** 屏上停着哪一帧；[ScreenFrame.Origin] 表示切集期间沿用上一代的画面。 */
-    var screenFrame: ScreenFrame = ScreenFrame.None
-        private set
-
-    /** 沿用旧画面时按它的比例摆放；不沿用或目标画面接管后不用。 */
-    var originAspectRatio: Double? = null
-        private set
-
-    /** 片尾黑底；直到用户操作或新加载才解除。 */
-    var holdBlack: Boolean = false
-        private set
-
-    /** 黑屏期间不显示缓冲提示：后台切集与播放态回前台撤帧这两类黑屏。 */
-    var quietBlack: Boolean = false
-        private set
-
     /** 打开交接的撤销快照；新目标一开始加载就失效。 */
     var handover: HandoverSnapshot? = null
         private set
@@ -163,8 +145,6 @@ internal class LoadGeneration(
         private set
     var deferredReadyNeedsFrame: Boolean? = null
         private set
-    var outputLive: Boolean = false
-        private set
 
     /** 看护与事件时间线：都按本代际自己的累计运行时长记。 */
     val elapsed = RunningDuration(nowMillis)
@@ -174,8 +154,6 @@ internal class LoadGeneration(
     var firstFrameAtMillis: Long? = null
         private set
     var positionAdvancedAtMillis: Long? = null
-        private set
-    var outputLiveAtMillis: Long? = null
         private set
     var retriedAtMillis: Long? = null
         private set
@@ -207,14 +185,12 @@ internal class LoadGeneration(
     fun beginFirst(targetIndex: Int, targetUrl: String?) {
         beginInitial(LoadKind.First, targetIndex, targetUrl)
         audioOwner = AudioOwner.Target
-        quietBlack = false
     }
 
-    /** 打开新目标：接管打开交接，新目标就绪前谁都不出声，黑屏期间不显示缓冲提示。 */
+    /** 打开新目标：接管打开交接，新目标就绪前谁都不出声。 */
     fun beginOpen(targetIndex: Int, targetUrl: String?) {
         beginInitial(LoadKind.Open, targetIndex, targetUrl)
         audioOwner = AudioOwner.Opening
-        quietBlack = true
     }
 
     private fun beginInitial(kind: LoadKind, targetIndex: Int, targetUrl: String?) {
@@ -225,33 +201,15 @@ internal class LoadGeneration(
         // 新目标一开始加载，交接快照与交接期间的片尾事实都不再成立。
         handover = null
         handoverEndedAtEpisode = false
-        outputLive = false
-        screenFrame = ScreenFrame.None
-        originAspectRatio = null
-        holdBlack = false
     }
 
-    /**
-     * 切集：前台且屏上有画面时沿用旧画面（[ScreenFrame.Origin]），目标画面接管前都按旧比例摆放；
-     * 否则铺黑等新帧。撤黑只认归属本次加载的帧。
-     */
-    fun beginSwitch(
-        targetIndex: Int,
-        targetUrl: String?,
-        inheritOrigin: Boolean = false,
-        originAspectRatio: Double? = null,
-        quietBlack: Boolean = true,
-    ) {
+    /** 切集：建立新代际；屏上画面由 [ScreenPresentation.beginSwitch] 迁移。 */
+    fun beginSwitch(targetIndex: Int, targetUrl: String?) {
         kind = LoadKind.Switch
         phase = LoadPhase.Switching
         this.targetIndex = targetIndex
         this.targetUrl = targetUrl
         audioOwner = AudioOwner.None
-        screenFrame = if (inheritOrigin) ScreenFrame.Origin else ScreenFrame.None
-        this.originAspectRatio = originAspectRatio
-        holdBlack = false
-        this.quietBlack = quietBlack
-        outputLive = false
     }
 
     /** 改目标：切集缓冲期间把目标前移，沿用同一代际与阶段。 */
@@ -259,30 +217,18 @@ internal class LoadGeneration(
         this.targetIndex = targetIndex
         this.targetUrl = targetUrl
         phase = LoadPhase.Switching
-        outputLive = false
     }
 
     /**
-     * 恢复原片：屏上画面取传入值，[holdBlack] 为真时按黑底等原片重新出帧。
+     * 恢复原片：建立新代际；屏上画面由 [ScreenPresentation.beginRestore] 迁移。
      * 恢复一律以暂停开始，出声由引擎状态决定。
      */
-    fun beginRestore(
-        targetIndex: Int,
-        targetUrl: String?,
-        screenFrame: ScreenFrame,
-        originAspectRatio: Double? = null,
-        holdBlack: Boolean,
-    ) {
+    fun beginRestore(targetIndex: Int, targetUrl: String?) {
         kind = LoadKind.Restore
         phase = LoadPhase.Restoring
         this.targetIndex = targetIndex
         this.targetUrl = targetUrl
         audioOwner = AudioOwner.None
-        this.screenFrame = screenFrame
-        this.originAspectRatio = originAspectRatio
-        this.holdBlack = holdBlack
-        quietBlack = false
-        outputLive = false
     }
 
     /**
@@ -322,14 +268,9 @@ internal class LoadGeneration(
         phase = LoadPhase.Pending
         forgetLoad()
         audioOwner = AudioOwner.Opening
-        screenFrame = ScreenFrame.None
-        originAspectRatio = null
-        holdBlack = false
-        quietBlack = true
         handover = snapshot
         mediaLoaded = false
         hasVideo = true
-        outputLive = false
         seekPendingForReady = false
         deferredReadyNeedsFrame = null
     }
@@ -342,17 +283,13 @@ internal class LoadGeneration(
         kind = snapshot.kind
         phase = LoadPhase.None
         audioOwner = snapshot.audioOwner
-        screenFrame = snapshot.screenFrame
-        originAspectRatio = snapshot.originAspectRatio
-        holdBlack = snapshot.holdBlack
-        quietBlack = snapshot.quietBlack
         loadToken = snapshot.loadToken
         mediaLoaded = snapshot.mediaLoaded
         hasVideo = snapshot.hasVideo
         handover = null
     }
 
-    /** 目标就绪：加载阶段结束，画面归本代际；就绪证据与交接快照一起清掉。 */
+    /** 目标就绪：加载阶段结束，就绪证据与交接快照一起清掉。 */
     fun markReady() {
         phase = LoadPhase.None
         handover = null
@@ -360,21 +297,9 @@ internal class LoadGeneration(
         deferredReadyNeedsFrame = null
     }
 
-    /**
-     * 目标已确认会出画面（重配、首帧信号或引擎回报的出帧）：记下时刻，
-     * 载体在此之后回报的帧才算归属本次加载。
-     */
-    fun noteOutputLive(atMillis: Long) {
-        outputLive = true
-        if (outputLiveAtMillis == null) outputLiveAtMillis = atMillis
-    }
-
     /** 进入新一轮加载：上一轮的加载与就绪证据作废；[resumeLookupDone] 表示这次不用再查续播位置。 */
     fun resetReadyForLoad(resumeLookupDone: Boolean) {
         clearLoadEvidence()
-        outputLive = false
-        // 上一轮加载自己的画面不再算数：屏上停着目标画面时撤成黑底。
-        if (screenFrame == ScreenFrame.Target) screenFrame = ScreenFrame.None
         requiredSeekSerial = 0
         this.resumeLookupDone = resumeLookupDone
         // 上一轮的落点与时长不属于这一轮。
@@ -421,41 +346,6 @@ internal class LoadGeneration(
         return deferred
     }
 
-    /** 目标帧已上屏：屏上换成当前加载的画面，黑屏提示随之解除。 */
-    fun showTargetFrame() {
-        screenFrame = ScreenFrame.Target
-        quietBlack = false
-    }
-
-    /** 撤掉屏上的帧；这次黑屏是否显示提示保持不变。 */
-    fun dropFrame() {
-        screenFrame = ScreenFrame.None
-        originAspectRatio = null
-    }
-
-    /** 撤掉屏上的帧，并让这次黑屏不显示缓冲提示。 */
-    fun dropFrameQuietly() {
-        dropFrame()
-        quietBlack = true
-    }
-
-    /** 接管信号到了却等不到帧：撤掉屏上的帧，按黑底等原片重新出帧。 */
-    fun abandonFrame() {
-        screenFrame = ScreenFrame.None
-        originAspectRatio = null
-        holdBlack = true
-    }
-
-    /** 片尾黑底：用户操作或新加载时解除。 */
-    fun setHoldBlack(hold: Boolean) {
-        holdBlack = hold
-    }
-
-    /** 黑屏期间是否显示缓冲提示。 */
-    fun setQuietBlack(quiet: Boolean) {
-        quietBlack = quiet
-    }
-
     /** 打开交接的目标出画面或加载完成：解除本代际的交接静音，返回是否真的解除了。 */
     fun releaseAudioOwnership(): Boolean {
         if (audioOwner != AudioOwner.Opening) return false
@@ -488,7 +378,6 @@ internal class LoadGeneration(
             completedAtMillis = null
             firstFrameAtMillis = null
             positionAdvancedAtMillis = null
-            outputLiveAtMillis = null
         }
         guardRetried = false
         retrySerial++
