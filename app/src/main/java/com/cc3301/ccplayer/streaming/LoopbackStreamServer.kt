@@ -84,11 +84,6 @@ class LoopbackStreamServer(
     /** 关闭状态与关源线程池的收尾共用这把锁：判已关闭与投递不会交叉。 */
     private val closeLock = Any()
 
-    /** 没有对应条目的登记：照常试连，打开的句柄由预置槽派回关源线程。 */
-    private val detachedHandoff: ProbeHandoffSlot by lazy {
-        ProbeHandoffSlot(freshSource = { false }, closeInBackground = ::closeInBackground)
-            .apply { close() }
-    }
 
     private val serverSocket = ServerSocket(port, BACKLOG, InetAddress.getByName(LOOPBACK_ADDRESS))
     private val acceptor = Thread({ acceptLoop() }, "loopback-stream-accept").apply {
@@ -141,11 +136,12 @@ class LoopbackStreamServer(
 
     /**
      * 登记一次探测交接：只收协议提供的打开函数，预置句柄的登记、交入、取用、放弃与关闭
-     * 都在对应条目的预置槽里。没有对应条目时照常试连，打开的句柄交回关源线程关闭。
+     * 都在对应条目的预置槽里。没有对应条目时照常试连，打开的句柄直接交给关源线程关闭，不缓存。
      */
     internal fun prepareHandoff(key: String, open: suspend () -> ByteSource): ProbeHandoff {
         val entry = idsByKey[key]?.let(entries::get)
-        return entry?.registerHandoff(open) ?: detachedHandoff.register(open)
+        return entry?.registerHandoff(open)
+            ?: ProbeHandoffSlot.withoutSlot(open, ::closeInBackground)
     }
 
     /**
