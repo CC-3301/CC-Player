@@ -82,17 +82,7 @@ internal class Media3VideoFrameExtractor(
         val chosen = withContext(Dispatchers.Main.immediate) {
             decodeNetwork(file, source, positions)
         } ?: return null
-        return try {
-            val scaled = scaleFrame(chosen, targetWidth, systemCover)
-            try {
-                compressFrame(scaled)
-                    ?: throw PreviewStageException(PreviewFailureStage.Decode, "视频帧压缩失败")
-            } finally {
-                if (scaled !== chosen) scaled.recycle()
-            }
-        } finally {
-            chosen.recycle()
-        }
+        return scaleAndCompressFrame(chosen, targetWidth, systemCover)
     }
 
     private suspend fun decodeLocal(
