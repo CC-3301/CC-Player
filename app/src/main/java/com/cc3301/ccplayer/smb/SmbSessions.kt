@@ -262,7 +262,6 @@ class SmbSessions(
         } catch (failure: Throwable) {
             return rebuildAfterAliveCheck(key, target, held, failure, lease)
         }
-        diagnostics.log { "SMB 会话取用: $key (在用 ${reused.inUse})" }
         return held
     }
 
@@ -431,7 +430,6 @@ class SmbSessions(
             }
         }
         if (closing) closeSession(session)
-        diagnostics.log { "SMB 会话归零: ${session.key}" }
     }
 
     private fun scheduleIdleClose(session: Session): Job = scope.launch {

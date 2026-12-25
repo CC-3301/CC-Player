@@ -11,6 +11,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
@@ -223,6 +224,9 @@ class CachedMediaPreviewSource(
     /** 时长补读等后台任务的执行范围；应用内由 [create] 传入进程级范围，缺省自建。 */
     private val backgroundScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) : MediaPreviewSource {
+
+    /** 网络封面诊断行的批汇总：1 秒窗口内多张封面合成一行。 */
+    private val coverLog = CoverLogBatch(diagnostics, backgroundScope)
 
     /** 抽帧许可：容量为 1，本地与网络共用；可见项优先于预取取得。 */
     private val permits = PrioritySemaphore(EXTRACTION_CONCURRENCY)
@@ -823,10 +827,16 @@ class CachedMediaPreviewSource(
         detail: () -> String = { "" },
     ) {
         if (!attempt.started) return
-        diagnostics.log {
-            val elapsed = (monotonicClockMillis() - attempt.startedAtMillis).coerceAtLeast(0L)
-            attempt.line(outcome, elapsed, detail())
-        }
+        val elapsed = (monotonicClockMillis() - attempt.startedAtMillis).coerceAtLeast(0L)
+        val added = detail()
+        coverLog.submit(
+            CoverLogEntry(
+                name = attempt.name,
+                outcome = outcome,
+                line = attempt.line(outcome, elapsed, added),
+                detail = added,
+            ),
+        )
     }
 
     private class LoadedPreview(
@@ -913,6 +923,88 @@ private class NetworkCoverAttempt(val name: String) {
     fun line(outcome: String, elapsedMillis: Long, detail: String): String =
         "网络封面: $name $outcome ${elapsedMillis}ms | 打开=${openMillis}ms 等许可=${permitMillis}ms " +
             "解码=${decodeMillis}ms 等播放读=${playbackReadMillis}ms$detail"
+}
+
+/** 一条网络封面抽取结果：原始单行与合并汇总共用的明细。 */
+internal data class CoverLogEntry(
+    val name: String,
+    val outcome: String,
+    val line: String,
+    val detail: String,
+)
+
+/** 失败与取消明细每行最多列出的条数，避免批量行过长。 */
+private const val COVER_LOG_DETAIL_LIMIT = 8
+
+/** 网络封面诊断行的合并窗口：窗口内结束的多张封面合成一行写。 */
+internal const val COVER_LOG_BATCH_WINDOW_MILLIS = 1_000L
+
+/**
+ * 汇总一批封面抽取结果：单张原样写原行；多张写总数与结果计数，
+ * 失败与取消逐条列文件名与原因，相同的明细只列一次。
+ */
+internal fun coverLogSummary(entries: List<CoverLogEntry>): String {
+    if (entries.size == 1) return entries.single().line
+    val counts = entries.groupingBy { it.outcome }.eachCount()
+    val parts = mutableListOf("网络封面批: ${entries.size} 张")
+    for (outcome in listOf("成功", "失败", "取消", "无图", "放弃")) {
+        counts[outcome]?.let { parts += "$outcome $it" }
+    }
+    fun appendDetail(label: String, outcome: String) {
+        val lines = entries.filter { it.outcome == outcome }
+            .map { it.name + coverDetailText(it.detail) }
+        if (lines.isEmpty()) return
+        val shown = lines.take(COVER_LOG_DETAIL_LIMIT)
+        val suffix = if (lines.size > shown.size) "；…另 ${lines.size - shown.size} 条" else ""
+        parts += "$label: ${shown.joinToString("；")}$suffix"
+    }
+    appendDetail("失败明细", "失败")
+    appendDetail("取消明细", "取消")
+    return parts.joinToString(" | ")
+}
+
+/** 把明细整理成行内的一段；没有明细时为空。 */
+private fun coverDetailText(detail: String): String {
+    val text = detail.trim().removePrefix("|").trim()
+    return if (text.isEmpty()) "" else "（${text.replace(" | ", "，")}）"
+}
+
+/**
+ * 按窗口合并网络封面诊断行：每次抽取结束提交结果，窗口结束时写一行。
+ * 窗口内只有一张保持逐张耗时；多张合并成计数与明细。停止诊断后不再排队。
+ */
+private class CoverLogBatch(
+    private val diagnostics: DiagnosticsLog,
+    private val scope: CoroutineScope,
+    private val windowMillis: Long = COVER_LOG_BATCH_WINDOW_MILLIS,
+) {
+    private val lock = Any()
+    private val pending = mutableListOf<CoverLogEntry>()
+    private var flushJob: Job? = null
+
+    fun submit(entry: CoverLogEntry) {
+        if (!diagnostics.enabled) return
+        synchronized(lock) {
+            pending += entry
+            if (flushJob?.isActive != true) {
+                flushJob = scope.launch {
+                    delay(windowMillis)
+                    flush()
+                }
+            }
+        }
+    }
+
+    private fun flush() {
+        val entries = synchronized(lock) {
+            flushJob = null
+            val copy = pending.toList()
+            pending.clear()
+            copy
+        }
+        if (entries.isEmpty()) return
+        diagnostics.log { coverLogSummary(entries) }
+    }
 }
 
 /**

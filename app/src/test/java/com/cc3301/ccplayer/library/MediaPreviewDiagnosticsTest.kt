@@ -7,7 +7,10 @@ import java.io.IOException
 import java.nio.file.Files
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -34,6 +37,7 @@ class MediaPreviewDiagnosticsTest {
         extractor.imageFailure = IOException("读取失败")
 
         source.preview(file)
+        flushCoverLog()
 
         val text = sink.lines.joinToString("\n")
         assertTrue(text.contains("网络封面: 电影.mkv 失败"))
@@ -49,6 +53,7 @@ class MediaPreviewDiagnosticsTest {
         extractor.imageFailure = IOException("读取失败")
 
         source.preview(networkWithCredentials("电影.mkv"))
+        flushCoverLog()
 
         assertTrue(sink.lines.isEmpty())
     }
@@ -60,6 +65,7 @@ class MediaPreviewDiagnosticsTest {
         extractor.imageBytes = byteArrayOf(1, 2, 3)
 
         source.preview(networkWithCredentials("电影.mkv"))
+        flushCoverLog()
 
         val text = sink.lines.joinToString("\n")
         assertEquals("只写一行：$text", 1, sink.lines.count { it.startsWith("网络封面: 电影.mkv") })
@@ -69,7 +75,35 @@ class MediaPreviewDiagnosticsTest {
         assertFalse(text.contains("user:pass"))
     }
 
-    private fun source(diagnostics: Diagnostics): CachedMediaPreviewSource =
+    @Test
+    fun `窗口内的多张封面合并成一行汇总`() = runTest {
+        val sink = MemoryDiagnosticsSink()
+        val source = source(Diagnostics(sink, UnconfinedTestDispatcher(testScheduler)).apply { enabled = true })
+        extractor.imageBytes = byteArrayOf(1, 2, 3)
+
+        source.preview(networkWithCredentials("一.mkv"))
+        source.preview(networkWithCredentials("二.mkv"))
+        extractor.imageBytes = null
+        extractor.imageFailure = IOException("读取失败")
+        source.preview(networkWithCredentials("三.mkv"))
+        flushCoverLog()
+
+        val text = sink.lines.joinToString("\n")
+        assertEquals("同一窗口内只写一行：$text", 1, sink.lines.size)
+        assertTrue("应写总数与结果计数：$text", text.startsWith("网络封面批: 3 张 | 成功 2 | 失败 1"))
+        assertTrue(
+            "失败逐条列文件名与原因：$text",
+            text.contains("失败明细: 三.mkv（阶段: ") && text.contains("IOException"),
+        )
+        assertFalse("成功项不列名：$text", text.contains("一.mkv") || text.contains("二.mkv"))
+    }
+
+    private fun TestScope.flushCoverLog() {
+        advanceTimeBy(COVER_LOG_BATCH_WINDOW_MILLIS + 1)
+        runCurrent()
+    }
+
+    private fun TestScope.source(diagnostics: Diagnostics): CachedMediaPreviewSource =
         CachedMediaPreviewSource(
             extractor = extractor,
             networkPreviews = extractor,
@@ -79,6 +113,7 @@ class MediaPreviewDiagnosticsTest {
                 ioDispatcher = Dispatchers.Unconfined,
             ),
             diagnostics = diagnostics,
+            backgroundScope = backgroundScope,
         )
 
     private fun networkWithCredentials(name: String) = MediaFile(
