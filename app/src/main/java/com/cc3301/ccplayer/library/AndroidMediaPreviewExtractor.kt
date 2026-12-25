@@ -18,6 +18,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 /**
@@ -290,15 +292,73 @@ private suspend fun localVideoBytes(
     return decodeStage("视频抽帧失败") { media3.localImage(file, positions, targetWidth, systemCover) }
 }
 
-/** 网络视频：候选取片头固定位置，不读时长；抽帧走 Media3，候选全不合格时用已解出的那一帧。 */
+/** 网络视频：候选取片头固定位置，不读时长；主路径走 Media3，候选全不合格时用已解出的那一帧。 */
 private suspend fun networkVideoFrameBytes(
     media3: Media3VideoFrameExtractor,
     source: ByteSource,
     file: MediaFile,
     targetWidth: Int,
     systemCover: Boolean = false,
-): ByteArray? = decodeStage("视频抽帧失败") {
-    media3.networkImage(file, source, networkFrameCandidates(file), targetWidth, systemCover)
+): ByteArray? = withSystemVideoFrameFallback(
+    primary = {
+        decodeStage("视频抽帧失败") {
+            media3.networkImage(file, source, networkFrameCandidates(file), targetWidth, systemCover)
+        }
+    },
+    fallback = { networkSystemVideoFrameBytes(source, file, targetWidth, systemCover) },
+)
+
+/**
+ * 网络视频的系统取帧兜底：按与主路径相同的候选位置取帧，并沿用纯色、近黑剔除。
+ * 系统取帧只通过现有随机读句柄读取，不关闭句柄；Matroska 不走这里。
+ */
+private suspend fun networkSystemVideoFrameBytes(
+    source: ByteSource,
+    file: MediaFile,
+    targetWidth: Int,
+    systemCover: Boolean,
+): ByteArray? {
+    val retriever = MediaMetadataRetriever()
+    return try {
+        try {
+            retriever.setDataSource(NonClosingMediaDataSource(source))
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (failure: Exception) {
+            throw PreviewStageException(PreviewFailureStage.OpenSource, "打开数据源失败", failure)
+        }
+        decodeStage("视频抽帧失败") {
+            val frame = extractNetworkFrame(
+                positions = networkFrameCandidates(file),
+                decode = { micros ->
+                    currentCoroutineContext().ensureActive()
+                    retriever.getFrameAtTime(micros, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                        ?: throw PreviewStageException(PreviewFailureStage.Decode, "视频抽帧失败")
+                },
+                isSolid = ::isUnusableFrame,
+                isDark = ::isDarkFrame,
+                release = Bitmap::recycle,
+            ) ?: return@decodeStage null
+            scaleAndCompressFrame(frame, targetWidth, systemCover)
+        }
+    } finally {
+        retriever.release()
+    }
+}
+
+/**
+ * Media3 抽帧失败后改用系统取帧再试一次：不按容器区分，Matroska 同样可能包含章节。
+ * 取消不触发兜底。
+ */
+internal suspend fun <T> withSystemVideoFrameFallback(
+    primary: suspend () -> T,
+    fallback: suspend () -> T,
+): T = try {
+    primary()
+} catch (cancellation: CancellationException) {
+    throw cancellation
+} catch (failure: Exception) {
+    fallback()
 }
 
 /** 内嵌封面按与视频帧相同的规则处理；解码失败按「解码」阶段收尾。 */
@@ -329,6 +389,19 @@ private fun encodeCover(picture: ByteArray, targetWidth: Int, systemCover: Boole
     } finally {
         bitmap.recycle()
     }
+}
+
+/** 网络视频帧缩放并压 JPEG；传入的位图由本函数回收，缩放结果与输入相同时不重复回收。 */
+internal fun scaleAndCompressFrame(frame: Bitmap, targetWidth: Int, systemCover: Boolean): ByteArray = try {
+    val scaled = scaleFrame(frame, targetWidth, systemCover)
+    try {
+        compressFrame(scaled)
+            ?: throw PreviewStageException(PreviewFailureStage.Decode, "视频帧压缩失败")
+    } finally {
+        if (scaled !== frame) scaled.recycle()
+    }
+} finally {
+    frame.recycle()
 }
 
 /** 系统内嵌图；读取失败按没有处理，交给 ID3v2 兜底。 */
