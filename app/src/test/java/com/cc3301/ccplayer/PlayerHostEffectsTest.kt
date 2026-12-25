@@ -74,6 +74,25 @@ class PlayerHostEffectsTest {
     }
 
     @Test
+    fun `目标方向未变时既不重写方向日志也不重复下发`() {
+        sync(facts(playerVisible = true, orientationMode = OrientationMode.Portrait))
+        val orientationsAfterFirst = platform.setOrientationCalls
+        platform.calls.clear()
+
+        // 目标条目变化让方向重算，但算出的目标档位没变：不下发，不写日志。
+        sync(
+            facts(
+                playerVisible = true,
+                orientationMode = OrientationMode.Portrait,
+                currentMedia = testVideo("next.mp4", "content://root/next.mp4"),
+            ),
+        )
+
+        assertFalse(platform.calls.any { it.startsWith("log:方向判定:") })
+        assertEquals(orientationsAfterFirst, platform.setOrientationCalls)
+    }
+
+    @Test
     fun `进入播放页触发沉浸与导航日志并重算方向`() {
         sync(facts())
         platform.calls.clear()

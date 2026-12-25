@@ -200,11 +200,11 @@ internal class PlayerHostEffects(
             rotationOverride = orientation.override,
             audioOnly = audioOnly,
         )
+        if (target == platform.requestedOrientation) return
         platform.log(
             "方向判定: 模式=$mode 比例=${orientation.videoAspectRatio} " +
                 "覆盖=${orientation.override} 无视频=$audioOnly 目标=$target 当前=${platform.requestedOrientation}",
         )
-        if (target == platform.requestedOrientation) return
         platform.setRequestedOrientation(target)
     }
 

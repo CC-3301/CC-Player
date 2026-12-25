@@ -7,6 +7,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -307,6 +308,37 @@ class MpvPlaybackDiagnosticsTest {
         assertTrue(sink.lines.isEmpty())
         assertEquals(0, snapshotCalls)
         assertEquals(0, durationCalls)
+    }
+
+    @Test
+    fun `相邻相同状态键只写第一次且各通道互不影响`() {
+        val deduper = DiagnosticDeduper()
+
+        assertTrue(deduper.accept("音频重配", "a"))
+        assertFalse(deduper.accept("音频重配", "a"))
+        assertTrue(deduper.accept("音频重配", "b"))
+        assertTrue(deduper.accept("视频显示尺寸", "a"))
+        deduper.reset()
+        assertTrue(deduper.accept("音频重配", "b"))
+    }
+
+    @Test
+    fun `音频去重键忽略位置与进度但区分音频链状态`() {
+        val base = AudioDebugSnapshot(
+            paused = false,
+            audioOutput = "audiotrack",
+            audioPtsSeconds = 1.0,
+            timePosSeconds = 2.0,
+            currentAudioOutput = "audiotrack",
+            volume = 100.0,
+            muted = false,
+            audioTrack = "1",
+        )
+        val progressed = base.copy(audioPtsSeconds = 9.0, timePosSeconds = 9.0)
+
+        assertEquals(base.stateKey(), progressed.stateKey())
+        assertNotEquals(base.stateKey(), base.copy(muted = true).stateKey())
+        assertNotEquals(base.stateKey(), base.copy(audioTrack = "auto").stateKey())
     }
 
     private class ThrowingDiagnosticsLog : DiagnosticsLog {

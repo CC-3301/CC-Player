@@ -129,6 +129,9 @@ class MpvPlaybackEngine(
     /** 播放核心视口：当前视频显示尺寸、本目标尺寸是否已到与已下发几何。 */
     private val viewport = VideoViewport()
 
+    /** 诊断行去重：同一通道的稳定状态与上次相同就不重复写。 */
+    private val diagnosticDeduper = DiagnosticDeduper()
+
     /** seek 归属状态始终维护；开关只决定是否读属性与拼日志。 */
     private val seekDiagnostics = MpvSeekDiagnostics(
         diagnostics = diagnostics,
@@ -181,6 +184,8 @@ class MpvPlaybackEngine(
         val spec = loadCoordinator.start(url)
         // 新目标开始：视口下发判定复位，尺寸等本次重配后主动读；比例与已下发几何相同的沿用旧几何。
         viewport.beginSession()
+        // 新目标的首次状态快照必须写出，不沿用上一个目标的去重键。
+        diagnosticDeduper.reset()
         // 成功打开前的日志也要归到本次加载；START_FILE 会清掉这之前混入的上一轮排队日志。
         errorLog.onStartLoad(spec.token)
         positionSeconds = 0.0
@@ -819,10 +824,10 @@ class MpvPlaybackEngine(
             width = width,
             height = height,
         )
-        diagnostics.log {
-            val result = if (read == null) "未采纳" else
-                "采纳 ${read.size.width}x${read.size.height} 下发视口=${read.issueViewport}"
-            "视频显示尺寸: dw=$width dh=$height rotate=$rotate $result"
+        val result = if (read == null) "未采纳" else
+            "采纳 ${read.size.width}x${read.size.height} 下发视口=${read.issueViewport}"
+        if (diagnosticDeduper.accept("视频显示尺寸", "$width|$height|$rotate|$result")) {
+            diagnostics.log { "视频显示尺寸: dw=$width dh=$height rotate=$rotate $result" }
         }
         if (read == null) return
         val reportSize = { listener?.onVideoSizeChanged(read.size.width, read.size.height, target.token) }
@@ -985,7 +990,10 @@ class MpvPlaybackEngine(
     private fun logAudioEvent(prefix: String) {
         if (!diagnostics.enabled) return
         runCatching {
-            diagnostics.log { "$prefix: ${audioDebugSnapshot().debugText()}" }
+            val snapshot = audioDebugSnapshot()
+            // 位置与音频进度随时间变化，不作为状态变化判据。
+            if (!diagnosticDeduper.accept(prefix, snapshot.stateKey())) return
+            diagnostics.log { "$prefix: ${snapshot.debugText()}" }
         }
     }
 
@@ -1450,6 +1458,22 @@ internal data class AudioDebugSnapshot(
     val audioTrack: String? = null,
 )
 
+/** 按通道记录上次写出的稳定状态键；键相同视为同一状态，不再重复写行。 */
+internal class DiagnosticDeduper {
+    private val lastKeys = HashMap<String, String>()
+
+    /** 键与上次相同返回 false；不同则记下并返回 true。 */
+    @Synchronized
+    fun accept(channel: String, key: String): Boolean {
+        if (lastKeys[channel] == key) return false
+        lastKeys[channel] = key
+        return true
+    }
+
+    @Synchronized
+    fun reset() = lastKeys.clear()
+}
+
 internal fun AudioDebugSnapshot.debugText(): String = buildString {
     append("pause=").append(flagOrDash(paused))
     append(" ao=").append(textOrDash(audioOutput))
@@ -1461,6 +1485,18 @@ internal fun AudioDebugSnapshot.debugText(): String = buildString {
     append(" volume=").append(secondsOrDash(volume))
     append(" muted=").append(flagOrDash(muted))
     append(" aid=").append(textOrDash(audioTrack))
+}
+
+/** 去重键：音频链、音量、静音、音轨与暂停/EOF 等稳定状态；不含随时间变化的 audio-pts 与 time-pos。 */
+internal fun AudioDebugSnapshot.stateKey(): String = buildString {
+    append(flagOrDash(paused))
+    append('|').append(textOrDash(audioOutput))
+    append('|').append(flagOrDash(eofReached))
+    append('|').append(textOrDash(audioDeviceConfig))
+    append('|').append(textOrDash(currentAudioOutput))
+    append('|').append(secondsOrDash(volume))
+    append('|').append(flagOrDash(muted))
+    append('|').append(textOrDash(audioTrack))
 }
 
 /** seek 目标、序号与剩余时长；剩余不足 [SEEK_NEAR_END_MILLIS] 视为落在文件末尾附近。 */

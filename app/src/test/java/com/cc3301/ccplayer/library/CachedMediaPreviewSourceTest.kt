@@ -1716,12 +1716,15 @@ class CachedMediaPreviewSourceTest {
             networkPreviews = extractor,
             cache = ThumbnailCache(directory = directory, maxBytes = 1 shl 20, ioDispatcher = Dispatchers.Unconfined),
             diagnostics = Diagnostics(sink, UnconfinedTestDispatcher(testScheduler)).apply { enabled = true },
+            backgroundScope = backgroundScope,
         )
         extractor.imageDelayMillis = 60_000
 
         val request = async { source.visiblePreview(network("取消.mkv"), 0) }
         runCurrent()
         request.cancel(CancellationException("离屏"))
+        runCurrent()
+        advanceTimeBy(COVER_LOG_BATCH_WINDOW_MILLIS + 1)
         runCurrent()
 
         val text = sink.lines.joinToString("\n")
