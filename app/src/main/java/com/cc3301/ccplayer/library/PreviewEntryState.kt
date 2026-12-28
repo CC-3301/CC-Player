@@ -135,7 +135,7 @@ sealed interface PreviewEntryLookup {
 /** 有记录时给出已试次数；未碰与已淘汰都没有可再试的余量。 */
 internal val PreviewEntryLookup.attemptsOrNull: Int?
     get() = (this as? PreviewEntryLookup.Recorded)?.state?.attempts
-/** 上次失败落在的那一环；没有失败记录时为 null。 */
+/** 上次失败所处的阶段；没有失败记录时为 null。 */
 internal val PreviewEntryLookup.failedStageOrNull: PreviewFailureStage?
     get() = ((this as? PreviewEntryLookup.Recorded)?.state?.result as? PreviewEntryResult.Failed)?.stage
 

@@ -21,6 +21,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Android 取图实现：视频按比例抽帧并跳过纯黑/纯色帧，音频取文件内嵌封面
@@ -295,19 +296,21 @@ private suspend fun localVideoBytes(
             decodeStage("视频抽帧失败") { media3.localImage(file, positions, targetWidth, systemCover) }
         },
         system = {
-            decodeStage("视频抽帧失败") {
-                val frame = extractNetworkFrame(
-                    positions = positions.map { it.micros },
-                    decode = { micros ->
-                        currentCoroutineContext().ensureActive()
-                        retriever.getFrameAtTime(micros, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                            ?: throw PreviewStageException(PreviewFailureStage.Decode, "视频抽帧失败")
-                    },
-                    isSolid = ::isUnusableFrame,
-                    isDark = ::isDarkFrame,
-                    release = Bitmap::recycle,
-                ) ?: return@decodeStage null
-                scaleAndCompressFrame(frame, targetWidth, systemCover)
+            withLocalExtractTimeout {
+                decodeStage("视频抽帧失败") {
+                    val frame = extractNetworkFrame(
+                        positions = positions.map { it.micros },
+                        decode = { micros ->
+                            currentCoroutineContext().ensureActive()
+                            retriever.getFrameAtTime(micros, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                                ?: throw PreviewStageException(PreviewFailureStage.Decode, "视频抽帧失败")
+                        },
+                        isSolid = ::isUnusableFrame,
+                        isDark = ::isDarkFrame,
+                        release = Bitmap::recycle,
+                    ) ?: return@decodeStage null
+                    scaleAndCompressFrame(frame, targetWidth, systemCover)
+                }
             }
         },
     )
@@ -374,6 +377,14 @@ internal suspend fun <T> withVideoFramePipeline(
     matroska: suspend () -> T,
     system: suspend () -> T,
 ): T = if (isMatroska(name)) matroska() else system()
+
+/** 本地整次抽帧的上限：候选循环超上限就按「超时」阶段收尾，不占用抽帧许可继续等。 */
+internal suspend fun <T> withLocalExtractTimeout(block: suspend () -> T?): T? {
+    var finished = false
+    val result = withTimeoutOrNull(LOCAL_EXTRACT_TIMEOUT_MILLIS) { block().also { finished = true } }
+    if (!finished) throw PreviewStageException(PreviewFailureStage.Timeout, "视频抽帧超时")
+    return result
+}
 
 /** 内嵌封面按与视频帧相同的规则处理；解码失败按「解码」阶段收尾。 */
 private fun encodeCover(picture: ByteArray, targetWidth: Int, systemCover: Boolean = false): ByteArray {

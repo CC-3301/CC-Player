@@ -1045,18 +1045,19 @@ internal object PreviewRetryPolicy {
 
     /**
      * 第 [attempts] 次失败后等多久再试；超出档数按最后一档。
-     * 上次失败是超时就跳过 0 秒档，直接按 2 秒档起算。
+     * 上次失败是超时、或读回的记录没有失败阶段时跳过 0 秒档，直接按 2 秒档起算。
      */
-    fun backoffMillis(attempts: Int, timedOut: Boolean): Long {
+    fun backoffMillis(attempts: Int, lastStage: PreviewFailureStage?): Long {
         val index = (attempts - 1).coerceIn(0, STEPS_MILLIS.lastIndex)
-        val tier = if (timedOut && STEPS_MILLIS[index] == 0L) index + 1 else index
+        val skipImmediate = lastStage == null || lastStage == PreviewFailureStage.Timeout
+        val tier = if (skipImmediate && STEPS_MILLIS[index] == 0L) index + 1 else index
         return STEPS_MILLIS[tier.coerceAtMost(STEPS_MILLIS.lastIndex)]
     }
 }
 
 /** 失败记录是否还在退避窗口内。 */
 internal fun CachedFailure.isWithinBackoff(nowMillis: Long): Boolean =
-    nowMillis - failedAtMillis < PreviewRetryPolicy.backoffMillis(attempts, timedOut = false)
+    nowMillis - failedAtMillis < PreviewRetryPolicy.backoffMillis(attempts, lastStage = null)
 
 /** 当前可见与预取范围快照。 */
 private data class PreviewWindow(

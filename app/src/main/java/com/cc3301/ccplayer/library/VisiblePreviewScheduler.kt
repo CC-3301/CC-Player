@@ -377,7 +377,7 @@ class VisiblePreviewScheduler(
             resumeAfterAttempt()
             return
         }
-        delay(PreviewRetryPolicy.backoffMillis(attempts, entry.failedStageOrNull == PreviewFailureStage.Timeout))
+        delay(PreviewRetryPolicy.backoffMillis(attempts, entry.failedStageOrNull))
         // 等可见项全部出图：还有首次尝试在排队或在下发时不得插到它前面。批次收尾会唤醒，不轮询。
         while (true) {
             val gate = synchronized(lock) {
