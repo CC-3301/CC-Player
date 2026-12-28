@@ -89,7 +89,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -105,15 +104,11 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
-import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.PointerType
-import androidx.compose.ui.input.pointer.areAnyPressed
-import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -152,7 +147,6 @@ import com.cc3301.ccplayer.ui.theme.AppRadius
 import com.cc3301.ccplayer.ui.theme.AppSpacing
 import java.io.File
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -535,7 +529,6 @@ fun PlayerScreen(
         firstBuffering = firstBuffering,
     )
     val barsShown = bars.shown
-    val barsPresent = bars.present
     // 面板可见性统一由此判定；不可见的面板不能拦截手势，打开期间切集不关闭面板。
     val panelVisible = panelVisible(
         anyOpen = panels.anyOpen,
@@ -619,43 +612,9 @@ fun PlayerScreen(
     }
 
     // 指针跟随顶/底栏的实际可见性：栏在场时直接跟随鼠标，栏隐藏时一并隐藏、鼠标一移动就恢复。其它界面不处理指针。
-    val context = LocalContext.current
-    val hiddenPointerIcon = remember(context) {
-        PointerIcon(android.view.PointerIcon.getSystemIcon(context, android.view.PointerIcon.TYPE_NULL))
-    }
-    val pointer = remember { PlayerPointerVisibility() }
-    LaunchedEffect(barsPresent) {
-        pointerFollowsBars(barsPresent, pointer)
-    }
-    // 指针静止满 3 秒隐藏：常驻循环在指针可见时按剩余时间计时，移动与显示都从当前时刻重新起算。
-    LaunchedEffect(pointer) {
-        runPointerAutoHide(
-            pointer = pointer,
-            awaitVisible = { snapshotFlow { pointer.visible }.first { it } },
-            delayMillis = { delay(it) },
-        )
-    }
-
     BoxWithConstraints(modifier = modifier
         .fillMaxSize()
-        .background(Color.Black)
-        .pointerHoverIcon(
-            icon = if (pointer.visible) PointerIcon.Default else hiddenPointerIcon,
-            overrideDescendants = true,
-        )
-        .pointerInput(Unit) {
-            awaitPointerEventScope {
-                while (true) {
-                    val event = awaitPointerEvent()
-                    if (event.type == PointerEventType.Enter || event.type == PointerEventType.Move) {
-                        pointer.onPointerMove(
-                            pressed = event.buttons.areAnyPressed,
-                            mouse = event.changes.any { it.type == PointerType.Mouse },
-                        )
-                    }
-                }
-            }
-        }) {
+        .background(Color.Black)) {
         val density = LocalDensity.current
         // 视频区容器尺寸取容器约束，不取按比例算出的画面视图矩形。
         // 每次重组都上报摆放的输入事实（容器尺寸与是否还在等屏幕方向）；控制层把没变的当同一份。

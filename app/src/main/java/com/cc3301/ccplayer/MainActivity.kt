@@ -1,7 +1,10 @@
 package com.cc3301.ccplayer
 
 import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Dialog
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
@@ -14,6 +17,7 @@ import android.os.IBinder
 import android.os.SystemClock
 import android.view.Display
 import android.view.Surface
+import android.view.View
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -41,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.graphics.drawable.toDrawable
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -118,6 +123,13 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+
+/** 平台 `WindowInsetsController.APPEARANCE_LOW_PROFILE_BARS` 的固定取值（SDK 未公开该常量）。 */
+private const val APPEARANCE_LOW_PROFILE_BARS = 1 shl 2
+
+/** Android 13/14 需要焦点往返来触发 Lights Out 更新；Android 15 起系统条件已放宽，不再需要。 */
+private fun needsLightsOutFocusBounce(): Boolean =
+    Build.VERSION.SDK_INT in Build.VERSION_CODES.TIRAMISU..Build.VERSION_CODES.UPSIDE_DOWN_CAKE
 
 class MainActivity : ComponentActivity(), MpvTextureView.Callback {
 
@@ -280,6 +292,11 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
 
     /** 等待接手兜底的 ticker；只在前台运行，退后台即停。 */
     private var entryHandoverJob: Job? = null
+    /** 沉浸切换时待执行的焦点往返；快速进出播放页时后一次取消前一次。 */
+    private var immersiveBounceJob: Job? = null
+
+    /** 最近一次下发的沉浸状态；重复下发直接忽略。 */
+    private var immersiveApplied: Boolean? = null
 
     /** 点开媒体：视频先进入播放页，音频等媒体准备完成后进入。 */
     private val playbackEntryOpener by lazy {
@@ -1213,12 +1230,78 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
     }
 
     private fun applyImmersive(immersive: Boolean) {
+        if (immersive == immersiveApplied) return
+        val wasImmersive = immersiveApplied
+        immersiveApplied = immersive
+        immersiveBounceJob?.cancel()
         val controller = WindowCompat.getInsetsController(window, window.decorView)
         controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         if (immersive) {
             controller.hide(WindowInsetsCompat.Type.systemBars())
+            setLowProfileSystemBars(true)
+            if (needsLightsOutFocusBounce() && window.decorView.hasWindowFocus()) {
+                immersiveBounceJob = lifecycleScope.launch {
+                    delay(100)
+                    showFocusBounceDialog()
+                }
+            }
+        } else if (wasImmersive == true && needsLightsOutFocusBounce() && window.decorView.hasWindowFocus()) {
+            immersiveBounceJob = lifecycleScope.launch {
+                showFocusBounceDialog {
+                    setLowProfileSystemBars(false)
+                    controller.show(WindowInsetsCompat.Type.systemBars())
+                    delay(60)
+                }
+            }
         } else {
+            setLowProfileSystemBars(false)
             controller.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
+    /**
+     * 系统栏的低调外观：播放页沉浸期间设置，退出时清除。
+     * 系统只在「全屏状态变化且系统栏外观变化」时把指针空闲隐藏切到 3 秒档；
+     * 书库、浏览页、设置页不设置，保持系统默认档位。
+     */
+    @SuppressLint("WrongConstant")
+    private fun setLowProfileSystemBars(lowProfile: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val mask = APPEARANCE_LOW_PROFILE_BARS
+            window.insetsController?.setSystemBarsAppearance(if (lowProfile) mask else 0, mask)
+        } else {
+            @Suppress("DEPRECATION")
+            val flags = window.decorView.systemUiVisibility
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = if (lowProfile) {
+                flags or View.SYSTEM_UI_FLAG_LOW_PROFILE
+            } else {
+                flags and View.SYSTEM_UI_FLAG_LOW_PROFILE.inv()
+            }
+        }
+    }
+
+    /**
+     * 1×1 透明、不可触摸、不变暗的焦点窗口：制造一次瞬时焦点往返，让系统重新比较当前指针档位；
+     * [whileFocused] 在对话框持有焦点期间执行（退出播放页时用它在焦点离开播放窗口时恢复系统栏与外观）。
+     */
+    private suspend fun showFocusBounceDialog(whileFocused: suspend () -> Unit = {}) {
+        val dialog = Dialog(this, android.R.style.Theme_Translucent_NoTitleBar).apply {
+            setCancelable(false)
+            window?.apply {
+                setDimAmount(0f)
+                clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+                addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
+                setBackgroundDrawable(android.graphics.Color.TRANSPARENT.toDrawable())
+                setLayout(1, 1)
+            }
+        }
+        try {
+            dialog.show()
+            delay(60)
+            whileFocused()
+        } finally {
+            if (dialog.isShowing) dialog.dismiss()
         }
     }
 
