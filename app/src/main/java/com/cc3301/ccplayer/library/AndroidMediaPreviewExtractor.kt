@@ -21,6 +21,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Android 取图实现：视频按比例抽帧并跳过纯黑/纯色帧，音频取文件内嵌封面
@@ -271,7 +272,7 @@ internal suspend fun <T> decodeStage(message: String, block: suspend () -> T): T
     throw PreviewStageException(PreviewFailureStage.Decode, message, failure)
 }
 
-/** 本地视频：时长只用于挑候选位置，抽帧交给 Media3。 */
+/** 本地视频：时长只用于挑候选位置；Matroska 交给 Media3，其余容器交给系统取帧。 */
 private suspend fun localVideoBytes(
     media3: Media3VideoFrameExtractor,
     file: MediaFile,
@@ -289,28 +290,52 @@ private suspend fun localVideoBytes(
 ): ByteArray? {
     // 时长读不到时改用固定候选位置，不因此丢弃已经能解出的帧。
     val positions = framePositions((duration as? PreviewDuration.Known)?.millis ?: 0, LOCAL_FRAME_COUNT)
-    return decodeStage("视频抽帧失败") { media3.localImage(file, positions, targetWidth, systemCover) }
+    return withVideoFramePipeline(
+        name = file.name,
+        matroska = {
+            decodeStage("视频抽帧失败") { media3.localImage(file, positions, targetWidth, systemCover) }
+        },
+        system = {
+            withLocalExtractTimeout {
+                decodeStage("视频抽帧失败") {
+                    val frame = extractNetworkFrame(
+                        positions = positions.map { it.micros },
+                        decode = { micros ->
+                            currentCoroutineContext().ensureActive()
+                            retriever.getFrameAtTime(micros, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                                ?: throw PreviewStageException(PreviewFailureStage.Decode, "视频抽帧失败")
+                        },
+                        isSolid = ::isUnusableFrame,
+                        isDark = ::isDarkFrame,
+                        release = Bitmap::recycle,
+                    ) ?: return@decodeStage null
+                    scaleAndCompressFrame(frame, targetWidth, systemCover)
+                }
+            }
+        },
+    )
 }
 
-/** 网络视频：候选取片头固定位置，不读时长；主路径走 Media3，候选全不合格时用已解出的那一帧。 */
+/** 网络视频：候选取片头固定位置，不读时长；Matroska 交给 Media3，其余容器交给系统取帧，候选全不合格时用已解出的那一帧。 */
 private suspend fun networkVideoFrameBytes(
     media3: Media3VideoFrameExtractor,
     source: ByteSource,
     file: MediaFile,
     targetWidth: Int,
     systemCover: Boolean = false,
-): ByteArray? = withSystemVideoFrameFallback(
-    primary = {
+): ByteArray? = withVideoFramePipeline(
+    name = file.name,
+    matroska = {
         decodeStage("视频抽帧失败") {
             media3.networkImage(file, source, networkFrameCandidates(file), targetWidth, systemCover)
         }
     },
-    fallback = { networkSystemVideoFrameBytes(source, file, targetWidth, systemCover) },
+    system = { networkSystemVideoFrameBytes(source, file, targetWidth, systemCover) },
 )
 
 /**
- * 网络视频的系统取帧兜底：按与主路径相同的候选位置取帧，并沿用纯色、近黑剔除。
- * 系统取帧只通过现有随机读句柄读取，不关闭句柄；Matroska 不走这里。
+ * 网络视频的系统取帧：按与 Media3 相同的候选位置取帧，并沿用纯色、近黑剔除。
+ * 系统取帧只通过现有随机读句柄读取，不关闭句柄；Matroska 由 Media3 抽取，不走这里。
  */
 private suspend fun networkSystemVideoFrameBytes(
     source: ByteSource,
@@ -346,19 +371,19 @@ private suspend fun networkSystemVideoFrameBytes(
     }
 }
 
-/**
- * Media3 抽帧失败后改用系统取帧再试一次：不按容器区分，Matroska 同样可能包含章节。
- * 取消不触发兜底。
- */
-internal suspend fun <T> withSystemVideoFrameFallback(
-    primary: suspend () -> T,
-    fallback: suspend () -> T,
-): T = try {
-    primary()
-} catch (cancellation: CancellationException) {
-    throw cancellation
-} catch (failure: Exception) {
-    fallback()
+/** 按容器分派抽帧管线：Matroska 走 Media3，其余容器走系统取帧；两侧互不兜底。 */
+internal suspend fun <T> withVideoFramePipeline(
+    name: String,
+    matroska: suspend () -> T,
+    system: suspend () -> T,
+): T = if (isMatroska(name)) matroska() else system()
+
+/** 本地整次抽帧的上限：候选循环超上限就按「超时」阶段收尾，不占用抽帧许可继续等。 */
+internal suspend fun <T> withLocalExtractTimeout(block: suspend () -> T?): T? {
+    var finished = false
+    val result = withTimeoutOrNull(LOCAL_EXTRACT_TIMEOUT_MILLIS) { block().also { finished = true } }
+    if (!finished) throw PreviewStageException(PreviewFailureStage.Timeout, "视频抽帧超时")
+    return result
 }
 
 /** 内嵌封面按与视频帧相同的规则处理；解码失败按「解码」阶段收尾。 */

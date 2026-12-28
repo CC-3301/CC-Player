@@ -565,17 +565,22 @@ class CachedMediaPreviewSourceTest {
         val file = local("电影.mkv", lastModified = 1_000)
         assertNull(newSource().preview(file).image)
 
-        // 重启：失败记录在退避窗口内，不重复抽取。
+        // 同一次运行连失败两次：落盘的已试次数到 2，退避窗口变成 2 秒。
+        assertNull(newSource().preview(file).image)
+        val failing = newSource()
+        assertNull(failing.preview(file).image)
+        assertNull(failing.preview(file).image)
+        val requestsAfterFailures = extractor.imageRequests.size
         extractor.imageFailure = null
         extractor.imageBytes = byteArrayOf(7)
         now += 500
         assertNull(newSource().preview(file).image)
-        assertEquals(1, extractor.imageRequests.size)
+        assertEquals(requestsAfterFailures, extractor.imageRequests.size)
 
         // 退避窗口过后重新抽取，成功后覆盖失败记录。
-        now += 1_000
+        now += 2_000
         assertArrayEquals(byteArrayOf(7), newSource().preview(file).image!!.readBytes())
-        assertEquals(2, extractor.imageRequests.size)
+        assertEquals(requestsAfterFailures + 1, extractor.imageRequests.size)
     }
 
     @Test

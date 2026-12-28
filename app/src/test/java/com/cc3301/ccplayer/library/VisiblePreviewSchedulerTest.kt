@@ -422,7 +422,7 @@ class VisiblePreviewSchedulerTest {
     }
 
     @Test
-    fun `失败先跳过，可见项出完后按 1 秒、3 秒、9 秒递进重试且最多 3 次`() = runTest {
+    fun `失败先跳过，可见项出完后按 0 秒、2 秒、5 秒递进重试且最多 3 次`() = runTest {
         val times = mutableListOf<Long>()
         val states = RetryStates()
         val source = object : MediaPreviewSource {
@@ -450,8 +450,8 @@ class VisiblePreviewSchedulerTest {
 
         assertEquals("首次一次加 3 次重试", 4, times.size)
         assertEquals(
-            "递进间隔为 1s、3s、9s",
-            listOf(1_000L, 3_000L, 9_000L),
+            "递进间隔为 0s、2s、5s",
+            listOf(0L, 2_000L, 5_000L),
             times.zipWithNext { previous, next -> next - previous },
         )
     }
@@ -466,7 +466,7 @@ class VisiblePreviewSchedulerTest {
             override suspend fun visiblePreview(file: MediaFile, index: Int): MediaPreview {
                 times += testScheduler.currentTime
                 // 0 首次失败、重试成功；1 一次就出图。
-                val fails = index == 0 && states.stateOf(file).attempts == 0
+                val fails = index == 0 && states.stateOf(file).attempts < 2
                 if (fails) states.fail(file)
                 return MediaPreview(
                     image = null,
@@ -486,7 +486,7 @@ class VisiblePreviewSchedulerTest {
         scheduler.update(entries, firstVisible = 0, lastVisible = 1, rowSize = 1)
         val requests = (0..1).map { index -> async { scheduler.preview(entries[index], index) } }
         runCurrent()
-        assertEquals("先出 1，0 先跳过", listOf(0L, 0L), times)
+        assertEquals("先出 1，0 再按 0 秒档重试", listOf(0L, 0L, 0L), times)
 
         // 重试间隔没到就离屏：离屏取消计时，回屏不再等这一整段。
         advanceTimeBy(500)
@@ -496,7 +496,7 @@ class VisiblePreviewSchedulerTest {
         runCurrent()
 
         assertNull(requests[0].await().image)
-        assertEquals("回屏按当前间隔重试，不 0 秒重试", listOf(0L, 0L, 1_500L), times)
+        assertEquals("回屏按当前间隔重试，不 0 秒重试", listOf(0L, 0L, 0L, 2_500L), times)
     }
 
     @Test
@@ -510,7 +510,7 @@ class VisiblePreviewSchedulerTest {
             override suspend fun visiblePreview(file: MediaFile, index: Int): MediaPreview {
                 if (index == 0) {
                     times += testScheduler.currentTime
-                    val first = states.stateOf(file).attempts == 0
+                    val first = states.stateOf(file).attempts < 2
                     if (first) states.fail(file)
                     return MediaPreview(null, null, retryable = first)
                 }
@@ -535,11 +535,11 @@ class VisiblePreviewSchedulerTest {
         // 唯一的首轮项退了订阅：失败项的重试计时还没起，要靠这次收尾补上。
         fresh.cancel()
         runCurrent()
-        assertEquals("取消首轮项不触发重试", listOf(0L), times)
+        assertEquals("0 秒档在取消前重试一次，取消后不再重试", listOf(0L, 0L), times)
 
-        advanceTimeBy(1_000)
+        advanceTimeBy(2_000)
         runCurrent()
-        assertEquals("订阅收尾后重试计时照常启动", listOf(0L, 1_000L), times)
+        assertEquals("订阅收尾后重试计时照常启动", listOf(0L, 0L, 2_000L), times)
         assertNull(failed.await().image)
     }
 
@@ -597,7 +597,7 @@ class VisiblePreviewSchedulerTest {
         // 重新订阅（离开可见范围再回来、回到前台都会发生）：调度器里已没有这一项，会重新给一轮。
         val second = async { scheduler.preview(target, 0) }
         runCurrent()
-        assertEquals("重新订阅立即再抽一次", 5, rounds)
+        assertEquals("重新订阅再给一轮，首轮失败后 0 秒档立刻重试", 6, rounds)
         // 这一轮还在重试中：断言完直接取消，不等它跑完。
         second.cancel()
     }
