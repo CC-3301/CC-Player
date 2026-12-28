@@ -75,7 +75,7 @@ internal fun networkFrameCandidates(file: MediaFile): List<Long> =
     if (isMatroska(file.name)) MATROSKA_FRAME_CANDIDATES_MICROS else NETWORK_FRAME_CANDIDATES_MICROS
 
 /** 按文件名后缀判断 Matroska 容器。 */
-private fun isMatroska(name: String): Boolean =
+internal fun isMatroska(name: String): Boolean =
     name.substringAfterLast('.', "").equals("mkv", ignoreCase = true)
 
 /**

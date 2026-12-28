@@ -869,7 +869,7 @@ class CachedMediaPreviewSource(
          * 网络取图的解码等待上限；取许可的排队时间不计入。
          * 打开阶段的等待上限由 [NetworkPreviewExtractor] 负责。
          */
-        private const val NETWORK_DECODE_TIMEOUT_MILLIS = 15_000L
+        private const val NETWORK_DECODE_TIMEOUT_MILLIS = 7_000L
 
         /** 等解码许可的上限；许可被前一项占着时不能无限期排队。 */
         private const val DECODE_PERMIT_TIMEOUT_MILLIS = 20_000L
@@ -1037,20 +1037,26 @@ internal fun systemMonotonicMillis(): Long = System.nanoTime() / 1_000_000
  */
 internal object PreviewRetryPolicy {
 
-    /** 递进的三档间隔：1 秒、3 秒、9 秒。 */
-    private val STEPS_MILLIS = longArrayOf(1_000L, 3_000L, 9_000L)
+    /** 递进的三档间隔：0 秒、2 秒、5 秒。 */
+    private val STEPS_MILLIS = longArrayOf(0L, 2_000L, 5_000L)
 
     /** 单个条目最多重试几次：首发之后按档数重试。 */
     val maxRetries: Int get() = STEPS_MILLIS.size
 
-    /** 第 [attempts] 次失败后等多久再试；超出档数按最后一档。 */
-    fun backoffMillis(attempts: Int): Long =
-        STEPS_MILLIS[(attempts - 1).coerceIn(0, STEPS_MILLIS.lastIndex)]
+    /**
+     * 第 [attempts] 次失败后等多久再试；超出档数按最后一档。
+     * 上次失败是超时就跳过 0 秒档，直接按 2 秒档起算。
+     */
+    fun backoffMillis(attempts: Int, timedOut: Boolean): Long {
+        val index = (attempts - 1).coerceIn(0, STEPS_MILLIS.lastIndex)
+        val tier = if (timedOut && STEPS_MILLIS[index] == 0L) index + 1 else index
+        return STEPS_MILLIS[tier.coerceAtMost(STEPS_MILLIS.lastIndex)]
+    }
 }
 
 /** 失败记录是否还在退避窗口内。 */
 internal fun CachedFailure.isWithinBackoff(nowMillis: Long): Boolean =
-    nowMillis - failedAtMillis < PreviewRetryPolicy.backoffMillis(attempts)
+    nowMillis - failedAtMillis < PreviewRetryPolicy.backoffMillis(attempts, timedOut = false)
 
 /** 当前可见与预取范围快照。 */
 private data class PreviewWindow(

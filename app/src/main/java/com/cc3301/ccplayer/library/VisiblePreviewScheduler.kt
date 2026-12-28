@@ -366,17 +366,18 @@ class VisiblePreviewScheduler(
     /** 等满递进间隔后把失败项重新排上；期间离屏或取消就不再重试。 */
     private suspend fun awaitRetry(request: Request) {
         // 等几秒读抽帧状态里的已试次数：第 n 次失败等递进档里的第 n 档。
-        val attempts = synchronized(lock) {
+        val entry = synchronized(lock) {
             if (closed || request.deferred.isCompleted) return
-            source.previewEntryState(request.file).attemptsOrNull
+            source.previewEntryState(request.file)
         }
+        val attempts = entry.attemptsOrNull
         if (attempts == null) {
             // 未碰过或记录已被容量淘汰：这一项没有可再试的余量，按占位图收尾。
             synchronized(lock) { completeLocked(request, EMPTY_PREVIEW) }
             resumeAfterAttempt()
             return
         }
-        delay(PreviewRetryPolicy.backoffMillis(attempts))
+        delay(PreviewRetryPolicy.backoffMillis(attempts, entry.failedStageOrNull == PreviewFailureStage.Timeout))
         // 等可见项全部出图：还有首次尝试在排队或在下发时不得插到它前面。批次收尾会唤醒，不轮询。
         while (true) {
             val gate = synchronized(lock) {
