@@ -6,8 +6,11 @@ app/build/
 # 临时文件
 tmp/
 
+# 参考资源文件夹
+references/
+
 # 正式签名
-.keystores
+.keystores/
 keystore.properties
 *.jks
 *.keystore
@@ -15,11 +18,17 @@ keystore.properties
 # 本机 SDK 路径
 local.properties
 
-# implement-pro 编排产物
-.implement-pro/
-
-#项目记忆
-AGENTS.md
-
-# 交接文档
+# 交接文档与临时决策记录
 HANDOFF.md
+DECISIONS.md
+
+#备份
+backups/
+# Kotlin 编译会话目录
+.kotlin/
+# 工作树
+.worktrees/
+# CodeGraph 索引
+.codegraph/
+# gh 本地状态（device-id）
+.local/

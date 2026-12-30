@@ -1,0 +1,86 @@
+package com.cc3301.ccplayer.playback
+
+import android.support.v4.media.session.PlaybackStateCompat
+
+/**
+ * 通知栏媒体动作：通知栏按钮与系统媒体控制都下发这四种。
+ */
+enum class MediaSessionAction(
+    /** 通知栏按钮 Intent 的 action，服务据此取回动作。 */
+    val intentAction: String,
+) {
+    Play("com.cc3301.ccplayer.action.PLAY"),
+    Pause("com.cc3301.ccplayer.action.PAUSE"),
+    Previous("com.cc3301.ccplayer.action.PREVIOUS"),
+    Next("com.cc3301.ccplayer.action.NEXT");
+
+    /** 把动作交给播放控制层执行。 */
+    fun applyTo(controller: PlaybackController) {
+        when (this) {
+            Play -> controller.resume()
+            Pause -> controller.pause()
+            Previous -> controller.previous()
+            Next -> controller.next()
+        }
+    }
+
+    companion object {
+        /** 由通知栏按钮 Intent 的 action 取回动作；不是通知栏动作时为 null。 */
+        fun fromIntentAction(action: String?): MediaSessionAction? =
+            entries.firstOrNull { it.intentAction == action }
+    }
+}
+
+/** 通知栏播放/暂停按钮的动作：播放意图是暂停时显示播放，否则显示暂停。 */
+fun mediaSessionActionFor(playPauseIntentPaused: Boolean): MediaSessionAction =
+    if (playPauseIntentPaused) MediaSessionAction.Play else MediaSessionAction.Pause
+
+/** 媒体会话动作的可用性：后台关闭时只放行暂停，其余情况四个动作全部放行。 */
+fun mediaActionAllowed(
+    action: MediaSessionAction,
+    blocksBackgroundPlayback: Boolean = false,
+): Boolean = !blocksBackgroundPlayback || action == MediaSessionAction.Pause
+
+/** 通知栏与系统媒体控制的统一下发入口：动作在后台策略不允许时不下发。 */
+fun dispatchMediaAction(
+    action: MediaSessionAction,
+    blocksBackgroundPlayback: Boolean = false,
+    apply: (MediaSessionAction) -> Unit,
+) {
+    if (mediaActionAllowed(action, blocksBackgroundPlayback)) apply(action)
+}
+
+/** 通知栏动作集合：后台关闭时只保留暂停，其余情况为上一集、播放/暂停、下一集。 */
+fun mediaNotificationActions(
+    playPauseIntentPaused: Boolean,
+    blocksBackgroundPlayback: Boolean,
+): List<MediaSessionAction> =
+    if (blocksBackgroundPlayback) {
+        listOf(MediaSessionAction.Pause)
+    } else {
+        listOf(MediaSessionAction.Previous, mediaSessionActionFor(playPauseIntentPaused), MediaSessionAction.Next)
+    }
+
+/** 拖动定位只在正常播放或暂停且未被加载阶段、后台策略限制时可用。 */
+fun mediaSeekAllowed(
+    state: PlaybackState,
+    hasMedia: Boolean,
+    switching: Boolean,
+    initialLoading: Boolean,
+    restoring: Boolean,
+    blocksBackgroundPlayback: Boolean,
+): Boolean = (state == PlaybackState.Playing || state == PlaybackState.Paused) &&
+    hasMedia && !switching && !initialLoading && !restoring && !blocksBackgroundPlayback
+
+/** 媒体动作集合对应的 [PlaybackStateCompat] 动作位。 */
+fun playbackStateActions(actions: List<MediaSessionAction>, seekable: Boolean = false): Long {
+    val flags = actions.fold(0L) { flags, action ->
+        flags or when (action) {
+            MediaSessionAction.Play -> PlaybackStateCompat.ACTION_PLAY
+            MediaSessionAction.Pause -> PlaybackStateCompat.ACTION_PAUSE
+            MediaSessionAction.Previous -> PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS
+            MediaSessionAction.Next -> PlaybackStateCompat.ACTION_SKIP_TO_NEXT
+        }
+    }
+    return if (seekable) flags or PlaybackStateCompat.ACTION_SEEK_TO else flags
+}
