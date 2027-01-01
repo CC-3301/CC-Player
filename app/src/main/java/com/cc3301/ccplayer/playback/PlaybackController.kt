@@ -2016,7 +2016,7 @@ class PlaybackController(
             if (classification == PlaybackTransportFailure.Unreachable) {
                 generation?.noteTransportResult("网络／服务器终态")
                 diagnostics.log {
-                    "传输恢复放弃: ${media.name} | 分类: 网络／服务器故障 | 连续换传输: $transportSwitches 次"
+                    "传输恢复放弃: ${media.name} | 分类: ${transportFailureLabel(classification)} | 连续换传输: $transportSwitches 次"
                 }
                 handleLoadFailure(source, errorText)
                 return true
@@ -2027,6 +2027,13 @@ class PlaybackController(
         switchTransport(media, classification, errorText)
         return true
     }
+
+    /** 传输恢复分类的诊断标签。 */
+    private fun transportFailureLabel(classification: PlaybackTransportFailure): String =
+        when (classification) {
+            PlaybackTransportFailure.Transport -> "本地 SMB 传输失效"
+            PlaybackTransportFailure.Unreachable -> "网络／服务器故障"
+        }
 
     /**
      * 换传输：丢弃失效字节源后按真实目标与位置重新加载，再重置一次完整看护。
@@ -2043,13 +2050,9 @@ class PlaybackController(
         // 结果要等新传输真的恢复或再失败才写，先清掉上一条。
         generation?.beginTransportSwitch()
         transportSwitchInFlight = true
-        val category = when (classification) {
-            PlaybackTransportFailure.Transport -> "本地 SMB 传输失效"
-            PlaybackTransportFailure.Unreachable -> "网络／服务器故障"
-        }
         diagnostics.log {
             "传输恢复: ${media.name} | 阶段: ${loadPhaseLabel(phase)} | 第 $transportSwitches 次 | " +
-                "分类: $category | 真实目标: ${media.playbackLocation} | " +
+                "分类: ${transportFailureLabel(classification)} | 真实目标: ${media.playbackLocation} | " +
                 "失败来源: ${errorText ?: "无进展超时"}"
         }
         scope.launch {

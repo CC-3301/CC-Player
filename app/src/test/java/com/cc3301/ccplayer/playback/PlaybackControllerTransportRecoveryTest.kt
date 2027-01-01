@@ -186,6 +186,37 @@ class PlaybackControllerTransportRecoveryTest {
     }
 
     @Test
+    fun `切集途中网络故障在换传输预算用尽后回退原片并保持暂停`() = runTest {
+        classification = PlaybackTransportFailure.Unreachable
+        val controller = controller()
+        open(controller, "ep1.mkv", "ep2.mkv")
+        engine.reportMediaLoaded()
+        val failures = collectFailures(controller)
+
+        controller.next()
+        engine.reportFileLoaded()
+        val starts = engine.startedUrls.size
+
+        // 连续三次连不上、中间没有真实进展：先换两次传输，第三次按切集失败收尾。
+        engine.reportPlaybackFailed("连不上服务器")
+        runCurrent()
+        assertEquals(starts + 1, engine.startedUrls.size)
+        engine.reportPlaybackFailed("连不上服务器")
+        runCurrent()
+        assertEquals(starts + 2, engine.startedUrls.size)
+        assertTrue(failures.isEmpty())
+
+        engine.reportPlaybackFailed("连不上服务器")
+        runCurrent()
+
+        // 回退原片并保持暂停，只提示一次。
+        assertEquals(1, failures.size)
+        assertTrue(controller.restoring.value)
+        assertEquals(PlaybackState.Paused, controller.state.value)
+        assertEquals(target + "ep1.mkv", engine.startedUrls.last())
+    }
+
+    @Test
     fun `同一目标连续最多换传输两次`() = runTest {
         classification = PlaybackTransportFailure.Transport
         val diagnostics = RecordingDiagnostics()
