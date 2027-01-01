@@ -284,7 +284,9 @@ class SmbSessions(
             // 已断的传输不因播放读取租约留下：作废本次取用的会话，换传输重建。
             held.discardTransport()
             held.release()
-            diagnostics.log { "SMB 会话存活确认失败，换传输重建: $key" }
+            diagnostics.log {
+                "SMB 会话存活确认失败，换传输重建: $key | ${aliveCheckDetail(failure)}"
+            }
             return SessionLease(establish(key, target, lease = lease), lease)
         }
         val transport = try {
@@ -296,8 +298,22 @@ class SmbSessions(
         // 作废的是本次取用：先交还这次取用的播放读取，再从会话表摘掉这条会话。
         held.discardSession()
         held.release()
-        diagnostics.log { "SMB 会话存活确认失败，作废会话重建: $key" }
+        diagnostics.log {
+            "SMB 会话存活确认失败，作废会话重建: $key | ${aliveCheckDetail(failure)}"
+        }
         return SessionLease(establish(key, target, transport, lease), lease)
+    }
+
+    /** 存活确认失败的异常形态：现场按它区分断连、超时与 SMBJ 运行时异常。 */
+    private fun aliveCheckDetail(failure: Throwable): String {
+        val parts = ArrayList<String>()
+        var current: Throwable? = failure
+        val seen = HashSet<Throwable>()
+        while (current != null && seen.add(current) && parts.size < 4) {
+            parts += "${current::class.java.simpleName}: ${current.message}"
+            current = current.cause
+        }
+        return parts.joinToString(" <- ")
     }
 
     /**

@@ -1627,8 +1627,8 @@ class PlaybackController(
         if (!current.accepts(loadToken, null)) return
         // 换传输准备中的重复回调（同一次失败可能回两条）不再起第二次。
         if (transportSwitchInFlight) return
-        // 本地传输失效先换传输，不占普通重发；网络／服务器终态与业务失败交给既有收尾。
-        if (recoverTransport(errorText)) return
+        // 本地传输失效与网络／服务器故障都先换传输，不占普通重发；预算用尽后的网络／服务器终态与业务失败交给既有收尾。
+        if (recoverTransport(errorText, LoadFailureSource.Core)) return
         if (!active || !loadGuardPhase()) {
             handleLoadFailure(errorText = errorText)
             return
@@ -1999,47 +1999,57 @@ class PlaybackController(
     /** 看护到点仍无进展：各阶段按原有失败收尾，提示都由 [handleLoadFailure] 统一发。 */
     private fun failLoadWithoutProgress() {
         if (!active || !loadGuardPhase()) return
-        // 本地传输失效先换传输：换完重新给一次完整看护，不在恢复前判失败。
-        if (recoverTransport(null)) return
+        // 本地传输失效与网络／服务器故障都先换传输：换完重新给一次完整看护，不在恢复前判失败。
+        if (recoverTransport(null, LoadFailureSource.NoProgress)) return
         handleLoadFailure(LoadFailureSource.NoProgress)
     }
 
     /**
-     * 换传输恢复：故障目标的本地传输失效按真实目标与位置重载。
-     * 返回是否由传输恢复接手；没有分类说明不是传输失败，交给既有重发与失败收尾。
+     * 换传输恢复：故障目标的本地传输失效与网络／服务器故障都按真实目标与位置重载，共用连续换传输预算。
+     * 返回是否由传输恢复接手；没有分类、或预算用尽后仍是网络／服务器故障时，按 [source] 交给既有失败收尾。
      */
-    private fun recoverTransport(errorText: String?): Boolean {
+    private fun recoverTransport(errorText: String?, source: LoadFailureSource): Boolean {
         if (!active) return false
         val media = _playlist.value.getOrNull(loadTargetIndex) ?: return false
         val classification = classifyPlaybackFailure(media.location) ?: return false
-        if (classification == PlaybackTransportFailure.Unreachable) {
-            generation?.noteTransportResult("网络／服务器终态")
-            diagnostics.log {
-                "传输恢复放弃: ${media.name} | 分类: 网络／服务器故障 | 连续换传输: $transportSwitches 次"
-            }
-            return false
-        }
         if (transportSwitches >= MAX_TRANSPORT_SWITCHES) {
+            if (classification == PlaybackTransportFailure.Unreachable) {
+                generation?.noteTransportResult("网络／服务器终态")
+                diagnostics.log {
+                    "传输恢复放弃: ${media.name} | 分类: 网络／服务器故障 | 连续换传输: $transportSwitches 次"
+                }
+                handleLoadFailure(source, errorText)
+                return true
+            }
             stopRecoverable(media)
             return true
         }
-        switchTransport(media, errorText)
+        switchTransport(media, classification, errorText)
         return true
     }
 
     /**
      * 换传输：丢弃失效字节源后按真实目标与位置重新加载，再重置一次完整看护。
+     * 本地传输失效与网络／服务器故障走同一条路径、共用换传输预算；
      * 重发预算不因换传输刷新：换传输不与非传输失败的普通重发叠加。
      */
-    private fun switchTransport(media: MediaFile, errorText: String?) {
+    private fun switchTransport(
+        media: MediaFile,
+        classification: PlaybackTransportFailure,
+        errorText: String?,
+    ) {
         val phase = loadPhase
         val token = expectedLoadToken
         // 结果要等新传输真的恢复或再失败才写，先清掉上一条。
         generation?.beginTransportSwitch()
         transportSwitchInFlight = true
+        val category = when (classification) {
+            PlaybackTransportFailure.Transport -> "本地 SMB 传输失效"
+            PlaybackTransportFailure.Unreachable -> "网络／服务器故障"
+        }
         diagnostics.log {
             "传输恢复: ${media.name} | 阶段: ${loadPhaseLabel(phase)} | 第 $transportSwitches 次 | " +
-                "分类: 本地 SMB 传输失效 | 真实目标: ${media.playbackLocation} | " +
+                "分类: $category | 真实目标: ${media.playbackLocation} | " +
                 "失败来源: ${errorText ?: "无进展超时"}"
         }
         scope.launch {

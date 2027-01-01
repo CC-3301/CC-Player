@@ -47,11 +47,15 @@ class NetworkReadPriority {
     /** [onWait] 上报这次读取让给播放读取的时长，用于诊断。 */
     internal fun <T> thumbnail(closed: () -> Boolean, onWait: (Long) -> Unit = {}, block: () -> T): T {
         val waitedFrom = System.nanoTime()
-        lock.lockInterruptibly()
+        try {
+            lock.lockInterruptibly()
+        } catch (interrupted: InterruptedException) {
+            // 等待被中断只算这次缩略图读取失败：不把中断标志回写到线程，线程还要接着跑其他 IO。
+            throw IOException("缩略图读取被中断", interrupted)
+        }
         try {
             while (playbackReads > 0 && !closed()) playbackIdle.await()
         } catch (interrupted: InterruptedException) {
-            Thread.currentThread().interrupt()
             throw IOException("缩略图读取被中断", interrupted)
         } finally {
             lock.unlock()

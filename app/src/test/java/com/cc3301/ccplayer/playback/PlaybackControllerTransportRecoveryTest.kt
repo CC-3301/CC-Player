@@ -285,7 +285,7 @@ class PlaybackControllerTransportRecoveryTest {
     }
 
     @Test
-    fun `新传输仍连不上时按网络服务器终态收尾`() = runTest {
+    fun `网络服务器故障与本地失效共用换传输预算，用尽后按终态收尾`() = runTest {
         classification = PlaybackTransportFailure.Unreachable
         val diagnostics = RecordingDiagnostics()
         val controller = controller(diagnostics)
@@ -295,14 +295,25 @@ class PlaybackControllerTransportRecoveryTest {
         val failures = collectFailures(controller)
         val starts = engine.startedUrls.size
 
+        // 连续三次连不上、中间没有真实进展：先换两次传输，第三次才按网络／服务器终态收尾。
+        engine.reportPlaybackFailed("连不上服务器")
+        runCurrent()
+        assertEquals("第一次失败换传输", starts + 1, engine.startedUrls.size)
+
+        engine.reportPlaybackFailed("连不上服务器")
+        runCurrent()
+        assertEquals("第二次失败继续换传输", starts + 2, engine.startedUrls.size)
+        assertTrue("换传输期间不提示失败", failures.isEmpty())
+
         engine.reportPlaybackFailed("连不上服务器")
         runCurrent()
 
-        // 不再换传输：走既有失败收尾。
-        assertEquals(starts, engine.startedUrls.size)
+        assertEquals("预算用尽不再重试", starts + 2, engine.startedUrls.size)
         assertEquals(1, failures.size)
         assertEquals(PlaybackState.Ended, controller.state.value)
-        assertTrue(diagnostics.messages.joinToString("\n").contains("新传输结果: 网络／服务器终态"))
+        val text = diagnostics.messages.joinToString("\n")
+        assertTrue(text, text.contains("连续换传输: 2 次"))
+        assertTrue(text, text.contains("新传输结果: 网络／服务器终态"))
     }
 
     @Test

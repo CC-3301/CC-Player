@@ -371,6 +371,25 @@ class SmbSessionsTest {
     }
 
     @Test
+    fun `封面取用遇存活确认判出 SMBJ 运行时异常只重建会话，不作废共享传输`() = runTest {
+        connector.addFile("media", "电影.mkv", payload)
+        val diagnostics = RecordingDiagnostics()
+        val sessions = SmbSessions(connector, diagnostics)
+        sessions.probe(target)
+        connector.pingFailure = SMBRuntimeException("Not enough credits")
+
+        sessions.openRead(target).close()
+
+        assertEquals("本次取用重建一条会话", 2, connector.shares.size)
+        assertEquals("共享传输沿用", 1, connector.transports.size)
+        assertTrue("共享传输没被作废", connector.closedTransports.isEmpty())
+        assertTrue(
+            "重建日志不出现换传输",
+            diagnostics.messages.none { "换传输" in it },
+        )
+    }
+
+    @Test
     fun `存活确认失败后同一传输上的真实读写失败仍然换传输`() = runTest {
         val sessions = SmbSessions(connector)
         sessions.probe(target)

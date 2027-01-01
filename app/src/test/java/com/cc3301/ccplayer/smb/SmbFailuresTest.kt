@@ -152,6 +152,13 @@ class SmbFailuresTest {
         assertTrue(smbLocalTransportLost(TransportException(IOException("写不出去"))))
     }
 
+    @Test
+    fun `SMBJ 运行时异常不算本地传输失效`() {
+        assertFalse(smbAliveCheckTransportLost(SMBRuntimeException("Not enough credits")))
+        assertTrue(smbAliveCheckTransportLost(TransportException(IOException("写不出去"))))
+        assertTrue(smbAliveCheckTransportLost(SMBRuntimeException(TransportException(IOException("连接已断")))))
+    }
+
     private fun apiException(status: NtStatus): SMBApiException =
         SMBApiException(status.value, SMB2MessageCommandCode.SMB2_CREATE, null)
 }

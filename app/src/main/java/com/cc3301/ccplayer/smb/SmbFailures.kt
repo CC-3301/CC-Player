@@ -65,8 +65,9 @@ fun smbLocalTransportLost(failure: Throwable): Boolean {
 /**
  * 存活确认失败是否说明共享传输不可用。
  *
- * 只有写不出去或连接已断算传输级。返回非成功状态码、等不到回包（ECHO 读超时）与读等待被调用方
- * 打断（`InterruptedException`）都不算，避免误杀健康传输。
+ * 只有写不出去或连接已断（本地 IO 异常与指向传输的状态码）算传输级。返回非成功状态码、
+ * 等不到回包（ECHO 读超时）、读等待被调用方打断（`InterruptedException`）以及 SMBJ 自身的运行时异常
+ * （额度等待或等待被中断）都不算，避免误杀健康传输。
  */
 fun smbAliveCheckTransportLost(failure: Throwable): Boolean {
     var current: Throwable? = failure
@@ -79,7 +80,7 @@ fun smbAliveCheckTransportLost(failure: Throwable): Boolean {
             // 读等待被调用方打断：只作废会话，不视为本地传输失效。
             is InterruptedException -> return false
             is SMBApiException -> lost = statusScope(current.status) == SmbFailureScope.Transport
-            is IOException, is SMBRuntimeException -> lost = true
+            is IOException -> lost = true
         }
         current = current.cause
     }
