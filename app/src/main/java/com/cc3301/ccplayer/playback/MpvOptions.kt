@@ -34,7 +34,8 @@ object MpvOptions {
         "config" to "no",
         "terminal" to "no",
         "msg-level" to if (diagnosticsEnabled) MSG_LEVEL_DIAGNOSTICS else MSG_LEVEL,
-        "idle" to "once",
+        // 核心常驻：空闲不自行退出，生命周期由播放服务创建与释放管。
+        "idle" to "yes",
         "keep-open" to "yes",
         "force-window" to "no",
         "vo" to VIDEO_OUTPUT,
