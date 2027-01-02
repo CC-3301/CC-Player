@@ -811,8 +811,6 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
      * 为假表示回到同一会话（通知栏入口等），沿用已记录的比例。
      */
     private fun enterPlayer(newSession: Boolean) {
-        // 回到播放页：重新选回视频轨，沿用同一 Surface。
-        playback?.controller?.setVideoTrackEnabled(true)
         if (newSession) {
             // 新的打开开始时先收掉上一次的接手兜底 ticker；等待接手由打开交接重新起算。
             stopEntryHandoverTimer()
@@ -1083,8 +1081,7 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
         playbackEntryOpener.cancel()
         // 打开没有真正开始就离开：撤回交接，旧片恢复出声与画面。
         playback?.controller?.cancelOpenHandover()
-        // 继续播放：关掉视频轨只留音频，视图与 Surface 留在组合里，视频输出不拆。
-        playback?.controller?.setVideoTrackEnabled(false)
+        // 继续播放：视频轨与 Surface 都留在组合里，视图只隐藏，视频输出不拆。
         playerScreen.handover.onLeftPlayerPage()
         playerPageRetained = true
         playerVisible = false

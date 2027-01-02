@@ -56,38 +56,6 @@ class PlaybackControllerPlayerExitTest {
     }
 
     @Test
-    fun `离开播放页后自动下一集开启时播完继续`() {
-        // 离开播放页继续播放：视频轨关闭，音频仍继续，播完按开关决定连播。
-        controller.setVideoTrackEnabled(false)
-        controller.openPlaylistForTest(TEST_ENTRY_GENERATION,
-            listOf(mediaFile("a.mkv"), mediaFile("b.mkv")),
-            mediaFile("a.mkv"),
-        )
-        engine.reportMediaLoaded()
-
-        engine.reportPlaybackEnded()
-
-        assertEquals(listOf("root/a.mkv", "root/b.mkv"), engine.startedUrls)
-        assertEquals(1, controller.currentIndex.value)
-    }
-
-    @Test
-    fun `离开播放页后自动下一集关闭时播完停止`() {
-        controller.setAutoPlayNext(false)
-        controller.setVideoTrackEnabled(false)
-        controller.openPlaylistForTest(TEST_ENTRY_GENERATION,
-            listOf(mediaFile("a.mkv"), mediaFile("b.mkv")),
-            mediaFile("a.mkv"),
-        )
-        engine.reportMediaLoaded()
-
-        engine.reportPlaybackEnded()
-
-        assertEquals(listOf("root/a.mkv"), engine.startedUrls)
-        assertEquals(PlaybackState.Ended, controller.state.value)
-    }
-
-    @Test
     fun `播放失败进入错误态并可由新的加载清除`() {
         controller.openPlaylistForTest(TEST_ENTRY_GENERATION, listOf(mediaFile("a.mkv")), mediaFile("a.mkv"))
         engine.reportMediaLoaded()

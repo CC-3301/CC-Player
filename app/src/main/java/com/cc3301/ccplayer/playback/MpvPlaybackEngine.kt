@@ -420,13 +420,6 @@ class MpvPlaybackEngine(
         MPVLib.setPropertyString(SID_PROPERTY, SID_OFF)
     }
 
-    /** 关闭视频轨只保留音频，或重新选回视频轨；Surface 与视频输出都保持原样。 */
-    override fun setVideoTrackEnabled(enabled: Boolean) {
-        // 先记状态再改 mpv 属性：随后的视频输出重配据此判断这份尺寸是否属于视频。
-        if (enabled) viewport.onVideoTrackEnabled() else viewport.onVideoTrackDisabled()
-        MPVLib.setPropertyString(VID_PROPERTY, if (enabled) VID_AUTO else VID_OFF)
-    }
-
     /** libmpv 挂载：排队、超时、重挂与后续开输出都归挂载恢复。 */
     override fun attachSurface(surface: Surface): Boolean {
         if (released || !surface.isValid) return false
@@ -1093,7 +1086,6 @@ class MpvPlaybackEngine(
         const val EOF_REACHED_PROPERTY = "eof-reached"
         const val PATH_PROPERTY = "path"
         const val SID_PROPERTY = "sid"
-        const val VID_PROPERTY = "vid"
         const val TRACK_COUNT_PROPERTY = "track-list/count"
         const val TYPE_ENTRY = "type"
         const val ID_ENTRY = "id"
@@ -1108,12 +1100,6 @@ class MpvPlaybackEngine(
 
         /** `sid` 取该值表示不显示字幕。 */
         const val SID_OFF = "no"
-
-        /** `vid` 取该值表示按默认规则自动选择视频轨。 */
-        const val VID_AUTO = "auto"
-
-        /** `vid` 取该值表示不选视频轨，只保留音频。 */
-        const val VID_OFF = "no"
     }
 }
 

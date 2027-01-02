@@ -205,11 +205,8 @@ class PlaybackController(
     private val _renderSurfaceAvailable = MutableStateFlow(true)
     val renderSurfaceAvailable: StateFlow<Boolean> = _renderSurfaceAvailable.asStateFlow()
 
-    /** 视频轨是否选中；关闭时只保留音频，Surface 与视频输出都保持原样。 */
-    private var videoTrackEnabled = true
-
-    /** 现在是否真的会出画面：Surface 挂着且视频轨没有关闭。 */
-    private val rendersPicture: Boolean get() = _renderSurfaceAvailable.value && videoTrackEnabled
+    /** 现在是否真的会出画面：Surface 挂着。 */
+    private val rendersPicture: Boolean get() = _renderSurfaceAvailable.value
 
     /** 播放失败事件，供界面提示“播放失败”。 */
     private val _playbackFailures = MutableSharedFlow<PlaybackFailure>(extraBufferCapacity = 1)
@@ -855,20 +852,6 @@ class PlaybackController(
             !pausedAtEpisodeEnd &&
             !reachedEnd() &&
             !switchFramePending
-
-    /**
-     * 关闭视频轨只保留音频，或重新选回视频轨。
-     *
-     * 只改轨道选择：Surface 与视频输出不拆不重建，音频不暂停也不重配。
-     * 关闭期间按没有可渲染画面处理：加载以文件完成作为就绪。
-     */
-    fun setVideoTrackEnabled(enabled: Boolean) {
-        if (enabled == videoTrackEnabled) return
-        videoTrackEnabled = enabled
-        engine.setVideoTrackEnabled(enabled)
-        updateLoadTimers()
-        diagnostics.log { "视频轨: ${if (enabled) "开" else "关"}" }
-    }
 
     /**
      * Surface 重挂、回前台播放态撤帧，或回前台暂停态没有画面时，等载体确认的帧（ADR-0058）。
@@ -2735,9 +2718,6 @@ class PlaybackController(
 
     override fun onVideoSizeChanged(width: Int, height: Int, loadToken: Int) {
         if (!active || width <= 0 || height <= 0) return
-        // 关闭视频轨只剩音频后，mpv 会重配出一个不属于视频的显示尺寸（实测 960x540），
-        // 不能拿它改写比例与方向依据。
-        if (!videoTrackEnabled) return
         // 尺寸属于当前代际自己的目标：打开交接与换目标期间旧目标迟到的上报不采纳，
         // 否则会在新目标上屏后拿旧比例重判一次方向。
         val current = generation ?: return
