@@ -814,6 +814,11 @@ class PlaybackController(
             viewportApplied = engine.isViewportApplied(),
         )
         if (adopt) adoptTargetFrame()
+        // 回前台与重挂的等新帧到这里才算结束：内容信号只用于就绪，不结束等新帧（ADR-0058）。
+        if (adopt && awaitingSurfaceFrame) {
+            cancelSurfaceRestore()
+            diagnostics.log("Surface 恢复: 新帧已上屏")
+        }
     }
 
     /** 本次加载确认会出画面时重新判一次早到的载体帧；可采纳就采纳。 */
@@ -866,10 +871,10 @@ class PlaybackController(
     }
 
     /**
-     * Surface 重挂、回前台播放态撤帧，或回前台暂停态没有画面时，等播放核心的首个新帧。
-     * 暂停态没有新解码帧，先请求一次位置中性的精确刷新（不改变播放位置），
-     * 以刷新自己的 PLAYBACK_RESTART（帧上屏回执）为撤黑判据，仅暂停态生效（ADR-0026）；
-     * 播放态不 seek，只等播放位置前进。每次进入恢复都允许一次刷新；退后台只收掉翻转计时，
+     * Surface 重挂、回前台播放态撤帧，或回前台暂停态没有画面时，等载体确认的帧（ADR-0058）。
+     * 暂停态没有新解码帧，先请求一次位置中性的精确刷新（不改变播放位置），让播放核心重解当前帧；
+     * 播放态不 seek、不发刷新。播放位置前进等内容信号只用于就绪，不结束这段等新帧。
+     * 每次进入恢复都允许一次刷新；退后台只收掉翻转计时，
      * 回前台重进同一次恢复时不重复刷新。
      * 片尾与切集还在等目标帧时不刷新。等待超时只翻转一次视频输出，不 seek、不改播放位置。
      */
@@ -1558,8 +1563,9 @@ class PlaybackController(
     }
 
     /**
-     * 新帧确认：结束等待中的就绪或 Surface 恢复。
-     * 迟到或旧加载的帧不能提前结束等待。
+     * 新帧确认：结束等待中的加载就绪。
+     * 内容信号（播放位置前进、刷新回执）不结束回前台与重挂的等新帧，也不撤黑：
+     * 那一条由载体确认的「画面已就位」结束（ADR-0058）。迟到或旧加载的帧不能提前结束等待。
      */
     private fun confirmFrame(loadToken: Int) {
         val current = generation ?: return
@@ -1567,10 +1573,6 @@ class PlaybackController(
         // 引擎回报本次加载出了一帧：载体在此之后回报的帧才算归属本次加载。
         screen.noteOutputLive(guardElapsed.elapsedMillis())
         settleCarrierFrameAwaitingOutput()
-        if (awaitingSurfaceFrame) {
-            cancelSurfaceRestore()
-            diagnostics.log("Surface 恢复: 新帧已上屏")
-        }
         // 首个新帧上屏也是一条进展：切集已经开始出画面，不再重试或判失败。
         noteLoadProgress(LoadProgress.FirstFrame)
         confirmTargetFrame()

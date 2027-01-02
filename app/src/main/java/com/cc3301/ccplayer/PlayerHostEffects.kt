@@ -194,16 +194,19 @@ internal class PlayerHostEffects(
             fact.currentMedia?.let { mediaKindOf(it.name) == MediaKind.Audio } == true ||
                 !fact.targetHasVideo
         } == true
+        // 方向按「该显示的那一帧」的比例判定：后台切集后新目标比例未到就是 null，
+        // 按比例未知锁住当前方向，不拿上一集的旧比例先转屏。
+        val videoAspectRatio = facts?.picturePlacement?.aspectRatio
         val target = screenOrientationMode(
             mode = mode,
-            videoAspectRatio = orientation.videoAspectRatio,
+            videoAspectRatio = videoAspectRatio,
             rotationOverride = orientation.override,
             audioOnly = audioOnly,
         )
         if (target == platform.requestedOrientation) return
         platform.log(
-            "方向判定: 模式=$mode 比例=${orientation.videoAspectRatio} " +
-                "覆盖=${orientation.override} 无视频=$audioOnly 目标=$target 当前=${platform.requestedOrientation}",
+            "方向判定: 模式=$mode 比例=$videoAspectRatio 覆盖=${orientation.override} 无视频=$audioOnly " +
+                "目标=$target 当前=${platform.requestedOrientation}",
         )
         platform.setRequestedOrientation(target)
     }

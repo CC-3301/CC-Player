@@ -1,5 +1,6 @@
 package com.cc3301.ccplayer
 
+import android.content.pm.ActivityInfo
 import com.cc3301.ccplayer.library.testVideo
 import com.cc3301.ccplayer.network.SourceProtocol
 import com.cc3301.ccplayer.playback.PlaybackFailure
@@ -166,6 +167,36 @@ class PlayerHostEffectsTest {
 
         assertEquals(16.0 / 9.0, effects.orientation.videoAspectRatio)
         assertTrue(platform.calls.any { it.startsWith("log:方向判定: 模式=FollowVideo") })
+    }
+
+    @Test
+    fun `后台切集后比例未知不拿上一集比例先转屏`() {
+        // 上一集横向：会话记下 16:9 并先按它转横屏。
+        sync(
+            facts(
+                playerVisible = true,
+                picturePlacement = PicturePlacement(showsPicture = true, aspectRatio = 16.0 / 9.0),
+            ),
+        )
+        assertEquals(16.0 / 9.0, effects.orientation.videoAspectRatio)
+
+        // 后台切集：离开播放页回浏览，屏上旧画面撤掉，新目标比例还没上报。
+        sync(facts(playerVisible = false))
+        // 回到播放页：比例未知就锁住当前方向，不拿上一集的旧比例先转屏。
+        platform.calls.clear()
+        sync(facts(playerVisible = true))
+        assertTrue(platform.calls.any { it.startsWith("log:方向判定: 模式=FollowVideo 比例=null") })
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_LOCKED, platform.requestedOrientation)
+
+        // 新目标真实比例到达才重算方向。
+        sync(
+            facts(
+                playerVisible = true,
+                picturePlacement = PicturePlacement(showsPicture = true, aspectRatio = 4.0 / 3.0),
+            ),
+        )
+        assertEquals(4.0 / 3.0, effects.orientation.videoAspectRatio)
+        assertTrue(platform.requestedOrientation != ActivityInfo.SCREEN_ORIENTATION_LOCKED)
     }
 
     @Test

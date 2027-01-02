@@ -124,6 +124,11 @@ class PlaybackControllerDiagnosticsTest {
         val sink = MemoryDiagnosticsSink()
         val diagnostics = diagnostics(sink, enabled = true)
         val controller = playingController(diagnostics)
+        // 恢复结果由载体确认的画面结束（ADR-0058），这里让假引擎在出帧时把画面已就位报给控制层。
+        engine.attachCarrier(controller)
+        engine.layOut(1600, 900)
+        controller.onPicturePlacementFacts(1600, 900, orientationPending = false)
+        engine.reportVideoSizeChanged(1920, 1080)
 
         controller.setRenderSurfaceAvailable(false)
         controller.setRenderSurfaceAvailable(true)
@@ -131,6 +136,26 @@ class PlaybackControllerDiagnosticsTest {
         runCurrent()
 
         assertTrue(sink.lines.any { it.contains("Surface 恢复: 新帧已上屏") })
+    }
+
+    @Test
+    fun `位置前进不结束重挂的等新帧`() = runTest {
+        val sink = MemoryDiagnosticsSink()
+        val diagnostics = diagnostics(sink, enabled = true)
+        val controller = playingController(diagnostics)
+
+        controller.setRenderSurfaceAvailable(false)
+        controller.setRenderSurfaceAvailable(true)
+        // 播放位置前进只是内容信号：不写恢复结果，3 秒无帧的翻转兜底仍在。
+        engine.reportPositionChanged(30_000, 600_000)
+        engine.reportPositionChanged(31_000, 600_000)
+        runCurrent()
+
+        assertFalse(sink.lines.any { it.contains("Surface 恢复: 新帧已上屏") })
+        advanceTimeBy(PlaybackController.SURFACE_RESTORE_WAIT_MILLIS)
+        runCurrent()
+
+        assertTrue(sink.lines.any { it.contains("Surface 恢复: 3 秒无新帧，翻转视频输出") })
     }
 
     @Test
