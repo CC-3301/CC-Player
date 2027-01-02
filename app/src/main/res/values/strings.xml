@@ -63,6 +63,7 @@
     <string name="player_progress_state">当前 %1$s，总时长 %2$s</string>
     <string name="player_more">更多</string>
     <string name="player_rotate">切换横竖屏</string>
+    <string name="player_picture_in_picture">小窗播放</string>
     <string name="player_more_expanded">已展开</string>
     <string name="player_more_collapsed">已折叠</string>
     <string name="player_decode">解码</string>

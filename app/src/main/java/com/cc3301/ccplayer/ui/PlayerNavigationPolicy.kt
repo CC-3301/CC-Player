@@ -90,21 +90,52 @@ enum class NotificationOpenAction {
 
     /** 回到已有播放会话的播放页。 */
     ShowPlayerPage,
+
+    /** 小窗显示时回到全屏播放页并退出小窗。 */
+    ExitPictureInPicture,
 }
 
 /**
- * 通知卡片入口判定：只在 Intent 尚未消费且存在非空闲播放会话时回到播放页。
+ * 通知卡片入口判定：只在 Intent 尚未消费且存在非空闲播放会话时回到播放页；
+ * 小窗显示时回到全屏播放页并退出小窗，播放页已在前台时不处理。
  * 已消费的 Intent 动作已清空；进程已死亡时 playback 为空，同样不会进入空白播放页。
  */
 fun notificationOpenAction(
     action: String?,
     playbackState: PlaybackState?,
     playerVisible: Boolean,
+    inPictureInPicture: Boolean = false,
 ): NotificationOpenAction = when {
     action != OPEN_PLAYER_ACTION -> NotificationOpenAction.Ignore
     playbackState == null || playbackState == PlaybackState.Idle -> NotificationOpenAction.Ignore
+    inPictureInPicture -> NotificationOpenAction.ExitPictureInPicture
     playerVisible -> NotificationOpenAction.Ignore
     else -> NotificationOpenAction.ShowPlayerPage
+}
+
+/** 播放页所在界面销毁时的收尾方式。 */
+enum class PlayerDestroyTearDown {
+    /** 配置变更重建：只解绑界面连接，播放服务与播放核心留着等新界面接回。 */
+    KeepForConfigurationChange,
+
+    /** 关闭小窗导致播放页结束：视同退后台，播放服务与字节源保活，只解绑界面连接。 */
+    KeepBackgroundPlayback,
+
+    /** 其余结束：停播放服务并关闭本次会话的字节源。 */
+    StopPlayback,
+}
+
+/**
+ * 界面销毁时的收尾判定：配置变更只解绑；小窗被关闭导致销毁时播放服务与字节源保活；
+ * 其余非配置销毁按结束播放处理。
+ */
+fun playerDestroyTearDown(
+    changingConfigurations: Boolean,
+    closedFromPictureInPicture: Boolean,
+): PlayerDestroyTearDown = when {
+    changingConfigurations -> PlayerDestroyTearDown.KeepForConfigurationChange
+    closedFromPictureInPicture -> PlayerDestroyTearDown.KeepBackgroundPlayback
+    else -> PlayerDestroyTearDown.StopPlayback
 }
 
 /** 库页面点开条目的判定：正在播放的条目只回到播放页，其余条目直接打开。 */

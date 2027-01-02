@@ -25,27 +25,21 @@ class PlaybackServiceConnectionTest {
     private fun connection(
         host: FakeHost,
         scope: CoroutineScope,
-        discard: suspend () -> Boolean = { true },
-        retain: (Set<String>) -> Unit = {},
     ) = PlaybackServiceConnection(
         host = host,
         scope = scope,
         settings = settings,
-        discardByteSources = discard,
-        retainSources = retain,
     )
 
     @Test
-    fun `连上服务按顺序接好出口、收集、设置、挂载与接手`() = runTest {
+    fun `连上服务按顺序接好收集、设置、挂载与接手`() = runTest {
         val host = FakeHost()
         val playback = FakePlayback()
-        val retained = mutableListOf<Set<String>>()
         val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler))
-        val connection = connection(host, scope, retain = { retained += it })
+        val connection = connection(host, scope)
 
         connection.onConnected(playback)
 
-        assertEquals("attachNetworkSources", playback.calls.first())
         assertTrue(
             playback.calls.containsAll(
                 listOf(
@@ -58,9 +52,6 @@ class PlaybackServiceConnectionTest {
             ),
         )
         assertEquals(listOf("attachPlayerScreen", "onEngineAvailable", "attemptOpenHandover"), host.calls)
-        assertTrue(playback.discard!!.invoke())
-        playback.retain!!.invoke(setOf("a"))
-        assertEquals(listOf(setOf("a")), retained)
         scope.cancel()
     }
 
@@ -106,7 +97,7 @@ class PlaybackServiceConnectionTest {
     }
 
     @Test
-    fun `stop 先摘字节源出口、停止设置下发并拆收集与挂载，再退绑停服务`() = runTest {
+    fun `stop 停止设置下发并拆收集与挂载，再退绑停服务`() = runTest {
         val host = FakeHost()
         val playback = FakePlayback()
         val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler))
@@ -118,8 +109,7 @@ class PlaybackServiceConnectionTest {
 
         connection.stop()
 
-        assertEquals(listOf("attachNetworkSources"), playback.calls)
-        assertFalse(playback.discard!!.invoke())
+        assertTrue(playback.calls.isEmpty())
         assertEquals(
             listOf(
                 "detachPlayerScreen",
@@ -133,7 +123,7 @@ class PlaybackServiceConnectionTest {
 
         autoPlayNext.value = false
         connection.setAppInForeground(false)
-        assertEquals(listOf("attachNetworkSources"), playback.calls)
+        assertTrue(playback.calls.isEmpty())
         assertEquals(true, playback.lastForeground)
         scope.cancel()
     }
@@ -239,22 +229,11 @@ private class FakeHost : PlaybackServiceHost {
 
 private class FakePlayback : ConnectedPlayback {
     val calls = mutableListOf<String>()
-    var discard: (suspend () -> Boolean)? = null
-    var retain: ((Set<String>) -> Unit)? = null
     var lastAutoPlayNext: Boolean? = null
     var lastResumeMode: ResumeMode? = null
     var lastDecodeMode: DecodeMode? = null
     var lastSurfaceAvailable: Boolean? = null
     var lastForeground: Boolean? = null
-
-    override fun attachNetworkSources(
-        discardByteSources: suspend () -> Boolean,
-        retain: (Set<String>) -> Unit,
-    ) {
-        calls += "attachNetworkSources"
-        discard = discardByteSources
-        this.retain = retain
-    }
 
     override fun setAutoPlayNext(enabled: Boolean) {
         calls += "autoPlayNext=$enabled"

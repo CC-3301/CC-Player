@@ -69,4 +69,39 @@ class ScreenOnTest {
 
         assertEquals(listOf(true, false), applied)
     }
+
+    @Test
+    fun `小窗播放期间不常亮，回到全屏恢复`() {
+        assertFalse(
+            keepScreenOn(
+                foreground = true,
+                playerVisible = true,
+                state = PlaybackState.Playing,
+                inPictureInPicture = true,
+            ),
+        )
+        assertFalse(
+            keepScreenOn(
+                foreground = true,
+                playerVisible = true,
+                state = PlaybackState.Loading,
+                inPictureInPicture = true,
+            ),
+        )
+        flag.update(foreground = true, playerVisible = true, state = PlaybackState.Playing)
+        flag.update(
+            foreground = true,
+            playerVisible = true,
+            state = PlaybackState.Playing,
+            inPictureInPicture = true,
+        )
+        flag.update(
+            foreground = true,
+            playerVisible = true,
+            state = PlaybackState.Playing,
+            inPictureInPicture = false,
+        )
+
+        assertEquals(listOf(true, false, true), applied)
+    }
 }

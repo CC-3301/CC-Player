@@ -41,6 +41,8 @@ data class PlayerProgressFacts(
     val quietBlack: Boolean = false,
     /** 当前目标是纯音频：只有这类目标使用封面层。 */
     val audioTarget: Boolean = false,
+    /** 最近一次播放是否以失败收尾：小窗内据此保留「播放失败」提示。 */
+    val playbackFailed: Boolean = false,
 )
 
 /** 加载阶段组：播放页阶段、缓冲事实与这次打开是否已被控制层接手。 */
@@ -73,6 +75,8 @@ data class PlayerHostMenuFacts(
     val orientationOverride: ScreenOrientation? = null,
     val screenOrientation: ScreenOrientation = ScreenOrientation.Portrait,
     val autoPlayNext: Boolean = SettingsRepository.DEFAULT_AUTO_PLAY_NEXT,
+    /** 设备支持画中画且应用未被系统设置禁用。 */
+    val pictureInPictureAvailable: Boolean = true,
 )
 
 /** 播放页的内容：列表与文件。事实对象不放这些，避免整组事实被判不稳定。 */

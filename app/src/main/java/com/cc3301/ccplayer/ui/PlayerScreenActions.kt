@@ -47,6 +47,9 @@ interface PlayerActions {
 
     fun toggleRotation()
 
+    /** 进入小窗播放（画中画）。 */
+    fun enterPictureInPicture()
+
     /** 顶栏返回：准备期撤回打开，其余结束播放或按返回规则处理。 */
     fun back()
 }
@@ -66,6 +69,7 @@ class PlayerActionsAdapter(
     private val onSelectOrientationMode: (OrientationMode) -> Unit,
     private val onToggleAutoPlayNext: () -> Unit,
     private val onToggleRotation: () -> Unit,
+    private val onEnterPictureInPicture: () -> Unit,
     private val onBack: () -> Unit,
 ) : PlayerActions {
     override fun playPause() {
@@ -140,6 +144,8 @@ class PlayerActionsAdapter(
     }
 
     override fun toggleRotation() = onToggleRotation()
+
+    override fun enterPictureInPicture() = onEnterPictureInPicture()
 
     override fun back() = onBack()
 }

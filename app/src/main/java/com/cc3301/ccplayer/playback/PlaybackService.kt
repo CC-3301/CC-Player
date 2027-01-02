@@ -105,6 +105,12 @@ class PlaybackService : Service() {
             diagnostics = diagnostics,
             classifyPlaybackFailure = ::classifyPlaybackFailure,
         )
+        // 网络字节源出口由播放服务接上并按服务生命周期关闭，不随播放页销毁释放（ADR-0066）。
+        val playbackSources = app.playbackSources
+        playbackController.attachNetworkSources(
+            discardByteSources = { playbackSources.discardByteSources() },
+            retain = { locations -> playbackSources.retain(locations) },
+        )
         backgroundPolicy = BackgroundPlaybackPolicy(
             pausePlayback = playbackController::pauseForBackground,
             onPolicyChanged = ::requestRefresh,
@@ -226,6 +232,7 @@ class PlaybackService : Service() {
         mediaSession.isActive = false
         mediaSession.release()
         playbackEngine.release()
+        (application as CcPlayerApplication).closePlaybackSources()
         super.onDestroy()
     }
 

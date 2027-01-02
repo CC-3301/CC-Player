@@ -335,4 +335,46 @@ class PlayerNavigationPolicyTest {
             ),
         )
     }
+
+    @Test
+    fun `小窗显示时通知入口回到全屏并退出小窗`() {
+        assertEquals(
+            NotificationOpenAction.ExitPictureInPicture,
+            notificationOpenAction(
+                action = OPEN_PLAYER_ACTION,
+                playbackState = PlaybackState.Playing,
+                playerVisible = true,
+                inPictureInPicture = true,
+            ),
+        )
+    }
+
+    @Test
+    fun `小窗显示但没有播放会话时通知入口不处理`() {
+        assertEquals(
+            NotificationOpenAction.Ignore,
+            notificationOpenAction(
+                action = OPEN_PLAYER_ACTION,
+                playbackState = PlaybackState.Idle,
+                playerVisible = true,
+                inPictureInPicture = true,
+            ),
+        )
+    }
+
+    @Test
+    fun `界面销毁按配置变更、小窗关闭与结束播放收尾`() {
+        assertEquals(
+            PlayerDestroyTearDown.KeepForConfigurationChange,
+            playerDestroyTearDown(changingConfigurations = true, closedFromPictureInPicture = false),
+        )
+        assertEquals(
+            PlayerDestroyTearDown.KeepBackgroundPlayback,
+            playerDestroyTearDown(changingConfigurations = false, closedFromPictureInPicture = true),
+        )
+        assertEquals(
+            PlayerDestroyTearDown.StopPlayback,
+            playerDestroyTearDown(changingConfigurations = false, closedFromPictureInPicture = false),
+        )
+    }
 }

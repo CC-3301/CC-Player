@@ -270,6 +270,90 @@ class PlayerHostEffectsTest {
         val another = testVideo("next.mp3", "content://root/next.mp3")
         assertTrue(playerCoverTarget(another, playerVisible = true, producedLocation = audio.location)?.clearPrevious == true)
     }
+
+    @Test
+    fun `进入小窗退出沉浸、释放常亮且不下发方向与重建视口`() {
+        sync(facts(playerVisible = true, playbackState = PlaybackState.Playing))
+        platform.calls.clear()
+        val orientationBefore = platform.setOrientationCalls
+
+        effects.setPictureInPicture(true)
+        effects.updateKeepScreenOn(foreground = true, playerVisible = true, state = PlaybackState.Playing)
+
+        assertEquals(1, platform.count("immersive=false"))
+        assertEquals(1, platform.count("keepOn=false"))
+        assertEquals(orientationBefore, platform.setOrientationCalls)
+        assertEquals(0, platform.count("discardCarrierFrame"))
+        assertEquals(0, platform.count("hideUntilNextFrame"))
+    }
+
+    @Test
+    fun `小窗期间画面比例与播放状态变化都不下发方向也不打开常亮`() {
+        sync(facts(playerVisible = true, playbackState = PlaybackState.Playing))
+        effects.setPictureInPicture(true)
+        effects.updateKeepScreenOn(foreground = true, playerVisible = true, state = PlaybackState.Playing)
+        platform.calls.clear()
+        val orientationBefore = platform.setOrientationCalls
+
+        sync(
+            facts(
+                playerVisible = true,
+                playbackState = PlaybackState.Loading,
+                picturePlacement = PicturePlacement(
+                    containerWidth = 100f,
+                    containerHeight = 100f,
+                    showsPicture = true,
+                    aspectRatio = 16.0 / 9.0,
+                ),
+            ),
+        )
+
+        assertEquals(orientationBefore, platform.setOrientationCalls)
+        assertEquals(0, platform.count("keepOn=true"))
+        assertEquals(0, platform.count("discardCarrierFrame"))
+        assertEquals(0, platform.count("hideUntilNextFrame"))
+    }
+
+    @Test
+    fun `退出小窗恢复沉浸与常亮且不下发方向与重建视口`() {
+        sync(facts(playerVisible = true, playbackState = PlaybackState.Playing))
+        effects.setPictureInPicture(true)
+        effects.updateKeepScreenOn(foreground = true, playerVisible = true, state = PlaybackState.Playing)
+        platform.calls.clear()
+        val orientationBefore = platform.setOrientationCalls
+
+        effects.setPictureInPicture(false)
+        effects.updateKeepScreenOn(foreground = true, playerVisible = true, state = PlaybackState.Playing)
+
+        assertEquals(1, platform.count("immersive=true"))
+        assertEquals(1, platform.count("keepOn=true"))
+        assertEquals(orientationBefore, platform.setOrientationCalls)
+        assertEquals(0, platform.count("hideUntilNextFrame"))
+    }
+
+    @Test
+    fun `小窗期间离开播放页仍把方向交回系统且不再恢复沉浸`() {
+        sync(
+            facts(
+                playerVisible = true,
+                playbackState = PlaybackState.Playing,
+                picturePlacement = PicturePlacement(aspectRatio = 16.0 / 9.0),
+            ),
+        )
+        effects.setPictureInPicture(true)
+        platform.calls.clear()
+
+        effects.restoreBrowserChrome()
+
+        assertTrue(platform.calls.any { it.startsWith("log:方向判定: 模式=null") })
+        assertEquals(-1, platform.requestedOrientation)
+
+        platform.calls.clear()
+        effects.setPictureInPicture(false)
+        effects.updateKeepScreenOn(foreground = true, playerVisible = false, state = PlaybackState.Playing)
+        assertEquals(0, platform.count("immersive=true"))
+        assertEquals(0, platform.count("keepOn=true"))
+    }
 }
 
 private class FakeHostPlatform : PlayerHostPlatform {
