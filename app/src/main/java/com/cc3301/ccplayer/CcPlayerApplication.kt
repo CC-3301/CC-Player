@@ -1,6 +1,7 @@
 package com.cc3301.ccplayer
 
 import android.app.Application
+import android.os.SystemClock
 import com.cc3301.ccplayer.diagnostics.CrashLogger
 import com.cc3301.ccplayer.diagnostics.Diagnostics
 import com.cc3301.ccplayer.diagnostics.SessionFileSink
@@ -11,6 +12,7 @@ import com.cc3301.ccplayer.library.SafMediaFileTree
 import com.cc3301.ccplayer.network.DataStoreBookmarkStore
 import com.cc3301.ccplayer.network.EncryptedCredentialStore
 import com.cc3301.ccplayer.network.MediaSources
+import com.cc3301.ccplayer.network.PlaybackSourceSession
 import com.cc3301.ccplayer.network.NetworkProtocol
 import com.cc3301.ccplayer.network.NetworkSourceRepository
 import com.cc3301.ccplayer.network.ProtocolSources
@@ -33,6 +35,7 @@ import com.cc3301.ccplayer.webdav.WebDavMediaReads
 import com.cc3301.ccplayer.webdav.WebDavSourceVerifier
 import com.cc3301.ccplayer.webdav.WebDavStreams
 import java.io.File
+import kotlin.concurrent.thread
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -79,6 +82,30 @@ class CcPlayerApplication : Application() {
 
     /** 媒体来源装配：本地与各网络协议各一项，整个进程只有这一份。 */
     val mediaSources: MediaSources by lazy { createMediaSources() }
+
+/** 本次播放会话的网络字节源出口：不随播放页销毁释放，随播放服务销毁关闭。 */
+val playbackSources = PlaybackSourceSession { mediaSources.playbackStreams() }
+
+/**
+ * 关闭本次播放会话的网络字节源：关闭要发协议层关闭请求，死会话最坏吃满单次请求上限。
+ * 退出应用时界面已不可靠，用独立线程保证关完。
+ */
+fun closePlaybackSources() {
+    val streams = playbackSources.close() ?: return
+    thread(isDaemon = true, name = "network-streams-close") {
+        val startedAt = SystemClock.elapsedRealtime()
+        val failure = runCatching { streams.close() }.exceptionOrNull()
+        val elapsedMillis = SystemClock.elapsedRealtime() - startedAt
+        // 尽力关：进程先死就交给系统断链，这里只留耗时与失败原因。
+        diagnostics.log {
+            if (failure == null) {
+                "关闭网络流完成: $elapsedMillis ms"
+            } else {
+                "关闭网络流失败: $elapsedMillis ms (${failure::class.java.simpleName}: ${failure.message})"
+            }
+        }
+    }
+}
 
     private val previewHolder = MediaPreviewHolder {
         // 后台范围用进程级 scope：时长补读等任务跟随应用，不随界面重建。

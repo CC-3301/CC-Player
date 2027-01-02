@@ -301,6 +301,7 @@ enum class PlayerAction {
     Playlist,
     Subtitles,
     Rotate,
+    PictureInPicture,
 }
 
 /**
@@ -311,11 +312,12 @@ private val loadingBlockedActions = setOf(
     PlayerAction.Rotate,
     PlayerAction.Seek,
     PlayerAction.Playlist,
+    PlayerAction.PictureInPicture,
 )
 
 /**
  * 当前可用的播放页操作：传输键与其余不依赖加载的控件在任何加载阶段都可点；
- * 旋转、进度条与播放列表只在就绪时可用。
+ * 旋转、进度条、播放列表与小窗按钮只在就绪时可用。
  */
 fun actionAllowed(
     action: PlayerAction,

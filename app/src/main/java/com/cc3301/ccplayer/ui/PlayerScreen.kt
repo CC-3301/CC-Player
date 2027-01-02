@@ -391,6 +391,28 @@ private fun BufferingIndicator(modifier: Modifier = Modifier) {
     }
 }
 
+/** 小窗内的播放失败提示：居中「播放失败」，沿用描边样式。 */
+@Composable
+private fun PictureInPictureFailureText(modifier: Modifier = Modifier) {
+    val text = stringResource(R.string.player_playback_failed)
+    val style = MaterialTheme.typography.bodyMedium
+    // Stroke 以字形中心为轴，内侧一半会被填充层盖住；按两倍宽度绘制，露在外侧的可见描边等于常量宽度。
+    val strokeWidth = with(LocalDensity.current) { (PlayerBufferingTextStrokeWidth * 2f).toPx() }
+    Box(modifier = modifier) {
+        Text(
+            text = text,
+            style = style.copy(drawStyle = Stroke(width = strokeWidth)),
+            color = PlayerBufferingTextScrimColor.copy(alpha = PLAYER_BUFFERING_TEXT_SCRIM_ALPHA),
+            modifier = Modifier.clearAndSetSemantics {},
+        )
+        Text(
+            text = text,
+            style = style,
+            color = AppColors.Foreground,
+        )
+    }
+}
+
 /** 播放页封面层：纯音频目标在播放核心出图前顶住画面；没有缓存封面时显示音符占位图。 */
 @Composable
 private fun PlayerCoverLayer(coverFile: File?, modifier: Modifier = Modifier) {
@@ -423,6 +445,7 @@ fun PlayerScreen(
     content: PlayerScreenContent,
     access: PlayerScreenAccess,
     visible: Boolean = true,
+    inPictureInPicture: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val progressFacts = session.progress
@@ -448,6 +471,7 @@ fun PlayerScreen(
     val orientationOverride = hostMenu.orientationOverride
     val screenOrientation = hostMenu.screenOrientation
     val autoPlayNext = hostMenu.autoPlayNext
+    val pictureInPictureAvailable = hostMenu.pictureInPictureAvailable
     val sleepTimerState = menuFacts.sleepTimerState
     val sleepTimerOption = menuFacts.sleepTimerOption
     val subtitleSelection = menuFacts.subtitleSelection
@@ -474,6 +498,7 @@ fun PlayerScreen(
     val onCancelSleepTimer: () -> Unit = actions::cancelSleepTimer
     val onSelectSubtitle: (SubtitleMenuItem) -> Unit = actions::selectSubtitle
     val onToggleRotation: () -> Unit = actions::toggleRotation
+    val onEnterPictureInPicture: () -> Unit = actions::enterPictureInPicture
     val onClose: () -> Unit = actions::back
     val lock = remember { PlayerLock() }
     val controls = remember { PlayerControlsVisibility() }
@@ -611,6 +636,19 @@ fun PlayerScreen(
         if (seekPreviewMillis == null) seekHint = null
     }
 
+    // 小窗内只留画面：进入时收起面板与手势提示；回到全屏时重新显示控制层并重新计 5 秒自动隐藏。
+    var wasInPictureInPicture by remember { mutableStateOf(false) }
+    LaunchedEffect(inPictureInPicture) {
+        if (inPictureInPicture) {
+            panels.close()
+            seekHint = null
+            volumeHint = null
+            doubleTapFeedback.reset()
+        } else if (wasInPictureInPicture) {
+            controls.showByUserAction()
+        }
+        wasInPictureInPicture = inPictureInPicture
+    }
     // 指针跟随顶/底栏的实际可见性：栏在场时直接跟随鼠标，栏隐藏时一并隐藏、鼠标一移动就恢复。其它界面不处理指针。
     BoxWithConstraints(modifier = modifier
         .fillMaxSize()
@@ -663,6 +701,7 @@ fun PlayerScreen(
         }
         // 提示规则：打开与恢复原片显示转圈和「正在缓冲」；切集与片尾自动切集不显示。
         if (
+            !inPictureInPicture &&
             bufferingHint(
                 kind = bufferingKind,
                 buffering = buffering,
@@ -672,7 +711,11 @@ fun PlayerScreen(
         ) {
             BufferingIndicator(modifier = Modifier.align(Alignment.Center))
         }
-        PlayerGestureLayer(
+        // 小窗内播放失败仍显示居中的「播放失败」提示，其余界面隐藏。
+        if (inPictureInPicture && progressFacts.playbackFailed) {
+            PictureInPictureFailureText(modifier = Modifier.align(Alignment.Center))
+        }
+        if (!inPictureInPicture) PlayerGestureLayer(
             locked = locked,
             panelOpen = panelVisible,
             controlsPresent = controlsPresent,
@@ -709,9 +752,13 @@ fun PlayerScreen(
             modifier = Modifier.fillMaxSize(),
         )
         // 手势提示元素由控制层在场状态与手势类型决定：已隐藏时留跳转提示与双击 ±10 秒的该侧箭头与累计秒数。
-        val seekHints = shownGestureHints(controlsPresent, GestureHintSource.Seek)
-        val volumeHints = shownGestureHints(controlsPresent, GestureHintSource.Volume)
-        val doubleTapSeekHints = shownGestureHints(controlsPresent, GestureHintSource.DoubleTapSeek)
+        val seekHints = if (inPictureInPicture) emptySet() else shownGestureHints(controlsPresent, GestureHintSource.Seek)
+        val volumeHints = if (inPictureInPicture) emptySet() else shownGestureHints(controlsPresent, GestureHintSource.Volume)
+        val doubleTapSeekHints = if (inPictureInPicture) {
+            emptySet()
+        } else {
+            shownGestureHints(controlsPresent, GestureHintSource.DoubleTapSeek)
+        }
         if (GestureHint.VolumePercent in volumeHints) {
             volumeHint?.let { fraction ->
                 LevelHintLabel(fraction = fraction, modifier = Modifier.align(Alignment.Center))
@@ -754,7 +801,7 @@ fun PlayerScreen(
         }
         // 锁定态只响应点画面：重新显示解锁按钮，不触发任何手势。
         // 加载期间动作按钮仍由 actionAllowed 禁用；点按只用于解锁，始终放行。
-        if (locked) {
+        if (locked && !inPictureInPicture) {
             val lockedHint = stringResource(R.string.player_screen_locked_hint)
             Box(
                 modifier = Modifier
@@ -767,7 +814,7 @@ fun PlayerScreen(
         val canGoNext = currentIndex in 0 until playlist.lastIndex
         // 面板打开时栏内空白区让给关闭层；按钮热区在自己的点击里消费，不受影响。
         val blankTap: (() -> Unit)? = if (panelVisible) ({ panels.dismissOutside() }) else null
-        if (moreVisible && panelVisible) {
+        if (moreVisible && panelVisible && !inPictureInPicture) {
             // 更多面板打开时覆盖整屏：点面板外任意区域关闭，面板自身仍可操作。
             // 先于顶栏/底栏组合：栏区画在上面，面板打开时按钮照常可点。
             val closeHint = stringResource(R.string.player_more_close)
@@ -813,10 +860,15 @@ fun PlayerScreen(
             }
         }
         // 锁定、自动隐藏或抽屉打开时控制层淡出；淡出动画期间控件保持可点击，避免看得见却点不到。
+        val pipButtonVisible = playerPipButtonVisible(
+            locked = locked,
+            preparing = preparing,
+            available = pictureInPictureAvailable,
+        )
         AnimatedVisibility(
-            visible = barsShown,
+            visible = barsShown && !inPictureInPicture,
             enter = fadeIn(tween(CONTROLS_FADE_IN_MILLIS.toInt())),
-            exit = fadeOut(tween(if (controls.hiddenImmediately) 0 else CONTROLS_FADE_OUT_MILLIS.toInt())),
+            exit = fadeOut(tween(if (controls.hiddenImmediately || inPictureInPicture) 0 else CONTROLS_FADE_OUT_MILLIS.toInt())),
             modifier = Modifier.align(Alignment.TopStart),
         ) {
             val topBarInteractive = playerBarsInteractive(
@@ -843,10 +895,22 @@ fun PlayerScreen(
                     phase = phase,
                 ),
                 preparing = preparing,
+                pictureInPictureVisible = pipButtonVisible,
+                pictureInPictureEnabled = actionEnabled(
+                    PlayerAction.PictureInPicture,
+                    interactive = topBarInteractive,
+                    canGoPrevious = canGoPrevious,
+                    canGoNext = canGoNext,
+                    phase = phase,
+                ),
                 onBack = onClose,
                 onRotate = {
                     controls.showByUserAction()
                     onToggleRotation()
+                },
+                onPictureInPicture = {
+                    controls.showByUserAction()
+                    onEnterPictureInPicture()
                 },
                 onToggleMore = {
                     controls.showByUserAction()
@@ -859,9 +923,9 @@ fun PlayerScreen(
             )
         }
         AnimatedVisibility(
-            visible = playerBottomBarVisible(barsShown, preparing),
+            visible = playerBottomBarVisible(barsShown, preparing) && !inPictureInPicture,
             enter = fadeIn(tween(CONTROLS_FADE_IN_MILLIS.toInt())),
-            exit = fadeOut(tween(if (controls.hiddenImmediately) 0 else CONTROLS_FADE_OUT_MILLIS.toInt())),
+            exit = fadeOut(tween(if (controls.hiddenImmediately || inPictureInPicture) 0 else CONTROLS_FADE_OUT_MILLIS.toInt())),
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
             val bottomBarInteractive = playerBarsInteractive(
@@ -925,7 +989,7 @@ fun PlayerScreen(
         // 解锁按钮随解锁动作立即离开组合；定时隐藏后仍保留组合，重新出现走 200 毫秒淡入。
         if (!lock.unlockDismissed) {
             AnimatedVisibility(
-                visible = lock.unlockVisible && !lock.unlockFading,
+                visible = lock.unlockVisible && !lock.unlockFading && !inPictureInPicture,
                 enter = fadeIn(tween(CONTROLS_FADE_IN_MILLIS.toInt())),
                 exit = fadeOut(tween(CONTROLS_FADE_OUT_MILLIS.toInt())),
                 modifier = Modifier.align(Alignment.TopStart),
@@ -945,7 +1009,7 @@ fun PlayerScreen(
             }
         }
         // 抽屉之外的那一半是关闭区：横屏点左半屏，竖屏点上半屏。
-        if (playlistVisible && panelVisible) {
+        if (playlistVisible && panelVisible && !inPictureInPicture) {
             val closeHint = stringResource(R.string.player_playlist_close)
             Box(
                 modifier = Modifier
@@ -968,7 +1032,7 @@ fun PlayerScreen(
             )
         }
         AnimatedVisibility(
-            visible = playlistVisible && panelVisible,
+            visible = playlistVisible && panelVisible && !inPictureInPicture,
             enter = when (playlistPlacement) {
                 PlaylistDrawerPlacement.RightHalf -> slideInHorizontally(animationSpec = tween(260)) { it }
                 PlaylistDrawerPlacement.BottomHalf -> slideInVertically(animationSpec = tween(260)) { it }
@@ -1410,8 +1474,11 @@ private fun PlayerTopBar(
     moreEnabled: Boolean,
     modifier: Modifier = Modifier,
     preparing: Boolean = false,
+    pictureInPictureVisible: Boolean = false,
+    pictureInPictureEnabled: Boolean = false,
     onBack: () -> Unit,
     onRotate: () -> Unit,
+    onPictureInPicture: () -> Unit = {},
     onToggleMore: () -> Unit,
     onBlankTap: (() -> Unit)? = null,
 ) {
@@ -1453,6 +1520,20 @@ private fun PlayerTopBar(
                         .weight(1f)
                         .padding(end = AppSpacing.Xs),
                 )
+                if (pictureInPictureVisible) {
+                    PlayerIconButtonSurface(
+                        onClick = onPictureInPicture,
+                        enabled = interactive && pictureInPictureEnabled,
+                        modifier = Modifier.size(PlayerSideTouchTarget),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_player_picture_in_picture),
+                            contentDescription = stringResource(R.string.player_picture_in_picture),
+                            tint = if (pictureInPictureEnabled) AppColors.Foreground else DisabledToolColor,
+                            modifier = Modifier.size(PlayerSideIconSize),
+                        )
+                    }
+                }
                 PlayerIconButtonSurface(
                     onClick = onRotate,
                     enabled = interactive && rotateEnabled,

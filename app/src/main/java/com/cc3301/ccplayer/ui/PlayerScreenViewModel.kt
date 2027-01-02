@@ -52,6 +52,9 @@ class PlayerScreenViewModel(
     /** 播放页视图是否常驻：离开播放页继续播放时保留视图，只隐藏；结束播放时置回 false。 */
     var playerPageRetained by mutableStateOf(false)
 
+    /** 通知卡片入口判定要等服务连上：冷启动时播放服务可能还没连上，先用它记着。 */
+    var notificationOpenPending: Boolean = false
+
     private val _failures = MutableSharedFlow<PlaybackFailure>(extraBufferCapacity = 8)
 
     /** 控制层是否在切集。 */

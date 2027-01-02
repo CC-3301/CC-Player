@@ -84,6 +84,7 @@ internal fun PlayerScreenFacts.session(
         picturePlacement = picturePlacement,
         quietBlack = quietBlack,
         audioTarget = audioTarget,
+        playbackFailed = playbackFailed,
     ),
     loading = loading(entryPhase, preparesInPage),
     menu = menu.copy(host = host),

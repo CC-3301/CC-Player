@@ -71,6 +71,7 @@ internal class PlayerHostEffects(
     private val screenOn = ScreenOnFlag(platform::setKeepScreenOn)
     private val staleSourceDiscard = StaleSourceDiscardPolicy()
     private var entryHasNoVideo = false
+    private var inPictureInPicture = false
     private var previous: PlayerHostFacts? = null
     private var latestFacts: PlayerHostFacts? = null
 
@@ -97,7 +98,7 @@ internal class PlayerHostEffects(
 
         val stateChanged = before == null || before.playbackState != facts.playbackState
         if (stateChanged) {
-            screenOn.update(foreground, facts.playerVisible, facts.playbackState)
+            screenOn.update(foreground, facts.playerVisible, facts.playbackState, inPictureInPicture)
             if (facts.playbackState != PlaybackState.Loading) {
                 staleSourceDiscard.onLoadingFinished(
                     inBackground = !foreground,
@@ -139,7 +140,21 @@ internal class PlayerHostEffects(
     }
 
     fun updateKeepScreenOn(foreground: Boolean, playerVisible: Boolean, state: PlaybackState) {
-        screenOn.update(foreground, playerVisible, state)
+        screenOn.update(foreground, playerVisible, state, inPictureInPicture)
+    }
+
+    /**
+     * 进出小窗：进入时退出沉浸全屏，回全屏时重新进入沉浸全屏（指针低调外观随之恢复）。
+     * 只在状态变化时动作；进出小窗不算方向下发时机，也不重建画面视口。
+     */
+    fun setPictureInPicture(inPictureInPicture: Boolean) {
+        if (this.inPictureInPicture == inPictureInPicture) return
+        this.inPictureInPicture = inPictureInPicture
+        if (inPictureInPicture) {
+            platform.setImmersive(false)
+        } else if (latestFacts?.playerVisible == true) {
+            platform.setImmersive(true)
+        }
     }
 
     /** 回到前台：补做退后台期间因加载中没丢成的字节源丢弃。 */
@@ -190,6 +205,8 @@ internal class PlayerHostEffects(
     }
 
     private fun dispatchOrientation(mode: OrientationMode?, facts: PlayerHostFacts?) {
+        // 小窗播放期间不下发方向：进出小窗不算方向下发时机。
+        if (inPictureInPicture) return
         val audioOnly = entryHasNoVideo || facts?.let { fact ->
             fact.currentMedia?.let { mediaKindOf(it.name) == MediaKind.Audio } == true ||
                 !fact.targetHasVideo

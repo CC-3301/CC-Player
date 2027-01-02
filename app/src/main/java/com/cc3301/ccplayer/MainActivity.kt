@@ -2,19 +2,24 @@ package com.cc3301.ccplayer
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.AppOpsManager
 import android.app.Dialog
+import android.app.PictureInPictureParams
+import android.app.PictureInPictureUiState
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.graphics.BitmapFactory
+import android.graphics.Rect
 import android.hardware.display.DisplayManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
-import android.os.SystemClock
+import android.util.Rational
 import android.view.Display
 import android.view.Surface
 import android.view.View
@@ -36,6 +41,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.annotation.RequiresApi
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -95,6 +102,7 @@ import com.cc3301.ccplayer.ui.PlaybackEntryOpener
 import com.cc3301.ccplayer.ui.PlayerActions
 import com.cc3301.ccplayer.ui.PlayerActionsAdapter
 import com.cc3301.ccplayer.ui.PlayerBackAction
+import com.cc3301.ccplayer.ui.PlayerDestroyTearDown
 import com.cc3301.ccplayer.ui.PlayerHostMenuFacts
 import com.cc3301.ccplayer.ui.PlayerLevelControls
 import com.cc3301.ccplayer.ui.PlayerLoadingFacts
@@ -110,10 +118,12 @@ import com.cc3301.ccplayer.ui.failedEntryExit
 import com.cc3301.ccplayer.ui.libraryEntryAction
 import com.cc3301.ccplayer.ui.mediaFailureText
 import com.cc3301.ccplayer.ui.notificationOpenAction
+import com.cc3301.ccplayer.ui.pictureInPictureAspectRatio
+import com.cc3301.ccplayer.ui.pictureInPictureAspectRational
 import com.cc3301.ccplayer.ui.playerBackAction
+import com.cc3301.ccplayer.ui.playerDestroyTearDown
 import com.cc3301.ccplayer.ui.playerTopBarBackEndsPlayback
 import com.cc3301.ccplayer.ui.theme.CcPlayerTheme
-import kotlin.concurrent.thread
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -224,7 +234,17 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
         )
     }
 
-    private var streams: NetworkStreams? = null
+    /** 小窗播放中：由系统小窗状态回调驱动，界面据此隐藏叠加层。 */
+    private var inPictureInPicture by mutableStateOf(false)
+
+    /** Android 15 及以上进入小窗的动画已经开始：叠加界面在动画开始时就隐藏。 */
+    private var pictureInPictureEntering by mutableStateOf(false)
+
+    /** 设备支持画中画且应用未被系统设置禁用：不满足时不显示小窗按钮。 */
+    private var pictureInPictureAvailable by mutableStateOf(true)
+
+    /** 当前播放页的封面文件：进入小窗时按它的宽高比定窗口比例。 */
+    private var playerCoverFile: File? = null
 
     /** 播放页宿主接线：沉浸、日志、常亮、丢弃、帧作废、方向与失败规则都在 module 内。 */
     private val hostEffects: PlayerHostEffects by lazy {
@@ -324,6 +344,7 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
             val binder = service as PlaybackService.LocalBinder
             playback = binder
             playbackWiring.onConnected(binder.asConnectedPlayback())
+            tryConsumePendingNotificationOpen()
         }
 
         override fun onServiceDisconnected(name: ComponentName) {
@@ -394,8 +415,6 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
                 resumeMode = settings.resumeMode,
                 decodeMode = settings.decodeMode,
             ),
-            discardByteSources = ::discardByteSourcesForSwitch,
-            retainSources = { locations -> streams?.retain(locations) },
         )
     }
 
@@ -403,11 +422,6 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
     private fun PlaybackService.LocalBinder.asConnectedPlayback(): ConnectedPlayback {
         val binder = this
         return object : ConnectedPlayback {
-            override fun attachNetworkSources(
-                discardByteSources: suspend () -> Boolean,
-                retain: (Set<String>) -> Unit,
-            ) = binder.controller.attachNetworkSources(discardByteSources, retain)
-
             override fun setAutoPlayNext(enabled: Boolean) = binder.controller.setAutoPlayNext(enabled)
 
             override fun setResumeMode(mode: ResumeMode) = binder.controller.setResumeMode(mode)
@@ -426,12 +440,16 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
         recordConfigurationChange(rebuilt = savedInstanceState != null, resources.configuration)
         screenOrientation = currentScreenOrientation()
         lastScreenOrientation = screenOrientation
+        pictureInPictureAvailable = pictureInPictureAvailableOnDevice()
+        // 通知卡片入口先消费：冷启动时还没有播放服务连接，判定留到服务连上后再做。
+        consumeOpenPlayerIntent(intent)
         lifecycleScope.launch {
             settings.inAppBackgroundPlayback.collect { inAppBackgroundPlayback = it }
         }
         // 配置变更重建：显示状态由播放页 ViewModel 保住，这里把同一个播放服务接回来；
         // Surface 先于绑定到达时由 Surface 会话补挂，不另设等待。
-        if (playerVisible || playerPageRetained) playbackWiring.bind()
+        // 通知卡片冷启动同样先绑定，连上后按播放会话状态决定回播放页还是留在浏览页。
+        if (playerVisible || playerPageRetained || playerScreen.notificationOpenPending) playbackWiring.bind()
         // 深色界面统一用浅色系统栏图标。
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -503,6 +521,8 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
                     }
                     value = mediaPreview.cachedImage(target.media)
                 }
+                // 封面文件给进入小窗时的窗口比例用：取最近一次组合得到的封面。
+                SideEffect { playerCoverFile = playerCover }
 
                 // 浏览界面：离开播放页继续播放时，播放页视图常驻在它下面，只隐藏、不销毁。
                 val browseContent: @Composable () -> Unit = {
@@ -652,6 +672,7 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
                                 orientationOverride = hostEffects.orientation.override,
                                 screenOrientation = screenOrientation,
                                 autoPlayNext = autoPlayNext,
+                                pictureInPictureAvailable = pictureInPictureAvailable,
                             ),
                         )
                         val playerContent = playerScreen.content(coverFile = playerCover)
@@ -662,6 +683,7 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
                                 content = playerContent,
                                 access = playerAccess,
                                 visible = playerVisible,
+                                inPictureInPicture = inPictureInPicture || pictureInPictureEntering,
                             )
                             // 返回浏览界面时播放页只隐藏：整层吞掉触摸，避免浏览界面的空档落到播放页手势层。
                             if (!playerVisible) {
@@ -687,7 +709,6 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
                 }
             }
         }
-        consumeOpenPlayerIntent(intent)
     }
 
     /** 通知栏媒体卡片点击：回到已有播放会话的播放页。 */
@@ -696,19 +717,50 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
         consumeOpenPlayerIntent(intent)
     }
 
-    /** 消费通知入口：清掉动作并回写 Intent，避免界面重建时重放；只在会话非空闲时回到播放页。 */
+    /** 消费通知入口：清掉动作并回写 Intent，避免界面重建时重放；判定要等播放服务连上。 */
     private fun consumeOpenPlayerIntent(intent: Intent?) {
         if (intent == null) return
         val action = intent.action
         if (action != OPEN_PLAYER_ACTION) return
         intent.action = null
         setIntent(intent)
-        val open = notificationOpenAction(
-            action = action,
-            playbackState = playback?.controller?.state?.value,
-            playerVisible = playerVisible,
-        ) == NotificationOpenAction.ShowPlayerPage
-        if (open) showPlayerPage()
+        playerScreen.notificationOpenPending = true
+        tryConsumePendingNotificationOpen()
+    }
+
+    /**
+     * 通知入口判定：冷启动时还没连上播放服务，状态要等连上后才知道，未连上时留着待消费。
+     * 已有会话回到播放页；小窗显示时回到全屏并退出小窗；没有会话或已在全屏则不处理。
+     */
+    private fun tryConsumePendingNotificationOpen() {
+        if (!playerScreen.notificationOpenPending) return
+        val state = playback?.controller?.state?.value ?: return
+        playerScreen.notificationOpenPending = false
+        when (
+            notificationOpenAction(
+                action = OPEN_PLAYER_ACTION,
+                playbackState = state,
+                playerVisible = playerVisible,
+                inPictureInPicture = isInPictureInPictureMode,
+            )
+        ) {
+            NotificationOpenAction.ShowPlayerPage -> showPlayerPage()
+            NotificationOpenAction.ExitPictureInPicture -> expandPlayerFromPictureInPicture()
+            NotificationOpenAction.Ignore -> Unit
+        }
+    }
+
+    /** 小窗显示时点通知卡片：回到全屏播放页并退出小窗。 */
+    private fun expandPlayerFromPictureInPicture() {
+        if (!isInPictureInPictureMode) return
+        // 通知卡片已把任务带回前台；系统仍留在小窗时补一次自拉起，让系统展开到全屏。
+        runCatching {
+            startActivity(
+                Intent(this@MainActivity, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                },
+            )
+        }
     }
 
     /** 首页返回：第一次提示，2 秒内再按才退出。 */
@@ -730,6 +782,7 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
             onSelectOrientationMode = ::selectOrientationMode,
             onToggleAutoPlayNext = ::toggleAutoPlayNext,
             onToggleRotation = ::toggleRotation,
+            onEnterPictureInPicture = ::enterPictureInPicture,
             onBack = ::handlePlayerTopBarBack,
         )
     }
@@ -837,9 +890,9 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
         Toast.makeText(this, getString(R.string.player_playback_failed), Toast.LENGTH_SHORT).show()
     }
 
-    /** 回环代理按播放会话建立，关播放页时一并释放。 */
+    /** 回环代理按播放会话建立：由播放服务持有并随服务销毁关闭，不随播放页销毁释放。 */
     private fun networkStreams(): NetworkStreams =
-        streams ?: (application as CcPlayerApplication).mediaSources.playbackStreams().also { streams = it }
+        (application as CcPlayerApplication).playbackSources.streams()
 
     /** 准备完成：加载即将开始，起表等接手，并在播放服务与画面就绪时立刻尝试一次。 */
     private fun onOpeningPrepared() {
@@ -948,14 +1001,8 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
      * 回前台后的第一条请求一定读到标记，不会先用旧源读一段再重建。
      * 返回是否真的丢了；还没有流时返回 false，待丢弃标志留着等下一次补做。
      */
-    private fun discardByteSources(): Boolean {
-        val networkStreams = streams ?: return false
-        networkStreams.discardByteSources()
-        return true
-    }
-
-    /** 切集重试前丢弃已建立的字节源：下一次加载重新建源；返回是否真的丢弃了源。 */
-    private suspend fun discardByteSourcesForSwitch(): Boolean = discardByteSources()
+    private fun discardByteSources(): Boolean =
+        (application as CcPlayerApplication).playbackSources.discardByteSources()
 
 
     override fun onStart() {
@@ -1124,30 +1171,8 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
         // 切回浏览页前恢复系统栏与方向，避免 insets 变化让浏览页布局跳动。
         restoreBrowserSystemUi()
         updateKeepScreenOn()
-        releaseNetworkStreams()
         playbackWiring.stop()
-    }
-
-    /**
-     * 摘掉回环代理并在 IO 上关闭：关闭要发协议层关闭请求，死会话最坏吃满单次请求上限。
-     * 退出应用时 lifecycleScope 已不可靠，用独立线程保证关完。
-     */
-    private fun releaseNetworkStreams() {
-        val networkStreams = streams ?: return
-        streams = null
-        thread(isDaemon = true, name = "network-streams-close") {
-            val startedAt = SystemClock.elapsedRealtime()
-            val failure = runCatching { networkStreams.close() }.exceptionOrNull()
-            val elapsedMillis = SystemClock.elapsedRealtime() - startedAt
-            // 尽力关：进程先死就交给系统断链，这里只留耗时与失败原因。
-            diagnostics.log {
-                if (failure == null) {
-                    "关闭网络流完成: $elapsedMillis ms"
-                } else {
-                    "关闭网络流失败: $elapsedMillis ms (${failure::class.java.simpleName}: ${failure.message})"
-                }
-            }
-        }
+        (application as CcPlayerApplication).closePlaybackSources()
     }
 
     /**
@@ -1302,18 +1327,112 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
         }
     }
 
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        applyPictureInPictureMode(isInPictureInPictureMode)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
+    override fun onPictureInPictureUiStateChanged(pipState: PictureInPictureUiState) {
+        super.onPictureInPictureUiStateChanged(pipState)
+        // Android 15 及以上在进入动画一开始就隐藏叠加界面。
+        pictureInPictureEntering = pipState.isTransitioningToPip
+    }
+
+    /**
+     * 进出小窗的状态切换：进入退出沉浸全屏并释放常亮，回全屏恢复沉浸与常亮；
+     * 方向不下发、视口不重建，面板与手势提示由播放页按小窗状态收起与恢复。
+     */
+    private fun applyPictureInPictureMode(isInPictureInPictureMode: Boolean) {
+        if (isInPictureInPictureMode == inPictureInPicture) return
+        inPictureInPicture = isInPictureInPictureMode
+        if (!isInPictureInPictureMode) pictureInPictureEntering = false
+        hostEffects.setPictureInPicture(isInPictureInPictureMode)
+        updateKeepScreenOn()
+    }
+
+    /**
+     * 进入小窗播放：窗口比例优先画面帧/目标比例，其次缓存封面宽高比，再退 1:1；
+     * 过渡提示取画面视图的窗口坐标；不设自定义操作，播放控制由现有 MediaSession 提供。
+     * 进入失败静默留在全屏。
+     */
+    private fun enterPictureInPicture() {
+        if (isInPictureInPictureMode || !pictureInPictureAvailable) return
+        val coverSize = playerCoverSize()
+        val ratio = pictureInPictureAspectRatio(
+            frameAspectRatio = playerScreen.picturePlacement.aspectRatio,
+            coverWidth = coverSize?.first,
+            coverHeight = coverSize?.second,
+        )
+        val (width, height) = pictureInPictureAspectRational(ratio)
+        val params = PictureInPictureParams.Builder()
+            .setAspectRatio(Rational(width, height))
+            .apply { pictureSourceRectHint()?.let(::setSourceRectHint) }
+            .build()
+        runCatching { enterPictureInPictureMode(params) }
+    }
+
+    /** 缓存封面图的原始宽高：只读图片头，取不到时返回 null。 */
+    private fun playerCoverSize(): Pair<Int, Int>? {
+        val file = playerCoverFile ?: return null
+        val bounds = runCatching {
+            BitmapFactory.Options().also { options ->
+                options.inJustDecodeBounds = true
+                BitmapFactory.decodeFile(file.absolutePath, options)
+            }
+        }.getOrNull() ?: return null
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        return bounds.outWidth to bounds.outHeight
+    }
+
+    /** 画面视图在当前窗口里的坐标，作为进出小窗的过渡提示。 */
+    private fun pictureSourceRectHint(): Rect? {
+        val view = videoView ?: return null
+        if (view.width <= 0 || view.height <= 0 || !view.isAttachedToWindow) return null
+        val location = IntArray(2)
+        view.getLocationInWindow(location)
+        return Rect(location[0], location[1], location[0] + view.width, location[1] + view.height)
+    }
+
+    /** 设备支持画中画且本应用未被系统设置禁用：不满足时不显示小窗按钮。 */
+    private fun pictureInPictureAvailableOnDevice(): Boolean {
+        if (!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) return false
+        val appOps = getSystemService(AppOpsManager::class.java) ?: return true
+        return appOps.checkOpNoThrow(
+            AppOpsManager.OPSTR_PICTURE_IN_PICTURE,
+            android.os.Process.myUid(),
+            packageName,
+        ) != AppOpsManager.MODE_ERRORED
+    }
+
     override fun onDestroy() {
         if (isFinishing) diagnostics.logSync("应用退出")
         surfaceSession.release()
         surfaceRecovery.release()
-        // 配置变更重建：只解绑连接，播放服务、播放核心与正在读的网络流都不结束，由新界面接回。
-        if (isChangingConfigurations) {
-            // 准备中的打开没有可接回的运行体：准备协程随旧界面取消，这里按撤回退出播放页。
-            if (playerScreen.handover.phase == EntryPhase.Preparing) leaveAfterFailedEntry()
-            playbackWiring.unbind()
-        } else {
-            releaseNetworkStreams()
-            playbackWiring.stop()
+        when (
+            playerDestroyTearDown(
+                changingConfigurations = isChangingConfigurations,
+                playerVisible = playerVisible,
+            )
+        ) {
+            PlayerDestroyTearDown.KeepForConfigurationChange -> {
+                // 配置变更重建：只解绑连接，播放服务、播放核心与正在读的网络流都不结束，由新界面接回。
+                // 准备中的打开没有可接回的运行体：准备协程随旧界面取消，这里按撤回退出播放页。
+                if (playerScreen.handover.phase == EntryPhase.Preparing) leaveAfterFailedEntry()
+                playbackWiring.unbind()
+            }
+            PlayerDestroyTearDown.KeepBackgroundPlayback -> {
+                // 关闭小窗：系统结束播放页，视同退到后台；播放服务、播放核心与网络字节源保活，只解绑界面。
+                stopEntryHandoverTimer()
+                playbackEntryOpener.cancel()
+                playerScreen.handover.onLeftPlayerPage()
+                playerScreen.detach()
+                playbackWiring.unbind()
+            }
+            PlayerDestroyTearDown.StopPlayback -> {
+                playbackWiring.stop()
+                (application as CcPlayerApplication).closePlaybackSources()
+            }
         }
         super.onDestroy()
     }
