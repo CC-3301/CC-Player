@@ -201,6 +201,8 @@ internal class PlayerHostEffects(
     fun restoreBrowserChrome() {
         platform.setImmersive(false)
         orientation.clearOverride()
+        // 离开播放页结束小窗状态：方向照常交回系统，之后的小窗退出回调不再恢复沉浸。
+        inPictureInPicture = false
         dispatchOrientation(mode = null, facts = latestFacts)
     }
 

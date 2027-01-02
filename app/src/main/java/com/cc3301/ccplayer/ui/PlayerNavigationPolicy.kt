@@ -118,7 +118,7 @@ enum class PlayerDestroyTearDown {
     /** 配置变更重建：只解绑界面连接，播放服务与播放核心留着等新界面接回。 */
     KeepForConfigurationChange,
 
-    /** 播放在场时被系统结束（关闭小窗）：视同退后台，播放服务与字节源保活，只解绑界面连接。 */
+    /** 关闭小窗导致播放页结束：视同退后台，播放服务与字节源保活，只解绑界面连接。 */
     KeepBackgroundPlayback,
 
     /** 其余结束：停播放服务并关闭本次会话的字节源。 */
@@ -126,15 +126,15 @@ enum class PlayerDestroyTearDown {
 }
 
 /**
- * 界面销毁时的收尾判定：配置变更只解绑；非配置变更且播放页在场（关闭小窗）时播放服务与字节源保活；
- * 其余按结束播放处理。
+ * 界面销毁时的收尾判定：配置变更只解绑；小窗被关闭导致销毁时播放服务与字节源保活；
+ * 其余非配置销毁按结束播放处理。
  */
 fun playerDestroyTearDown(
     changingConfigurations: Boolean,
-    playerVisible: Boolean,
+    closedFromPictureInPicture: Boolean,
 ): PlayerDestroyTearDown = when {
     changingConfigurations -> PlayerDestroyTearDown.KeepForConfigurationChange
-    playerVisible -> PlayerDestroyTearDown.KeepBackgroundPlayback
+    closedFromPictureInPicture -> PlayerDestroyTearDown.KeepBackgroundPlayback
     else -> PlayerDestroyTearDown.StopPlayback
 }
 

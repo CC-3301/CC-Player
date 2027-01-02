@@ -243,6 +243,12 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
     /** 设备支持画中画且应用未被系统设置禁用：不满足时不显示小窗按钮。 */
     private var pictureInPictureAvailable by mutableStateOf(true)
 
+    /** 小窗被关闭的事实：小窗显示期间窗口被移除时记录，销毁收尾据此按退后台保活。 */
+    private var pictureInPictureClosed = false
+
+    /** 刚离开小窗模式但还没回到前台：之后直接停止或销毁说明小窗是被关闭，而不是展开成全屏。 */
+    private var pictureInPictureExited = false
+
     /** 当前播放页的封面文件：进入小窗时按它的宽高比定窗口比例。 */
     private var playerCoverFile: File? = null
 
@@ -440,7 +446,6 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
         recordConfigurationChange(rebuilt = savedInstanceState != null, resources.configuration)
         screenOrientation = currentScreenOrientation()
         lastScreenOrientation = screenOrientation
-        pictureInPictureAvailable = pictureInPictureAvailableOnDevice()
         // 通知卡片入口先消费：冷启动时还没有播放服务连接，判定留到服务连上后再做。
         consumeOpenPlayerIntent(intent)
         lifecycleScope.launch {
@@ -745,15 +750,15 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
             )
         ) {
             NotificationOpenAction.ShowPlayerPage -> showPlayerPage()
-            NotificationOpenAction.ExitPictureInPicture -> expandPlayerFromPictureInPicture()
+            NotificationOpenAction.ExitPictureInPicture -> exitPictureInPictureToFullscreen()
             NotificationOpenAction.Ignore -> Unit
         }
     }
 
-    /** 小窗显示时点通知卡片：回到全屏播放页并退出小窗。 */
-    private fun expandPlayerFromPictureInPicture() {
+    /** 结束小窗回到全屏窗口：点通知卡片与播放页退出时都用它把任务带回前台全屏。 */
+    private fun exitPictureInPictureToFullscreen() {
         if (!isInPictureInPictureMode) return
-        // 通知卡片已把任务带回前台；系统仍留在小窗时补一次自拉起，让系统展开到全屏。
+        // 任务已被带到前台但系统仍留在小窗时，补一次自拉起让系统展开到全屏。
         runCatching {
             startActivity(
                 Intent(this@MainActivity, MainActivity::class.java).apply {
@@ -973,6 +978,10 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
 
     /** 退到后台：不拆挂画面，屏幕停住的最后一帧原样保留。是否暂停由播放服务按后台播放设置决定。 */
     override fun onStop() {
+        // 小窗显示期间窗口被移除（关闭小窗）会走到停止：记下这一事实，销毁收尾据此按退后台保活。
+        if (inPictureInPicture || isInPictureInPictureMode || pictureInPictureExited) {
+            pictureInPictureClosed = true
+        }
         super.onStop()
         // 退后台停止接手兜底的 ticker：暂停期间不计入前台等待。
         stopEntryHandoverTimer()
@@ -1005,8 +1014,17 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
         (application as CcPlayerApplication).playbackSources.discardByteSources()
 
 
+    override fun onResume() {
+        super.onResume()
+        // 界面回到前台（含小窗展开回全屏）：此前的小窗退出不再算关闭小窗。
+        pictureInPictureExited = false
+        pictureInPictureClosed = false
+    }
+
     override fun onStart() {
         super.onStart()
+        // 系统设置里禁用或重新启用本应用画中画后返回只走 onStart：每次回到前台重算一次可用性。
+        pictureInPictureAvailable = pictureInPictureAvailableOnDevice()
         diagnostics.log("应用进入前台")
         playbackWiring.setAppInForeground(true)
         updateKeepScreenOn()
@@ -1184,6 +1202,8 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
     private fun restoreBrowserSystemUi() {
         // 不在播放页：系统栏与方向交回系统；比例留到下一次回到同一会话。
         hostEffects.restoreBrowserChrome()
+        // 播放页退出时仍在小窗：显式离开小窗回到正常界面，不把浏览页留在小窗里。
+        exitPictureInPictureToFullscreen()
     }
 
     /** 当前屏幕的四向方向，供转屏按钮从现状切换与方向日志判定。 */
@@ -1333,10 +1353,10 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
     }
 
     @RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
-    override fun onPictureInPictureUiStateChanged(pipState: PictureInPictureUiState) {
-        super.onPictureInPictureUiStateChanged(pipState)
+    override fun onPictureInPictureUiStateChanged(pictureInPictureUiState: PictureInPictureUiState) {
+        super.onPictureInPictureUiStateChanged(pictureInPictureUiState)
         // Android 15 及以上在进入动画一开始就隐藏叠加界面。
-        pictureInPictureEntering = pipState.isTransitioningToPip
+        pictureInPictureEntering = pictureInPictureUiState.isTransitioningToPip
     }
 
     /**
@@ -1347,6 +1367,8 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
         if (isInPictureInPictureMode == inPictureInPicture) return
         inPictureInPicture = isInPictureInPictureMode
         if (!isInPictureInPictureMode) pictureInPictureEntering = false
+        // 离开小窗后到前台恢复之前先记着：这段期间停止或销毁说明小窗是被关闭而不是展开。
+        pictureInPictureExited = !isInPictureInPictureMode
         hostEffects.setPictureInPicture(isInPictureInPictureMode)
         updateKeepScreenOn()
     }
@@ -1412,7 +1434,7 @@ class MainActivity : ComponentActivity(), MpvTextureView.Callback {
         when (
             playerDestroyTearDown(
                 changingConfigurations = isChangingConfigurations,
-                playerVisible = playerVisible,
+                closedFromPictureInPicture = pictureInPictureClosed || inPictureInPicture || isInPictureInPictureMode,
             )
         ) {
             PlayerDestroyTearDown.KeepForConfigurationChange -> {

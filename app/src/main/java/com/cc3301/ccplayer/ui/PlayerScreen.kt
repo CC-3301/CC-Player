@@ -860,7 +860,7 @@ fun PlayerScreen(
             }
         }
         // 锁定、自动隐藏或抽屉打开时控制层淡出；淡出动画期间控件保持可点击，避免看得见却点不到。
-        val pipButtonVisible = playerPipButtonVisible(
+        val pictureInPictureButtonVisible = playerPictureInPictureButtonVisible(
             locked = locked,
             preparing = preparing,
             available = pictureInPictureAvailable,
@@ -895,7 +895,7 @@ fun PlayerScreen(
                     phase = phase,
                 ),
                 preparing = preparing,
-                pictureInPictureVisible = pipButtonVisible,
+                pictureInPictureVisible = pictureInPictureButtonVisible,
                 pictureInPictureEnabled = actionEnabled(
                     PlayerAction.PictureInPicture,
                     interactive = topBarInteractive,
@@ -1038,8 +1038,10 @@ fun PlayerScreen(
                 PlaylistDrawerPlacement.BottomHalf -> slideInVertically(animationSpec = tween(260)) { it }
             },
             exit = when (playlistPlacement) {
-                PlaylistDrawerPlacement.RightHalf -> slideOutHorizontally(animationSpec = tween(260)) { it }
-                PlaylistDrawerPlacement.BottomHalf -> slideOutVertically(animationSpec = tween(260)) { it }
+                PlaylistDrawerPlacement.RightHalf ->
+                    slideOutHorizontally(animationSpec = tween(if (inPictureInPicture) 0 else 260)) { it }
+                PlaylistDrawerPlacement.BottomHalf ->
+                    slideOutVertically(animationSpec = tween(if (inPictureInPicture) 0 else 260)) { it }
             },
             modifier = when (playlistPlacement) {
                 PlaylistDrawerPlacement.RightHalf -> Modifier

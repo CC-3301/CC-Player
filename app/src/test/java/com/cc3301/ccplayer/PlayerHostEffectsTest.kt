@@ -330,6 +330,30 @@ class PlayerHostEffectsTest {
         assertEquals(orientationBefore, platform.setOrientationCalls)
         assertEquals(0, platform.count("hideUntilNextFrame"))
     }
+
+    @Test
+    fun `小窗期间离开播放页仍把方向交回系统且不再恢复沉浸`() {
+        sync(
+            facts(
+                playerVisible = true,
+                playbackState = PlaybackState.Playing,
+                picturePlacement = PicturePlacement(aspectRatio = 16.0 / 9.0),
+            ),
+        )
+        effects.setPictureInPicture(true)
+        platform.calls.clear()
+
+        effects.restoreBrowserChrome()
+
+        assertTrue(platform.calls.any { it.startsWith("log:方向判定: 模式=null") })
+        assertEquals(-1, platform.requestedOrientation)
+
+        platform.calls.clear()
+        effects.setPictureInPicture(false)
+        effects.updateKeepScreenOn(foreground = true, playerVisible = false, state = PlaybackState.Playing)
+        assertEquals(0, platform.count("immersive=true"))
+        assertEquals(0, platform.count("keepOn=true"))
+    }
 }
 
 private class FakeHostPlatform : PlayerHostPlatform {

@@ -10,14 +10,14 @@ class PlayerPictureInPictureTest {
 
     @Test
     fun `小窗按钮在就绪且设备可用时显示`() {
-        assertTrue(playerPipButtonVisible(locked = false, preparing = false, available = true))
+        assertTrue(playerPictureInPictureButtonVisible(locked = false, preparing = false, available = true))
     }
 
     @Test
     fun `小窗按钮在准备期、锁定与不可用时隐藏`() {
-        assertFalse(playerPipButtonVisible(locked = false, preparing = true, available = true))
-        assertFalse(playerPipButtonVisible(locked = true, preparing = false, available = true))
-        assertFalse(playerPipButtonVisible(locked = false, preparing = false, available = false))
+        assertFalse(playerPictureInPictureButtonVisible(locked = false, preparing = true, available = true))
+        assertFalse(playerPictureInPictureButtonVisible(locked = true, preparing = false, available = true))
+        assertFalse(playerPictureInPictureButtonVisible(locked = false, preparing = false, available = false))
     }
 
     @Test

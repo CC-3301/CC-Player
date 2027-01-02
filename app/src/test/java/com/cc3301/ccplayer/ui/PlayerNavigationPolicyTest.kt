@@ -366,15 +366,15 @@ class PlayerNavigationPolicyTest {
     fun `界面销毁按配置变更、小窗关闭与结束播放收尾`() {
         assertEquals(
             PlayerDestroyTearDown.KeepForConfigurationChange,
-            playerDestroyTearDown(changingConfigurations = true, playerVisible = true),
+            playerDestroyTearDown(changingConfigurations = true, closedFromPictureInPicture = false),
         )
         assertEquals(
             PlayerDestroyTearDown.KeepBackgroundPlayback,
-            playerDestroyTearDown(changingConfigurations = false, playerVisible = true),
+            playerDestroyTearDown(changingConfigurations = false, closedFromPictureInPicture = true),
         )
         assertEquals(
             PlayerDestroyTearDown.StopPlayback,
-            playerDestroyTearDown(changingConfigurations = false, playerVisible = false),
+            playerDestroyTearDown(changingConfigurations = false, closedFromPictureInPicture = false),
         )
     }
 }

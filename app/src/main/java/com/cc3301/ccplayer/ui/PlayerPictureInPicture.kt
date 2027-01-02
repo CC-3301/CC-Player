@@ -9,11 +9,11 @@ const val PICTURE_IN_PICTURE_MIN_ASPECT_RATIO = 0.418410
 const val PICTURE_IN_PICTURE_MAX_ASPECT_RATIO = 2.39
 
 /** 平台校验窗口比例时用的浮点上下界，与系统常量同值。 */
-private const val PIP_MIN_RATIO_FLOAT = 100f / 239f
-private const val PIP_MAX_RATIO_FLOAT = 239f / 100f
+private const val PICTURE_IN_PICTURE_MIN_RATIO_FLOAT = 100f / 239f
+private const val PICTURE_IN_PICTURE_MAX_RATIO_FLOAT = 239f / 100f
 
 /** 小窗按钮是否显示：准备期随其余控件隐藏，设备不支持或应用被禁用画中画时隐藏，锁定时顶栏整体不显示。 */
-fun playerPipButtonVisible(locked: Boolean, preparing: Boolean, available: Boolean): Boolean =
+fun playerPictureInPictureButtonVisible(locked: Boolean, preparing: Boolean, available: Boolean): Boolean =
     !locked && !preparing && available
 
 /**
@@ -52,8 +52,8 @@ fun pictureInPictureAspectRational(aspectRatio: Double): Pair<Int, Int> {
     val width = (ratio * height).roundToInt()
     val value = width.toFloat() / height.toFloat()
     return when {
-        value < PIP_MIN_RATIO_FLOAT -> 100 to 239
-        value > PIP_MAX_RATIO_FLOAT -> 239 to 100
+        value < PICTURE_IN_PICTURE_MIN_RATIO_FLOAT -> 100 to 239
+        value > PICTURE_IN_PICTURE_MAX_RATIO_FLOAT -> 239 to 100
         else -> width to height
     }
 }
